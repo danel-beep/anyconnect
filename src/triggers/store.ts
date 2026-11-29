@@ -10,7 +10,7 @@ import {
 } from '../db/schema.js';
 import { Semaphore } from '../lib/concurrency.js';
 import { hmac, type SecretBox } from '../lib/crypto.js';
-import { badRequest, notFound } from '../lib/errors.js';
+import { AppError, notFound } from '../lib/errors.js';
 import { newId } from '../lib/ids.js';
 import type { CipherSource } from '../messaging/ciphers.js';
 import { utcDayStart } from './match.js';
@@ -146,7 +146,8 @@ export class TriggerStore {
       .select({ n: sql<number>`count(*)::int` })
       .from(triggers)
       .where(eq(triggers.workspaceId, workspaceId));
-    if (n >= MAX_TRIGGERS) throw badRequest(`At most ${MAX_TRIGGERS} triggers`);
+    if (n >= MAX_TRIGGERS)
+      throw new AppError(400, 'trigger_limit', `At most ${MAX_TRIGGERS} triggers`, { max: MAX_TRIGGERS });
     const spec = TriggerSpecSchema.parse(input.spec);
     const id = newId('trg');
     const [row] = await this.db

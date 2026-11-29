@@ -17,7 +17,6 @@ export const seoEn = {
   'guide.h1': 'Connect {client} to your services',
   'guide.eyebrow': 'Guide · about {minutes} min',
   'guide.requirements': 'What you need',
-  'guide.steps': 'Steps',
   'guide.verify': 'Check that it works',
   'guide.verifyText':
     'In a new chat, ask {client}: “Which accounts can you use in Manyplug?” It should name the accounts you connected.',
@@ -198,7 +197,6 @@ export const seoRu: Record<SeoKey, string> = {
   'guide.h1': 'Подключите {client} к своим сервисам',
   'guide.eyebrow': 'Инструкция · около {minutes} мин',
   'guide.requirements': 'Что нужно',
-  'guide.steps': 'Шаги',
   'guide.verify': 'Проверьте, что работает',
   'guide.verifyText':
     'В новом чате спросите {client}: «Какие аккаунты тебе доступны в Manyplug?» В ответе должны быть подключённые вами аккаунты.',

@@ -453,7 +453,8 @@ describe('connecting accounts through OAuth (the hub as OAuth client)', () => {
     const state = new URL(start.headers.get('location')!).searchParams.get('state')!;
     const denied = await browser.request(`/connect/callback?error=access_denied&state=${state}`);
     expect(denied.status).toBe(400);
-    expect(await denied.text()).toContain('did not grant access');
+    // The page speaks the user's language (Russian here), with the provider's reason kept.
+    expect(await denied.text()).toContain('FakeProvider не дал доступ: access_denied');
     expect(await hub.services.accounts.list(principal.workspaceId)).toHaveLength(0);
 
     await hub.close();

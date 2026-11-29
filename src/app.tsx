@@ -36,6 +36,7 @@ import { triggerRoutes } from './routes/triggers.js';
 import { webRoutes } from './routes/web.js';
 import { webVault } from './routes/web-vault.js';
 import type { Services } from './services.js';
+import { errorMessage } from './web/error-texts.js';
 import { pageSecurityHeaders } from './web/http.js';
 import { DEFAULT_LOCALE, translator } from './web/i18n.js';
 import { ErrorPage } from './web/pages.js';
@@ -157,7 +158,7 @@ export function createApp(services: Services) {
         );
       }
       return c.html(
-        <ErrorPage t={c.get('t')} lang={c.get('locale')} message={error.message} />,
+        <ErrorPage t={c.get('t')} lang={c.get('locale')} message={errorMessage(c.get('t'), error)} />,
         error.status as 400,
       );
     }

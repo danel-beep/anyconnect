@@ -18,6 +18,7 @@ import {
   type ConnectFormView,
   ServiceUnavailablePage,
 } from '../web/connect-form.js';
+import { errorMessage } from '../web/error-texts.js';
 import { csrfToken, safeNextPath, verifyCsrf } from '../web/http.js';
 import type { Translate } from '../web/i18n.js';
 import { ErrorPage } from '../web/pages.js';
@@ -467,7 +468,7 @@ function testProblem(
 
 function formError(t: Translate, fields: FormField[], error: AppError): FormProblem {
   if (!Array.isArray(error.details) || error.details.length === 0)
-    return { message: error.message, invalid: [] };
+    return { message: errorMessage(t, error), invalid: [] };
   const issues = error.details as Array<{ path?: string; message?: string }>;
   return fieldProblems(
     t,

@@ -8,6 +8,7 @@ import { botEn, botRu } from './i18n/bot.js';
 import { confirmEn, confirmRu } from './i18n/confirm.js';
 import { connectEn, connectRu } from './i18n/connect.js';
 import { emailEn, emailRu } from './i18n/email.js';
+import { errorsEn, errorsRu } from './i18n/errors.js';
 import { landingEn, landingRu } from './i18n/landing.js';
 import { messengerLoginEn, messengerLoginRu } from './i18n/messenger-login.js';
 import { planPageEn, planPageRu } from './i18n/plan.js';
@@ -22,7 +23,7 @@ import { vaultEn, vaultRu } from './i18n/vault.js';
 
 export type Locale = 'ru' | 'en';
 
-const coreEn = {
+export const coreEn = {
   'login.title': 'Sign in to Manyplug',
   'login.subtitle': 'One address to connect your services to AI assistants.',
   'login.email': 'Email',
@@ -247,11 +248,12 @@ const en = {
   ...analyticsEn,
   ...vaultEn,
   ...accountPagesEn,
+  ...errorsEn,
 } as const;
 
 export type Key = keyof typeof en;
 
-const coreRu: Record<keyof typeof coreEn, string> = {
+export const coreRu: Record<keyof typeof coreEn, string> = {
   'login.title': 'Вход в Manyplug',
   'login.subtitle': 'Один адрес, чтобы подключить ваши сервисы к ИИ‑ассистентам.',
   'login.email': 'Почта',
@@ -479,6 +481,7 @@ const ru: Record<Key, string> = {
   ...analyticsRu,
   ...vaultRu,
   ...accountPagesRu,
+  ...errorsRu,
 };
 
 const dictionaries: Record<Locale, Record<Key, string>> = { en, ru };

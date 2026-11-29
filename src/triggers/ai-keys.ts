@@ -2,7 +2,7 @@ import { and, asc, eq, gte, inArray, ne, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { type AiProviderId, aiKeys, triggerEvents } from '../db/schema.js';
 import type { SecretBox } from '../lib/crypto.js';
-import { badRequest, notFound } from '../lib/errors.js';
+import { AppError, badRequest, notFound } from '../lib/errors.js';
 import { newId } from '../lib/ids.js';
 import { AI_PROVIDERS } from './ai/providers.js';
 import { utcDayStart } from './match.js';
@@ -81,12 +81,13 @@ export class AiKeyStore {
     if (!provider) throw badRequest('Unknown AI provider');
     const key = input.key.trim();
     if (key.length < 16 || key.length > 500 || /\s/.test(key))
-      throw badRequest('This does not look like an API key');
+      throw new AppError(400, 'ai_key_invalid', 'This does not look like an API key');
     const [{ n } = { n: 0 }] = await this.db
       .select({ n: sql<number>`count(*)::int` })
       .from(aiKeys)
       .where(eq(aiKeys.workspaceId, workspaceId));
-    if (n >= MAX_KEYS) throw badRequest(`At most ${MAX_KEYS} AI keys`);
+    if (n >= MAX_KEYS)
+      throw new AppError(400, 'ai_key_limit', `At most ${MAX_KEYS} AI keys`, { max: MAX_KEYS });
     const id = newId('aik');
     const [row] = await this.db
       .insert(aiKeys)

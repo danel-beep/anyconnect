@@ -11,7 +11,7 @@ import {
   type WorkspaceSettings,
   workspaces,
 } from '../db/schema.js';
-import { badRequest, forbidden, notFound } from '../lib/errors.js';
+import { AppError, badRequest, forbidden, notFound } from '../lib/errors.js';
 import type { AiClientRow, AiClientService } from '../security/clients.js';
 import { isTeamAdmin } from '../security/members.js';
 import { DEFAULT_SECURITY, type Loosening, type PolicyTarget, type RuleChange } from '../security/policy.js';
@@ -316,7 +316,14 @@ export class WorkspaceAdmin {
       url.searchParams.set('account', reconnect.id);
     } else {
       if (input.name && (await this.deps.accounts.findByName(workspaceId, connector.id, input.name))) {
-        throw badRequest(`${connector.name} already has an account named "${input.name}".`);
+        throw new AppError(
+          400,
+          'account_name_taken',
+          `${connector.name} already has an account named "${input.name}".`,
+          {
+            name: input.name,
+          },
+        );
       }
       await this.deps.accounts.assertCanCreate(workspaceId, input.forTeam ? null : principal.userId);
       if (input.label) url.searchParams.set('label', input.label);

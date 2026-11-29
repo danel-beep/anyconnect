@@ -2,7 +2,7 @@ import { and, desc, eq, isNotNull, isNull, max } from 'drizzle-orm';
 import type { ApiTokenService } from '../core/api-tokens.js';
 import type { Db } from '../db/client.js';
 import { apiTokens, oauthGrants } from '../db/schema.js';
-import { badRequest, conflict, notFound } from '../lib/errors.js';
+import { AppError, badRequest, notFound } from '../lib/errors.js';
 import type { AiClientRow, AiClientService } from './clients.js';
 
 /** One live way an AI app reaches the workspace: an OAuth sign-in or a personal token. */
@@ -168,7 +168,7 @@ export class AiAppService {
 
   async rename(workspaceId: string, id: string, name: string): Promise<AiApp> {
     const trimmed = name.trim();
-    if (!trimmed) throw badRequest('Name the app');
+    if (!trimmed) throw new AppError(400, 'app_name_required', 'Name the app');
     await this.deps.clients.rename(workspaceId, id, trimmed);
     return this.get(workspaceId, id);
   }
@@ -192,7 +192,8 @@ export class AiAppService {
   /** Removes an app that is no longer connected, with its access rules. */
   async forget(workspaceId: string, id: string): Promise<void> {
     const app = await this.get(workspaceId, id);
-    if (app.connections.length) throw conflict('Disconnect the app before removing it');
+    if (app.connections.length)
+      throw new AppError(409, 'app_connected', 'Disconnect the app before removing it');
     await this.deps.clients.delete(workspaceId, id);
   }
 

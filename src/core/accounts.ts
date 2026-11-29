@@ -403,7 +403,14 @@ export class AccountService {
       });
     } catch (error) {
       if (isUniqueViolation(error))
-        throw conflict(`An account named "${name}" already exists for ${connector.name}`);
+        throw new AppError(
+          409,
+          'account_name_taken',
+          `An account named "${name}" already exists for ${connector.name}`,
+          {
+            name,
+          },
+        );
       throw error;
     }
   }
@@ -453,7 +460,10 @@ export class AccountService {
         .returning();
       return row!;
     } catch (error) {
-      if (isUniqueViolation(error)) throw conflict(`An account named "${input.name}" already exists`);
+      if (isUniqueViolation(error))
+        throw new AppError(409, 'account_name_taken', `An account named "${input.name}" already exists`, {
+          name: input.name,
+        });
       throw error;
     }
   }

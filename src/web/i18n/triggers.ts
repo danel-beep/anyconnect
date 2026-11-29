@@ -312,7 +312,7 @@ export const triggersRu: Record<TriggersKey, string> = {
   'triggers.flash.saved': 'Триггер сохранён.',
   'triggers.flash.deleted': 'Триггер удалён.',
   'triggers.flash.badArgs': 'Аргументы должны быть JSON-объектом, например {"text": "{{text}}"}.',
-  'aikeys.title': 'AI API',
+  'aikeys.title': 'Ключи ИИ',
   'aikeys.sub':
     'Вставьте ключ один раз. Всё остальное, от модели до автоматизаций на этом ключе, ваше ИИ-приложение настроит по вашей просьбе.',
   'aikeys.steps': 'Как работает автоматизация',

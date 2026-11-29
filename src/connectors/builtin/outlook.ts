@@ -34,9 +34,9 @@ const Config = z.object({
     .string()
     .trim()
     .max(100)
-    .refine(isTimeZone, 'Unknown time zone; use an IANA name like Europe/Moscow')
+    .refine(isTimeZone, 'Unknown time zone; use an IANA name like Europe/London')
     .default('UTC')
-    .describe('IANA time zone for calendar times, e.g. Europe/Moscow'),
+    .describe('IANA time zone for calendar times, e.g. Europe/London'),
 });
 type Ctx = AccountContext<z.output<typeof Config>, Record<string, never>>;
 
@@ -475,8 +475,8 @@ export default defineConnector({
         fields: {
           timeZone: {
             label: 'Time zone',
-            hint: 'For calendar event times, e.g. Europe/Moscow',
-            placeholder: 'Europe/Moscow',
+            hint: 'For calendar event times, e.g. Europe/London',
+            placeholder: 'Europe/London',
           },
         },
         actions: {

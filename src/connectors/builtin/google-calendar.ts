@@ -15,7 +15,7 @@ const when = (what: string) => ({
   properties: {
     dateTime: { type: 'string', description: 'RFC 3339 with offset' },
     date: { type: 'string', description: 'YYYY-MM-DD (all-day events)' },
-    timeZone: { type: 'string', description: 'IANA zone, e.g. Europe/Moscow' },
+    timeZone: { type: 'string', description: 'IANA zone, e.g. Europe/London' },
   },
 });
 const eventFields = {
