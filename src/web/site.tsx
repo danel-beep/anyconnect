@@ -492,6 +492,7 @@ export type FaqKey =
   | 'why'
   | 'compare'
   | 'clients'
+  | 'plans'
   | 'secrets'
   | 'action'
   | 'limit'
@@ -520,6 +521,7 @@ export const productLd = (ctx: PageCtx, description: string): JsonLd =>
 const FAQ_LINKS: Partial<Record<FaqKey, { path: string; label: 'faq.compare.link' | 'faq.clients.link' }>> = {
   compare: { path: '/compare', label: 'faq.compare.link' },
   clients: { path: '/docs', label: 'faq.clients.link' },
+  plans: { path: '/docs', label: 'faq.clients.link' },
 };
 
 export const Faq: FC<{ t: Translate; lang: Locale; keys: FaqKey[] }> = ({ t, lang, keys }) => (

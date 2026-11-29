@@ -66,7 +66,7 @@ export const siteEn = {
   'status.day.missing': 'not reachable',
   'status.noData': 'no data',
   'status.uptime': '{value} uptime',
-  'status.daysAgo': '{n} days ago',
+  'status.daysAgo': '{n} {n|day|days} ago',
   'status.today': 'Today',
   'status.incidents': 'Recent incidents',
   'status.noIncidents': 'No incidents in the last 14 days.',
@@ -90,8 +90,8 @@ export const siteEn = {
   'faq.compare.a':
     'Zapier MCP covers far more apps (over 9,000 by Zapier’s count) and bills each tool call against your Zapier tasks. Composio is a platform for developers who build their own agents. Manyplug is a ready hub for people who work in AI chat every day: several named accounts per service, your OK before risky actions, and separate rules for each AI app.',
   'faq.compare.link': 'See the comparisons',
-  'faq.clients.q': 'Will it work with my Claude or ChatGPT plan?',
-  'faq.clients.a':
+  'faq.plans.q': 'Will it work with my Claude or ChatGPT plan?',
+  'faq.plans.a':
     'Claude works on every plan, including Free, which allows one custom connector: Manyplug is one connector for all your services. ChatGPT needs developer mode, available on Plus, Pro, Business, Enterprise and Edu. Claude Code, Cursor, VS Code with Copilot, Codex, Gemini CLI and Windsurf work too.',
   'faq.clients.link': 'Setup guide for each app',
   'faq.secrets.q': 'Where are my passwords and tokens stored?',
@@ -362,7 +362,7 @@ export const siteRu: Record<SiteKey, string> = {
   'status.day.missing': 'был недоступен',
   'status.noData': 'нет данных',
   'status.uptime': 'доступность {value}',
-  'status.daysAgo': '{n} дней назад',
+  'status.daysAgo': '{n} {n|день|дня|дней} назад',
   'status.today': 'Сегодня',
   'status.incidents': 'Недавние сбои',
   'status.noIncidents': 'За последние 14 дней сбоев не было.',
@@ -386,8 +386,8 @@ export const siteRu: Record<SiteKey, string> = {
   'faq.compare.a':
     'У Zapier MCP намного больше приложений (по данным Zapier, больше 9000), а каждый вызов инструмента списывается из задач вашего тарифа Zapier. Composio — платформа для разработчиков, которые строят своих агентов. Manyplug — готовый хаб для тех, кто каждый день работает в чате с ИИ: несколько именованных аккаунтов одного сервиса, ваше согласие перед рискованными действиями и отдельные правила для каждого ИИ-приложения.',
   'faq.compare.link': 'Подробные сравнения',
-  'faq.clients.q': 'Заработает ли это с моим тарифом Claude или ChatGPT?',
-  'faq.clients.a':
+  'faq.plans.q': 'Заработает ли это с моим тарифом Claude или ChatGPT?',
+  'faq.plans.a':
     'Claude работает на любом тарифе, включая бесплатный: в нём можно добавить один свой коннектор, а Manyplug — один коннектор для всех сервисов. В ChatGPT нужен режим разработчика, он есть в Plus, Pro, Business, Enterprise и Edu. Claude Code, Cursor, VS Code с Copilot, Codex, Gemini CLI и Windsurf тоже подходят.',
   'faq.clients.link': 'Инструкции для каждого приложения',
   'faq.secrets.q': 'Где хранятся мои пароли и токены?',

@@ -390,6 +390,7 @@ type FaqKey =
   | 'mcp'
   | 'why'
   | 'clients'
+  | 'plans'
   | 'services'
   | 'install'
   | 'chat'
@@ -405,7 +406,7 @@ type FaqKey =
   | 'upgrade';
 
 export const FAQ_GROUPS: { id: 'basics' | 'setup' | 'security' | 'pricing'; keys: FaqKey[] }[] = [
-  { id: 'basics', keys: ['what', 'mcp', 'why', 'clients', 'services'] },
+  { id: 'basics', keys: ['what', 'mcp', 'why', 'clients', 'plans', 'services'] },
   { id: 'setup', keys: ['install', 'chat', 'many', 'custom'] },
   { id: 'security', keys: ['secrets', 'injection', 'revoke', 'delete'] },
   { id: 'pricing', keys: ['action', 'limit', 'reset', 'upgrade'] },

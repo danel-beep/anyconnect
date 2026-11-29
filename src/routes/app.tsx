@@ -974,7 +974,7 @@ export function appRoutes() {
         })
         .parse({ toolListing: form.toolListing, toolExposure: form.toolExposure });
       await c.get('services').admin.updateSettings(auth.workspace.id, input);
-      setFlash(c, 'ok', 'app.flash.toolsSaved');
+      setFlash(c, 'ok', 'app.flash.toolListingSaved');
     }),
   );
 

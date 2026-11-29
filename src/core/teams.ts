@@ -92,7 +92,7 @@ const displayName = (u: { name: string | null; email: string }) => u.name?.trim(
 
 /**
  * Refusals people meet on the team page and in the chat, with their own codes so the website can
- * show them in the user's language (`ERROR_TEXTS` in `routes/page-helpers.tsx`).
+ * show them in the user's language (`src/web/error-texts.ts`).
  */
 export const teamError = {
   adminOnly: () => new AppError(403, 'team_admin_only', 'Only the team’s owner and admins can do this.'),
@@ -397,7 +397,7 @@ export class TeamService implements ConnectPermissions {
   ): Promise<{ invitation: InvitationRow; url: string }> {
     await this.requireRole(workspaceId, actorId, true);
     const parsed = InviteInput.safeParse(raw);
-    if (!parsed.success) throw badRequest('Give a valid email address to invite.');
+    if (!parsed.success) throw new AppError(400, 'invalid_email', 'Give a valid email address to invite.');
     const email = normalizeEmail(parsed.data.email);
     const members = await this.members(workspaceId);
     if (members.some((m) => m.email === email)) throw teamError.alreadyMember(email);
@@ -697,11 +697,13 @@ export class TeamService implements ConnectPermissions {
       account.ownerUserId === actorId || (account.ownerUserId === null && isTeamAdmin(actor.role));
     if (!manages) throw teamError.notAccountOwner();
     if (withUserId !== null) {
-      if (withUserId === account.ownerUserId) throw badRequest('The owner already has full access.');
+      if (withUserId === account.ownerUserId)
+        throw new AppError(400, 'share_owner', 'The owner already has full access.');
       await this.forMember(workspaceId, withUserId).catch(() => {
         throw notFound('Member');
       });
-      if (account.ownerUserId === null) throw badRequest('A team account is shared with the whole team.');
+      if (account.ownerUserId === null)
+        throw new AppError(400, 'share_team_account', 'A team account is shared with the whole team.');
     }
     const where = and(
       eq(accountShares.accountId, accountId),

@@ -2,7 +2,7 @@ import { and, asc, eq, gt, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { accounts, apiTokens, oauthGrants, personas } from '../db/schema.js';
-import { badRequest, conflict, notFound } from '../lib/errors.js';
+import { AppError, badRequest, notFound } from '../lib/errors.js';
 import { newId } from '../lib/ids.js';
 import { slugify } from '../lib/slug.js';
 import { ACCESS_LEVELS } from './policy.js';
@@ -150,10 +150,19 @@ export class PersonaService {
   async create(workspaceId: string, raw: CreatePersonaInput): Promise<PersonaRow> {
     const input = parse(CreatePersonaInput, raw);
     if ((await this.list(workspaceId)).length >= MAX_PERSONAS) {
-      throw badRequest(`A workspace can have up to ${MAX_PERSONAS} access profiles`);
+      throw new AppError(400, 'profile_limit', `A workspace can have up to ${MAX_PERSONAS} access profiles`, {
+        max: MAX_PERSONAS,
+      });
     }
     if (await this.bySlug(workspaceId, input.slug)) {
-      throw conflict(`A persona with the address "${input.slug}" already exists`);
+      throw new AppError(
+        409,
+        'profile_address_taken',
+        `An access profile with the address "${input.slug}" already exists`,
+        {
+          address: input.slug,
+        },
+      );
     }
     const [row] = await this.db
       .insert(personas)

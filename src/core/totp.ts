@@ -2,7 +2,7 @@ import { and, eq, isNotNull, isNull, lt, or } from 'drizzle-orm';
 import type { DbExecutor } from '../db/client.js';
 import { userTotp } from '../db/schema.js';
 import type { SecretBox } from '../lib/crypto.js';
-import { conflict } from '../lib/errors.js';
+import { AppError } from '../lib/errors.js';
 import { base32Decode, generateTotpSecret, otpauthUri, verifyTotp } from '../lib/totp.js';
 
 export interface TotpEnrollment {
@@ -32,7 +32,8 @@ export class TotpService {
 
   /** Starts (or restarts) enrollment with a fresh secret. Sign-in keeps working without it until confirmed. */
   async beginEnrollment(user: { id: string; email: string }): Promise<TotpEnrollment> {
-    if (await this.isEnabled(user.id)) throw conflict('An authenticator app is already set up');
+    if (await this.isEnabled(user.id))
+      throw new AppError(409, 'totp_exists', 'An authenticator app is already set up');
     const secret = generateTotpSecret();
     const secretEncrypted = this.secrets.encrypt(secret, aad(user.id));
     await this.db

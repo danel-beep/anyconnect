@@ -19,7 +19,7 @@ import {
   workspaces,
 } from '../db/schema.js';
 import { hashToken, type SecretBox, safeEqual } from '../lib/crypto.js';
-import { AppError, badRequest, conflict } from '../lib/errors.js';
+import { AppError, conflict } from '../lib/errors.js';
 import { newId } from '../lib/ids.js';
 import type { Logger } from '../logger.js';
 import { pickLocale } from '../security/confirmations.js';
@@ -272,7 +272,11 @@ export class TelegramAutomation implements TelegramHubBot, QuickConnectFlow {
       await permissions.assertCanManage(input.workspaceId, input.userId, input.reconnect);
     } else {
       if (input.name !== undefined && !ACCOUNT_NAME.test(input.name)) {
-        throw badRequest('Account names use 1-32 lowercase letters, digits, "-" or "_".');
+        throw new AppError(
+          400,
+          'account_name_invalid',
+          'Account names use 1-32 lowercase letters, digits, "-" or "_".',
+        );
       }
       await permissions.assertCanConnect(input.workspaceId, input.userId, input.owner);
       // The plan of whoever the account will count for: a team account (owner null) the team's payer.
@@ -815,7 +819,9 @@ export class TelegramAutomation implements TelegramHubBot, QuickConnectFlow {
         throw conflict('This account is no longer connected through Telegram Chat Automation.');
       }
       if (!(await this.mayReconnect(account.id, connection.telegramUserKey))) {
-        throw conflict(
+        throw new AppError(
+          409,
+          'telegram_other_account',
           'This account belongs to another Telegram account: connect this one as a new account.',
         );
       }

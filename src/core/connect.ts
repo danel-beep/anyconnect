@@ -7,7 +7,7 @@ import type { ConnectorDefinition, FetchLike } from '../connectors/sdk.js';
 import type { Db } from '../db/client.js';
 import { oauthConnectStates } from '../db/schema.js';
 import { hashToken, type SecretBox } from '../lib/crypto.js';
-import { AppError, badRequest, forbidden } from '../lib/errors.js';
+import { AppError, badRequest } from '../lib/errors.js';
 import type { Logger } from '../logger.js';
 import { AccountName, type AccountOwnerInput, type AccountRow, type AccountService } from './accounts.js';
 import type { OAuthAppService } from './oauth-apps.js';
@@ -122,7 +122,12 @@ export class ConnectService {
       if (!config.success)
         throw badRequest(`Invalid config: ${config.error.issues.map((i) => i.message).join('; ')}`);
       if (input.name && (await this.deps.accounts.findByName(who.workspaceId, connector.id, input.name))) {
-        throw badRequest(`An account named "${input.name}" already exists for ${connector.name}`);
+        throw new AppError(
+          400,
+          'account_name_taken',
+          `An account named "${input.name}" already exists for ${connector.name}`,
+          { name: input.name },
+        );
       }
       // A team account (owner null) counts against the team's payer, a member's own maybe theirs.
       await this.deps.accounts.assertCanCreate(who.workspaceId, who.owner ? who.owner.userId : who.userId);
@@ -184,7 +189,12 @@ export class ConnectService {
       errorDescription?: string | undefined;
     },
   ): Promise<ConnectResult> {
-    if (!params.state) throw badRequest('The connection link is incomplete (no state). Start again.');
+    if (!params.state)
+      throw new AppError(
+        400,
+        'connect_link_expired',
+        'The connection link is incomplete (no state). Start again.',
+      );
     const stateHash = hashToken(params.state);
     // Single use: the row is consumed atomically before anything else happens.
     const [row] = await this.deps.db
@@ -192,21 +202,35 @@ export class ConnectService {
       .where(eq(oauthConnectStates.stateHash, stateHash))
       .returning();
     if (!row || row.expiresAt.getTime() < Date.now()) {
-      throw badRequest(
+      throw new AppError(
+        400,
+        'connect_link_expired',
         'This connection link has expired or was already used. Start connecting the account again.',
       );
     }
-    if (row.userId !== userId) throw forbidden('This connection was started by another user');
+    if (row.userId !== userId)
+      throw new AppError(403, 'connect_other_user', 'This connection was started by another user');
 
     const connector = await this.oauthConnector(row.workspaceId, row.connectorId);
     const provider = resolveProvider(connector.oauth!);
     if (params.error) {
       const reason = params.errorDescription || params.error;
-      throw new AppError(400, 'oauth_denied', `${provider.name} did not grant access: ${reason}`);
+      throw new AppError(400, 'oauth_denied', `${provider.name} did not grant access: ${reason}`, {
+        service: provider.name,
+        reason,
+      });
     }
-    if (!params.code) throw badRequest(`${provider.name} did not return an authorization code`);
+    if (!params.code)
+      throw new AppError(400, 'connect_no_code', `${provider.name} did not return an authorization code`, {
+        service: provider.name,
+      });
     const app = await this.deps.apps.resolve(row.workspaceId, row.appRef, connector);
-    if (!app) throw badRequest('The OAuth app used for this connection was removed. Start again.');
+    if (!app)
+      throw new AppError(
+        400,
+        'connect_app_removed',
+        'The OAuth app used for this connection was removed. Start again.',
+      );
     // Checked again: the user may have left the team or lost a role while at the provider.
     const existing = row.accountId ? await this.deps.accounts.get(row.workspaceId, row.accountId) : undefined;
     if (existing) {

@@ -29,7 +29,7 @@ import { BrandIcon, BrandMark, Icon, type IconName, ServiceLogo } from './ui.js'
  * JavaScript, or with reduced motion, everything is simply shown in its final state.
  */
 
-const LANDING_FAQ: FaqKey[] = ['mcp', 'why', 'compare', 'clients', 'secrets', 'action', 'limit'];
+const LANDING_FAQ: FaqKey[] = ['mcp', 'why', 'compare', 'plans', 'secrets', 'action', 'limit'];
 
 /** Service tiles on the landing page (the last one links to the full list). */
 const SERVICE_TILES = 17;

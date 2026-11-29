@@ -22,7 +22,7 @@ import {
 import type { Db } from '../db/client.js';
 import { accounts, customConnectors } from '../db/schema.js';
 import { mapLimit } from '../lib/concurrency.js';
-import { AppError, badRequest, conflict, notFound } from '../lib/errors.js';
+import { AppError, badRequest, notFound } from '../lib/errors.js';
 import { newId } from '../lib/ids.js';
 import type { Logger } from '../logger.js';
 import type { AccountRow, AccountService } from './accounts.js';
@@ -196,7 +196,9 @@ export class CustomServiceManager {
 
   private async assertFreeId(workspaceId: string, connectorId: string): Promise<void> {
     if (!CONNECTOR_ID.test(connectorId)) {
-      throw badRequest(
+      throw new AppError(
+        400,
+        'service_id_invalid',
         `Invalid service id "${connectorId}": use 2-24 lowercase letters, digits or underscores`,
       );
     }
@@ -204,7 +206,12 @@ export class CustomServiceManager {
       this.deps.builtin.all().some((c) => c.id === connectorId) ||
       (await this.deps.store.row(workspaceId, connectorId))
     ) {
-      throw conflict(`A service with the id "${connectorId}" already exists; choose another id`);
+      throw new AppError(
+        409,
+        'service_id_taken',
+        `A service with the id "${connectorId}" already exists; choose another id`,
+        { id: connectorId },
+      );
     }
   }
 
@@ -264,7 +271,10 @@ export class CustomServiceManager {
         auth = { type: 'none' };
       } catch (error) {
         if (!(error instanceof ConnectorError && error.kind === 'auth') || input.auth === 'none') {
-          throw badRequest(`Could not connect to the MCP server: ${(error as Error).message}`);
+          const message = (error as Error).message;
+          throw new AppError(400, 'mcp_unreachable', `Could not connect to the MCP server: ${message}`, {
+            message,
+          });
         }
       }
     }
@@ -278,7 +288,7 @@ export class CustomServiceManager {
       discovery = await this.discoverOAuth(base.url, connectorId, input.name);
       if (discovery) auth = { type: 'oauth2', provider: discovery.spec, scopes: discovery.scopes };
       else if (input.auth === 'oauth2')
-        throw badRequest('The MCP server does not advertise OAuth authorization');
+        throw new AppError(400, 'mcp_no_oauth', 'The MCP server does not advertise OAuth authorization');
       else auth = { type: 'bearer' };
     }
 
@@ -546,7 +556,7 @@ export class CustomServiceManager {
       .from(accounts)
       .where(and(eq(accounts.workspaceId, workspaceId), eq(accounts.connectorId, connectorId)))
       .limit(1);
-    if (used) throw conflict('Delete the accounts of this service first');
+    if (used) throw new AppError(409, 'service_in_use', 'Delete the accounts of this service first');
     await this.deps.db.delete(customConnectors).where(eq(customConnectors.id, row.id));
   }
 }
