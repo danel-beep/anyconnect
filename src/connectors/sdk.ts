@@ -590,8 +590,48 @@ export interface ConnectorDefinition<TConfig = unknown, TCredentials = unknown> 
   test?(ctx: AccountContext<TConfig, TCredentials>): Promise<TestResult>;
   /** Present for chat services: how messages are delivered (see `messaging.ts`). */
   messenger?: MessengerSpec<TConfig, TCredentials>;
+  /** A mailbox's change feed for the hub's own watching (triggers); see {@link MailFeedSpec}. */
+  mailFeed?: MailFeedSpec<TConfig, TCredentials>;
   /** Website texts in other languages and the layout of the connect form. */
   ui?: ConnectorUi;
+}
+
+/**
+ * New mail since a position, for a mailbox whose service keeps a change log (Gmail's history). The
+ * hub watches mailboxes for triggers with it instead of searching by date: a quiet mailbox costs
+ * one small request a pass, nothing is fetched twice, and a burst is read oldest first across as
+ * many passes as it takes, so nothing is skipped. Never shown to the AI. Without it, the hub
+ * searches `mail.search` by date. See docs/CONNECTORS.md ("Лента почты").
+ */
+export interface MailFeedSpec<TConfig = unknown, TCredentials = unknown> {
+  /** Where the mailbox's log ends now: mail that arrives after it is new. */
+  position(ctx: AccountContext<TConfig, TCredentials>): Promise<string>;
+  /**
+   * Mail added to the inbox (and to spam with `spam`) after `position`, oldest first, at most about
+   * `limit` messages. The result's `position` is past every item it returns, `more` says more is
+   * waiting; `expired` when the service no longer keeps its log that far back (the hub then
+   * searches by date once and starts again from a fresh position).
+   */
+  changes(
+    ctx: AccountContext<TConfig, TCredentials>,
+    request: { position: string; limit: number; spam: boolean },
+  ): Promise<MailFeedPage>;
+}
+
+export type MailFeedPage =
+  | { expired: true }
+  | { expired?: false; items: MailFeedItem[]; position: string; more: boolean };
+
+/** One new message of a {@link MailFeedSpec}, in the fields of the shared `mail.search` summary. */
+export interface MailFeedItem {
+  id: string;
+  folder: 'inbox' | 'junk';
+  from?: string;
+  subject?: string;
+  snippet?: string;
+  /** When the mailbox received it (ISO 8601). */
+  date?: string;
+  bulk?: boolean;
 }
 
 /** Keys of the connect form fields of a connector (its `config` and `credentials` keys). */
@@ -638,6 +678,7 @@ export interface ConnectorSpec<TConfig extends AnyObjectSchema, TCredentials ext
   ) => ActionDefinition<z.output<TConfig>, z.output<TCredentials>>[];
   test?(ctx: AccountContext<z.output<TConfig>, z.output<TCredentials>>): Promise<TestResult>;
   messenger?: MessengerSpec<z.output<TConfig>, z.output<TCredentials>>;
+  mailFeed?: MailFeedSpec<z.output<TConfig>, z.output<TCredentials>>;
   /** Website texts and form layout; field keys are checked against `config` and `credentials`. */
   ui?: ConnectorUi<FieldKey<TConfig, TCredentials>>;
 }
@@ -685,6 +726,7 @@ export function defineConnector<
     rateLimit: spec.rateLimit,
     test: spec.test,
     messenger: spec.messenger,
+    ...(spec.mailFeed ? { mailFeed: spec.mailFeed } : {}),
     ...(spec.ui ? { ui: spec.ui as ConnectorUi } : {}),
   };
   return definition as unknown as ConnectorDefinition;

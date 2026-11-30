@@ -31,6 +31,8 @@ export interface TriggerRowView {
   action: string;
   dailyLimit: number | null;
   runsToday: number;
+  /** Watched accounts the hub cannot read on its own: the trigger misses or delays their news. */
+  blocked?: Array<{ id: string; label: string; reason: 'reauth' | 'sealed' }> | undefined;
 }
 
 export interface TriggerEventView {
@@ -121,6 +123,13 @@ const TriggerList: FC<{ ctx: PageCtx; view: TriggersView }> = ({ ctx, view }) =>
                       })}
                   {tr.paused ? ` · ${t('triggers.pausedWhy')}` : ''}
                 </div>
+                {tr.blocked?.map((b) => (
+                  <div class="small" data-trigger-blocked={b.reason}>
+                    <span class="badge warn">{t(`triggers.blocked.${b.reason}.badge`)}</span>{' '}
+                    <a href={`/app/accounts/${encodeURIComponent(b.id)}`}>{b.label}</a> ·{' '}
+                    {t(`triggers.blocked.${b.reason}`)}
+                  </div>
+                ))}
               </span>
               <span class="trigger-actions">
                 <form method="post" action={`/app/triggers/${encodeURIComponent(tr.id)}/toggle`}>

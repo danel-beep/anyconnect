@@ -68,7 +68,42 @@ export class TriggerService implements WorkspaceTriggers {
       this.deps.accounts.list(workspaceId),
       this.deps.keys.list(workspaceId),
     ]);
-    return triggers.map((t) => this.info(t, runs.get(t.id) ?? 0, accounts, keys));
+    const blocked = await this.blocked(workspaceId, triggers);
+    return triggers.map((t) => this.info(t, runs.get(t.id) ?? 0, accounts, keys, blocked.get(t.id)));
+  }
+
+  /** Per enabled trigger, the watched accounts the hub cannot read on its own (see `unreadable`). */
+  private async blocked(
+    workspaceId: string,
+    triggers: Trigger[],
+  ): Promise<Map<string, TriggerInfo['blocked']>> {
+    const out = new Map<string, TriggerInfo['blocked']>();
+    const bySource = new Map<Trigger['source'], AccountRow[]>();
+    for (const trigger of triggers) {
+      if (!trigger.enabled) continue;
+      let watched = bySource.get(trigger.source);
+      if (!watched) {
+        watched = await this.deps.engine.sourceAccounts(trigger.source, workspaceId);
+        bySource.set(trigger.source, watched);
+      }
+      const blocked = watched.flatMap((account) => {
+        const reason = this.deps.engine.watches(trigger, account)
+          ? this.deps.engine.unreadable(trigger, account)
+          : undefined;
+        return reason
+          ? [
+              {
+                id: account.id,
+                account: `${account.connectorId}:${account.name}`,
+                label: account.label,
+                reason,
+              },
+            ]
+          : [];
+      });
+      if (blocked.length) out.set(trigger.id, blocked);
+    }
+    return out;
   }
 
   async find(workspaceId: string, ref: string): Promise<TriggerInfo> {
@@ -383,15 +418,22 @@ export class TriggerService implements WorkspaceTriggers {
   // --- Views ------------------------------------------------------------------
 
   private async describe(trigger: Trigger): Promise<TriggerInfo> {
-    const [runs, accounts, keys] = await Promise.all([
+    const [runs, accounts, keys, blocked] = await Promise.all([
       this.deps.store.runsToday(trigger.id),
       this.deps.accounts.list(trigger.workspaceId),
       this.deps.keys.list(trigger.workspaceId),
+      this.blocked(trigger.workspaceId, [trigger]),
     ]);
-    return this.info(trigger, runs, accounts, keys);
+    return this.info(trigger, runs, accounts, keys, blocked.get(trigger.id));
   }
 
-  info(trigger: Trigger, runsToday: number, accounts: AccountRow[], keys: AiKeyView[]): TriggerInfo {
+  info(
+    trigger: Trigger,
+    runsToday: number,
+    accounts: AccountRow[],
+    keys: AiKeyView[],
+    blocked?: TriggerInfo['blocked'],
+  ): TriggerInfo {
     const action = trigger.spec.action;
     const key = keys.find((k) => k.id === trigger.aiKeyId);
     return {
@@ -418,6 +460,7 @@ export class TriggerService implements WorkspaceTriggers {
       ...(action.kind === 'ai' && action.allow ? { allow: action.allow } : {}),
       dailyLimit: trigger.dailyRuns,
       runsToday,
+      ...(blocked?.length ? { blocked } : {}),
     };
   }
 }

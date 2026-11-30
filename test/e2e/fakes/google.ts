@@ -9,9 +9,12 @@ import type { FakeInternet } from '../fake-internet.js';
  * the client secret is checked; ID tokens carry the nonce; access tokens expire and are refreshed
  * with the refresh token; the API answers 401 to anything but a live access token.
  *
- * Gmail is just enough for the hub's connector: profile, search (a substring match over
- * from/to/subject/body), metadata and raw messages, send and labels.
+ * Gmail is just enough for the hub's connector: profile, history (new mail), search (a substring
+ * match over from/to/subject/body), metadata and raw messages, send and labels.
  */
+
+/** History ids of the fake Gmail start here; an older start answers 404, as an expired one does. */
+const HISTORY_BASE = 1000;
 
 export interface GoogleUser {
   sub: string;
@@ -255,7 +258,33 @@ export class FakeGoogle {
     });
     app.get('/profile', (c) => {
       const user = c.get('user');
-      return c.json({ emailAddress: user.email, messagesTotal: user.mailbox.length });
+      return c.json({
+        emailAddress: user.email,
+        messagesTotal: user.mailbox.length,
+        historyId: String(HISTORY_BASE + user.mailbox.length),
+      });
+    });
+    // History: the mailbox only grows here, so message n (from 1) was added at HISTORY_BASE + n.
+    app.get('/history', (c) => {
+      const start = Number(c.req.query('startHistoryId'));
+      if (!Number.isInteger(start) || start < HISTORY_BASE)
+        return c.json({ error: { code: 404, message: 'Requested entity was not found.' } }, 404);
+      const label = c.req.query('labelId');
+      const mailbox = c.get('user').mailbox;
+      const history = mailbox.flatMap((m, index) =>
+        HISTORY_BASE + index + 1 > start && (!label || m.labels.includes(label))
+          ? [
+              {
+                id: String(HISTORY_BASE + index + 1),
+                messagesAdded: [{ message: { id: m.id, threadId: m.threadId, labelIds: m.labels } }],
+              },
+            ]
+          : [],
+      );
+      return c.json({
+        ...(history.length ? { history } : {}),
+        historyId: String(HISTORY_BASE + mailbox.length),
+      });
     });
     app.get('/labels', (c) =>
       c.json({

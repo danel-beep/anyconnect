@@ -1,7 +1,14 @@
 import type Mail from 'nodemailer/lib/mailer/index.js';
 import { z } from 'zod';
 import { HttpClient } from '../http/client.js';
-import { type AccountContext, ConnectorError, defineConnector, requireOAuth } from '../sdk.js';
+import {
+  type AccountContext,
+  ConnectorError,
+  defineConnector,
+  type MailFeedItem,
+  type MailFeedSpec,
+  requireOAuth,
+} from '../sdk.js';
 import { cleanLine, snippetText } from '../shape.js';
 import { mailRead, mailSearch, mailSend, quoted } from './email/capability.js';
 import {
@@ -138,6 +145,102 @@ async function labelIds(ctx: Ctx, names: string[]): Promise<string[]> {
   });
 }
 
+interface GmailHistory {
+  history?: Array<{
+    id: string;
+    messagesAdded?: Array<{ message: { id: string; threadId?: string; labelIds?: string[] } }>;
+  }>;
+  nextPageToken?: string;
+  historyId?: string;
+}
+
+/** History pages one feed read goes through at most (records per page: Gmail's maximum is 500). */
+const FEED_PAGES = 5;
+const FEED_PAGE_SIZE = 200;
+
+/**
+ * New mail through Gmail's history (`users.history.list`, 2 quota units a page): a quiet mailbox
+ * costs one request, and only messages added since the last position are fetched (metadata, 5
+ * units each). Gmail keeps history for about a week, sometimes less; an older position answers 404
+ * and the hub searches by date once. Drafts and the user's own sent mail are not new mail.
+ */
+const gmailFeed: MailFeedSpec<Record<string, never>, Record<string, never>> = {
+  async position(ctx) {
+    const { data } = await api(ctx).get<{ historyId?: string }>('profile');
+    if (!data.historyId) throw new ConnectorError('upstream', 'Gmail did not say where its history ends');
+    return data.historyId;
+  },
+  async changes(ctx, { position, limit, spam }) {
+    const client = api(ctx);
+    const added: Array<{ id: string; folder: MailFeedItem['folder'] }> = [];
+    const taken = new Set<string>();
+    let next = position;
+    let pageToken: string | undefined;
+    let more = false;
+    pages: for (let page = 0; ; page += 1) {
+      let data: GmailHistory;
+      try {
+        ({ data } = await client.get<GmailHistory>('history', {
+          startHistoryId: position,
+          historyTypes: 'messageAdded',
+          maxResults: FEED_PAGE_SIZE,
+          // Without spam, Gmail leaves out everything that is not in the inbox (drafts, sent mail).
+          ...(spam ? {} : { labelId: 'INBOX' }),
+          ...(pageToken ? { pageToken } : {}),
+        }));
+      } catch (error) {
+        // A position Gmail no longer keeps (404) or never gave (400): start again from a new one.
+        if (error instanceof ConnectorError && (error.kind === 'not_found' || error.kind === 'invalid_input'))
+          return { expired: true };
+        throw error;
+      }
+      for (const record of data.history ?? []) {
+        // A record is taken whole, so the next read can start right after the last one taken.
+        if (added.length >= limit) {
+          more = true;
+          break pages;
+        }
+        for (const { message } of record.messagesAdded ?? []) {
+          const labels = message.labelIds ?? [];
+          const folder = labels.includes('INBOX')
+            ? 'inbox'
+            : spam && labels.includes('SPAM')
+              ? 'junk'
+              : undefined;
+          if (!folder || labels.includes('DRAFT') || taken.has(message.id)) continue;
+          taken.add(message.id);
+          added.push({ id: message.id, folder });
+        }
+        next = record.id;
+      }
+      if (!data.nextPageToken) {
+        next = data.historyId ?? next;
+        break;
+      }
+      if (page + 1 >= FEED_PAGES) {
+        more = true;
+        break;
+      }
+      pageToken = data.nextPageToken;
+    }
+    const items = await mapLimit(added, 10, async ({ id, folder }) => {
+      try {
+        const { data: message } = await client.get<GmailMessage>(`messages/${encodeURIComponent(id)}`, {
+          format: 'metadata',
+          metadataHeaders: SUMMARY_HEADERS,
+        });
+        const { from, subject, snippet, date, bulk } = summary(message);
+        return { id, folder, from, subject, snippet, ...(date ? { date } : {}), ...(bulk ? { bulk } : {}) };
+      } catch (error) {
+        // Deleted since it arrived: nothing to act on.
+        if (error instanceof ConnectorError && error.kind === 'not_found') return undefined;
+        throw error;
+      }
+    });
+    return { items: items.filter((item) => item !== undefined), position: next, more };
+  },
+};
+
 const MessageId = z.string().trim().min(1).max(100).describe('Message id from gmail_search');
 
 export default defineConnector({
@@ -154,6 +257,7 @@ export default defineConnector({
     const { data } = await api(ctx).get<{ emailAddress: string; messagesTotal?: number }>('profile');
     return { ok: true, identity: data.emailAddress };
   },
+  mailFeed: gmailFeed,
   ui: {
     locales: {
       ru: {
