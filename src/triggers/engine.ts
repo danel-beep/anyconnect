@@ -22,6 +22,14 @@ export const LOOP_RUNS = 5;
 export const LOOP_WINDOW_MS = 10 * 60_000;
 /** Accounts one pass reads at a time (a mailbox read is a request to the service). */
 const SCAN_CONCURRENCY = 8;
+/**
+ * Mailboxes and calendars read at a time: each read is mostly a wait on the service (a fraction of
+ * a second), so more at once keeps a 30-second pass short with thousands of mailboxes.
+ */
+const POLL_CONCURRENCY = 16;
+/** A polled account whose read failed waits this long before the next try, doubling up to the max. */
+const BACKOFF_BASE_MS = 60_000;
+const BACKOFF_MAX_MS = 15 * 60_000;
 /** A run not taken by any runner for this long is handed to the queue again (its job was lost). */
 const REDISPATCH_AFTER_MS = 15 * 60_000;
 /** …and after this long it is given up. */
@@ -122,6 +130,8 @@ export class TriggerEngine {
   private readonly marks = new Map<TriggerSource, { previous?: string; last?: string }>();
   /** Accounts whose read failed in a catch-up pass: read again in the next one. */
   private readonly retry = new Map<TriggerSource, Set<string>>();
+  /** Polled accounts whose reads keep failing (by `source:account`): not read before `until`. */
+  private readonly backoff = new Map<string, { failures: number; until: number }>();
   /** Runs in flight that were started in place (see {@link dispatch}). */
   private localRuns = 0;
 
@@ -214,26 +224,40 @@ export class TriggerEngine {
         : await this.deps.accounts.listMany([...byWorkspace.keys()]),
     );
     const work: Array<{ account: AccountRow; triggers: Trigger[] }> = [];
+    // A read of a mailbox or calendar is a request to its service (`readMany`). In the background,
+    // one whose sign-in is broken waits for its owner to sign in again (or for the health check to
+    // find it working), and one whose reads keep failing is read less and less often.
+    const polled = reader.readMany !== undefined;
+    const now = Date.now();
     for (const account of rows) {
       if (!account.enabled || !(await reader.reads(account))) continue;
       if (options.background && this.deps.accounts.sealed(account)) continue;
+      if (options.background && polled) {
+        if (account.status === 'needs_reauth') continue;
+        if ((this.backoff.get(`${source}:${account.id}`)?.until ?? 0) > now) continue;
+      }
       const triggers = (byWorkspace.get(account.workspaceId) ?? []).filter((t) => this.watches(t, account));
       if (triggers.length) work.push({ account, triggers });
     }
     const scanned = this.scannedAt(source, work, only !== undefined);
     work.sort((a, b) => (scanned.get(a.account.id) ?? 0) - (scanned.get(b.account.id) ?? 0));
     let complete = true;
-    await mapLimit(work, SCAN_CONCURRENCY, async ({ account, triggers }) => {
+    await mapLimit(work, polled ? POLL_CONCURRENCY : SCAN_CONCURRENCY, async ({ account, triggers }) => {
       if (options.signal?.aborted) {
         complete = false;
         failed.add(account.id);
         return;
       }
       scanned.set(account.id, Date.now());
-      await this.scanAccount(triggers, account, options.signal).catch((error) => {
+      const key = `${source}:${account.id}`;
+      try {
+        await this.scanAccount(triggers, account, options.signal);
+        this.backoff.delete(key);
+      } catch (error) {
         failed.add(account.id);
-        this.readFailed(error, { step: 'scan', service: account.connectorId, account: account.id });
-      });
+        if (polled) this.backOff(key, error);
+        await this.readFailed(error, { step: 'scan', service: account.connectorId, account: account.id });
+      }
     });
     if (options.changedOnly && mark !== undefined) {
       // A full pass that ran out of time has not looked everywhere: the next one is full again.
@@ -306,6 +330,19 @@ export class TriggerEngine {
   /** Accounts of the workspace a source reads. */
   sourceAccounts(source: TriggerSource, workspaceId: string): Promise<AccountRow[]> {
     return this.source(source).accounts(workspaceId);
+  }
+
+  /**
+   * Why the hub cannot read an account a trigger watches on its own, between its owner's requests,
+   * if it cannot (what the dashboard and `manyplug_list_triggers` tell the user): the sign-in stopped
+   * working, or the account is sealed in its owner's vault, so only the owner's own request (the AI
+   * app's check) reads it. A `check` trigger is read that way anyway. Matches what {@link scanAll}
+   * skips in the background.
+   */
+  unreadable(trigger: Trigger, account: AccountRow): 'reauth' | 'sealed' | undefined {
+    if (account.status === 'needs_reauth') return 'reauth';
+    if (trigger.spec.action.kind !== 'check' && this.deps.accounts.sealed(account)) return 'sealed';
+    return undefined;
   }
 
   /** Whether a trigger listens to this account. */
@@ -448,8 +485,8 @@ export class TriggerEngine {
     const found: Array<{ account: AccountRow; item: TriggerItem }> = [];
     for (const account of await source.accounts(trigger.workspaceId)) {
       if (!this.watches(trigger, account) || options.signal.aborted) continue;
-      const items = await source.recent(account, options.signal, readOptions).catch((error) => {
-        this.readFailed(error, { step: 'test', service: account.connectorId, account: account.id });
+      const items = await source.recent(account, options.signal, readOptions).catch(async (error) => {
+        await this.readFailed(error, { step: 'test', service: account.connectorId, account: account.id });
         return [];
       });
       for (const item of items) found.push({ account, item });
@@ -670,15 +707,35 @@ export class TriggerEngine {
    * `ConnectorError`) is not a hub bug: the account is read again on the next pass and account
    * health reports a broken sign-in, so it is a warning, not an error group. Anything else is ours.
    */
-  private readFailed(error: unknown, context: { step: string; service: string; account: string }): void {
+  private async readFailed(
+    error: unknown,
+    context: { step: string; service: string; account: string },
+  ): Promise<void> {
     if (error instanceof ConnectorError) {
       this.deps.logger.warn(
         { ...context, kind: error.kind, reason: error.message.slice(0, 200) },
         'trigger source read failed; retried on the next pass',
       );
+      // The sign-in stopped working (a revoked grant, a changed password): say so where the user
+      // looks (the account's status, the reconnect notice), as a tool call that hit it would.
+      if (error.kind === 'auth')
+        await this.deps.accounts.markStatus(context.account, 'needs_reauth', error.message).catch(() => {});
       return;
     }
     this.deps.onError?.(error, { source: 'trigger', step: context.step, service: context.service });
+  }
+
+  /**
+   * A polled account's read failed: one failure (a blip) is tried again on the next pass; after two
+   * in a row the next try waits a minute, then two, four… up to 15 minutes, and never less than
+   * the service asked (Retry-After). A read that works again resets it.
+   */
+  private backOff(key: string, error: unknown): void {
+    const failures = (this.backoff.get(key)?.failures ?? 0) + 1;
+    const retryAfter = error instanceof ConnectorError ? (error.options.retryAfterSeconds ?? 0) * 1000 : 0;
+    const growing = failures < 2 ? 0 : Math.min(BACKOFF_BASE_MS * 2 ** (failures - 2), BACKOFF_MAX_MS);
+    const wait = Math.max(growing, retryAfter);
+    this.backoff.set(key, { failures, until: Date.now() + wait });
   }
 
   /**

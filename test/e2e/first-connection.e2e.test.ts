@@ -196,6 +196,69 @@ describe('first connection: Claude, Google sign-up and Gmail', () => {
     expect(personal.sent).toHaveLength(0);
   });
 
+  it('watches a mailbox for a trigger through Gmail history: new mail fires once, a quiet check costs one request', async () => {
+    const user = (await hub.services.db.query.users.findFirst({
+      where: (u, { eq }) => eq(u.email, personal.email),
+    }))!;
+    const [workspace] = await hub.services.users.ownedWorkspaces(user.id);
+    // As the AI app sets it up from the chat (manyplug_create_trigger).
+    await hub.services.triggers.service.create(
+      { kind: 'session', userId: user.id, workspaceId: workspace!.id, scopes: [] },
+      {
+        name: 'Work invoices',
+        when: 'mail',
+        account: 'gmail:work',
+        filter: { subject: 'invoice' },
+        do: 'check',
+      },
+    );
+    // The mailbox is sealed in the user's vault: Claude's own check reads it (the vault is open in
+    // its request), as its scheduled "anything new?" task does.
+    const check = async () => {
+      const result = await claude.call('manyplug_call_tools', {
+        calls: [{ name: 'manyplug_check_triggers', arguments: {} }],
+      });
+      expect(textOf(result)).toContain('"ok":true');
+    };
+    const deliver = (subject: string) =>
+      work.mailbox.push({
+        id: `w-${work.mailbox.length + 1}`,
+        threadId: `wt-${work.mailbox.length + 1}`,
+        from: 'Procurement <po@fabrikam.example>',
+        to: work.email,
+        subject,
+        body: `${subject}: please pay`,
+        date: new Date().toISOString(),
+        labels: ['INBOX', 'UNREAD'],
+      });
+    const events = async () =>
+      (await hub.services.triggers.service.events(workspace!.id, {})).map((e) => e.item?.subject).sort();
+
+    // First check: a date search, and the feed starts from where Gmail's history ends.
+    deliver('Invoice INV-9 for November');
+    await check();
+    expect(await events()).toEqual(['Invoice INV-9 for November']);
+
+    // Then new mail comes through the history only: no search, one metadata read per new message.
+    internet.clear();
+    deliver('Invoice INV-10 for November');
+    deliver('Lunch on Friday?');
+    await check();
+    await check();
+    expect(await events()).toEqual(['Invoice INV-10 for November', 'Invoice INV-9 for November']);
+    const gmail = internet.requestsTo('gmail.googleapis.com');
+    expect(gmail.filter((r) => r.url.pathname.endsWith('/messages'))).toHaveLength(0);
+    expect(gmail.filter((r) => r.url.pathname.endsWith('/history'))).toHaveLength(2);
+    expect(gmail.filter((r) => r.url.pathname.includes('/messages/'))).toHaveLength(2);
+
+    // A quiet mailbox: one history request a check.
+    internet.clear();
+    await check();
+    expect(internet.requestsTo('gmail.googleapis.com').map((r) => r.url.pathname)).toEqual([
+      '/gmail/v1/users/me/history',
+    ]);
+  });
+
   it('refreshes an expired Google access token without the user noticing', async () => {
     google.expireAccessTokens();
     internet.clear();
@@ -210,6 +273,20 @@ describe('first connection: Claude, Google sign-up and Gmail', () => {
 
   it('asks the user to reconnect when access was revoked at Google, and the other mailbox keeps working', async () => {
     google.revokeUser(work);
+    // The trigger watching the mailbox can be the first to notice: the account says it needs a new
+    // sign-in, as when a tool call hits it.
+    google.expireAccessTokens();
+    const checked = await claude.call('manyplug_call_tools', {
+      calls: [{ name: 'manyplug_check_triggers', arguments: {} }],
+    });
+    expect(textOf(checked)).toContain('"ok":true');
+    const owner = (await hub.services.db.query.users.findFirst({
+      where: (u, { eq }) => eq(u.email, personal.email),
+    }))!;
+    const [home] = await hub.services.users.ownedWorkspaces(owner.id);
+    expect((await hub.services.accounts.list(home!.id)).find((a) => a.name === 'work')!.status).toBe(
+      'needs_reauth',
+    );
     const failed = await claude.call('gmail_search', { account: 'work', query: 'PO-77' });
     expect(failed.isError).toBe(true);
     // The AI gets a link that repairs this account, to hand to the user.

@@ -4,7 +4,7 @@ import { type Browser, type BrowserContext, chromium, type Page } from 'playwrig
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryMailer } from '../../src/mail/mailer.js';
 import { FakeOidc } from '../fake-oidc.js';
-import { enableTotp, resetDatabase, startTestHub, TestBrowser, type TestHub } from '../helpers.js';
+import { ADMIN, enableTotp, resetDatabase, startTestHub, TestBrowser, type TestHub } from '../helpers.js';
 import { SoftwareAuthenticator } from '../webauthn-authenticator.js';
 import {
   type A11yProblem,
@@ -161,6 +161,22 @@ async function seed(): Promise<void> {
       dailyLimit: '200',
     },
   });
+  // A mailbox whose sign-in broke, watched by a trigger: the trigger row says it cannot see it.
+  const admin = (await hub.services.db.query.users.findFirst({
+    where: (u, { eq }) => eq(u.email, ADMIN.email),
+  }))!;
+  const [home] = await hub.services.users.ownedWorkspaces(admin.id);
+  const mailbox = await hub.services.accounts.create(home!.id, {
+    connectorId: 'gmail',
+    name: 'work',
+    label: 'Work mail',
+    credentials: {},
+  });
+  await hub.services.accounts.markStatus(mailbox.id, 'needs_reauth', 'Token has been expired or revoked.');
+  await hub.services.triggers.service.create(
+    { kind: 'session', userId: admin.id, workspaceId: home!.id, scopes: [] },
+    { name: 'Bank mail', when: 'mail', account: 'gmail:work', filter: { from: 'bank' }, do: 'check' },
+  );
   personas.push({
     name: 'owner',
     cookies: owner.cookieEntries(),

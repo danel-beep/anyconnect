@@ -43,6 +43,11 @@ export interface TriggerInfo {
   allow?: ArgumentLimits;
   dailyLimit: number | null;
   runsToday: number;
+  /**
+   * Watched accounts the hub cannot read on its own right now: `reauth` (sign in again) or
+   * `sealed` (in the owner's vault: read only when the AI app checks, so the trigger runs only then).
+   */
+  blocked?: Array<{ id: string; account: string; label: string; reason: 'reauth' | 'sealed' }>;
 }
 
 export interface TriggerChange {
@@ -372,6 +377,18 @@ export function triggerActions(
     ...(t.allow ? { allow: t.allow } : {}),
     daily_limit: t.dailyLimit,
     runs_today: t.runsToday,
+    // Tell the user: the trigger misses (reauth) or delays (sealed) the news of these accounts.
+    ...(t.blocked?.length
+      ? {
+          not_watched: t.blocked.map(({ account, reason }) => ({
+            account,
+            why:
+              reason === 'reauth'
+                ? 'its sign-in stopped working: the user reconnects it on the dashboard (Accounts)'
+                : 'sealed in the user’s vault: read only when you check (manyplug_check_triggers), so the action runs only then',
+          })),
+        }
+      : {}),
   });
   return [
     define({

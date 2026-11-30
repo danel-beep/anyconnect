@@ -169,11 +169,51 @@ export class MessageSource implements EventSource {
   }
 }
 
-/** How far back a mailbox read looks before the cursor: mail can arrive with an older date. */
+/** How far back a date search looks before the cursor: mail can arrive with an older date. */
 const MAIL_OVERLAP_MS = 10 * 60_000;
+/** A date search reads pages of this many messages, at most this many pages per folder. */
 const MAIL_PAGE = 20;
+const MAIL_PAGES = 5;
+/** New messages one change-feed read takes at most; the rest wait for the next pass. */
+const FEED_LIMIT = 50;
 
-/** New email in any mailbox that implements `mail.search` (Gmail, Outlook, IMAP…). */
+/**
+ * Where a trigger stands on a mailbox: `[!]<time>[|<position>]`. The time is how far a date search
+ * has looked (`!`: nothing at or before it is new, no overlap); the position, on a mailbox with a
+ * change feed (`mailFeed`), is where the feed was read up to. Older cursors are a bare time.
+ */
+interface MailCursor {
+  strict: boolean;
+  after: number;
+  position?: string;
+}
+
+function parseMailCursor(cursor: string, now: number): MailCursor {
+  const bar = cursor.indexOf('|');
+  const time = bar < 0 ? cursor : cursor.slice(0, bar);
+  const position = bar < 0 ? '' : cursor.slice(bar + 1);
+  const strict = time.startsWith('!');
+  return {
+    strict,
+    after: Date.parse(strict ? time.slice(1) : time) || now,
+    ...(position ? { position } : {}),
+  };
+}
+
+const mailCursor = (at: number, position: string | undefined) =>
+  `${new Date(at).toISOString()}${position ? `|${position}` : ''}`;
+
+type MailAction = NonNullable<Awaited<ReturnType<typeof capabilityAction>>>;
+
+/**
+ * New email in any mailbox that implements `mail.search` (Gmail, Outlook, IMAP…).
+ *
+ * A mailbox whose connector has a change feed (`mailFeed`, Gmail's history) is read through it: a
+ * quiet mailbox costs one small request a pass, a message is fetched once, and a burst is taken
+ * oldest first across as many passes as it needs. The first read of a cursor, and a read whose
+ * feed position the service no longer keeps (Gmail keeps about a week), search by date instead
+ * and start the feed from there. Other mailboxes are always searched by date.
+ */
 export class MailSource implements EventSource {
   readonly source = 'mail' as const;
 
@@ -200,8 +240,13 @@ export class MailSource implements EventSource {
 
   async recent(account: AccountRow, signal: AbortSignal, options: ReadOptions = {}): Promise<TriggerItem[]> {
     const since = Date.now() - RECENT_HOURS * 3_600_000 + MAIL_OVERLAP_MS;
-    const { items } = await this.read(account, `!${new Date(since).toISOString()}`, signal, options);
-    return items.sort((a, b) => b.at.localeCompare(a.at)).slice(0, RECENT_ITEMS);
+    const [result] = await this.readAll(
+      account,
+      [{ cursor: `!${new Date(since).toISOString()}`, options }],
+      signal,
+      { feed: false },
+    );
+    return (result?.items ?? []).sort((a, b) => b.at.localeCompare(a.at)).slice(0, RECENT_ITEMS);
   }
 
   async read(
@@ -215,70 +260,163 @@ export class MailSource implements EventSource {
   }
 
   /**
-   * One fetch of the mailbox for every cursor on it: the search starts at the earliest cursor (and
-   * covers spam when any request asks), then each request takes what is new past its own cursor.
+   * One read of the mailbox for every cursor on it: cursors at the same feed position share one
+   * feed read; the rest share one date search from the earliest of them (spam included when any
+   * asks). Each request then takes what is new past its own cursor.
    */
-  async readMany(account: AccountRow, requests: ReadRequest[], signal: AbortSignal): Promise<ReadResult[]> {
+  readMany(account: AccountRow, requests: ReadRequest[], signal: AbortSignal): Promise<ReadResult[]> {
+    return this.readAll(account, requests, signal, { feed: true });
+  }
+
+  private async readAll(
+    account: AccountRow,
+    requests: ReadRequest[],
+    signal: AbortSignal,
+    options: { feed: boolean },
+  ): Promise<ReadResult[]> {
     const found = await capabilityAction(this.deps.connectors, account, 'mail.search');
     if (!found || requests.length === 0) return requests.map(({ cursor }) => ({ items: [], cursor }));
     const now = Date.now();
-    const cursors = requests.map(({ cursor }) => {
-      const strict = cursor.startsWith('!');
-      return { strict, after: Date.parse(strict ? cursor.slice(1) : cursor) || now };
-    });
-    const since = new Date(Math.min(...cursors.map((c) => c.after)) - MAIL_OVERLAP_MS);
+    const cursors = requests.map(({ cursor }) => parseMailCursor(cursor, now));
     const ctx = await this.deps.accounts.buildContext(found.connector as ConnectorDefinition, account, {
       signal,
       logger: this.deps.logger.child({ connector: account.connectorId, account: account.id }),
     });
+    const feed = options.feed ? found.connector.mailFeed : undefined;
+    const results: ReadResult[] = requests.map(({ cursor }) => ({ items: [], cursor }));
+    const byDate: number[] = [];
+
+    if (feed) {
+      const atPosition = new Map<string, number[]>();
+      cursors.forEach(({ position }, index) => {
+        if (position) atPosition.set(position, [...(atPosition.get(position) ?? []), index]);
+        else byDate.push(index);
+      });
+      for (const [position, indexes] of atPosition) {
+        const spam = indexes.some((index) => requests[index]!.options?.spam);
+        const page = await feed.changes(ctx, { position, limit: FEED_LIMIT, spam });
+        if (page.expired) {
+          this.deps.logger.info({ account: account.id }, 'mail feed position expired; searching by date');
+          byDate.push(...indexes);
+          continue;
+        }
+        // An unchanged position leaves the cursor as it is: a quiet mailbox writes nothing.
+        if (page.position === position && page.items.length === 0) continue;
+        for (const index of indexes) {
+          const items = page.items
+            .filter((entry) => entry.folder === 'inbox' || requests[index]!.options?.spam)
+            .map((entry) => mailItem(account, { ...entry, at: Date.parse(entry.date ?? '') || now }));
+          // Everything up to now came through the feed: a later date search starts here.
+          results[index] = { items, cursor: mailCursor(now, page.position) };
+        }
+      }
+    } else {
+      byDate.push(...requests.keys());
+    }
+    if (byDate.length === 0) return results;
+
+    // The feed's position before the search: mail that arrives during it is in the feed (a repeat
+    // of what the search found is dropped by the event key).
+    const position = feed ? await feed.position(ctx) : undefined;
+    const dated = await this.searchByDate(
+      found,
+      ctx,
+      account,
+      byDate.map((index) => ({ cursor: cursors[index]!, spam: requests[index]!.options?.spam === true })),
+      now,
+    );
+    byDate.forEach((index, k) => {
+      results[index] = { items: dated[k]!.items, cursor: mailCursor(dated[k]!.at, position) };
+    });
+    return results;
+  }
+
+  /**
+   * New mail by date: one search of the inbox (and of spam when any entry asks) from the earliest
+   * cursor, a page at a time back to it. Each entry takes what is past its own cursor and moves to
+   * the newest date it saw, never past now (a message dated in the future would blind it).
+   */
+  private async searchByDate(
+    found: MailAction,
+    ctx: Awaited<ReturnType<AccountService['buildContext']>>,
+    account: AccountRow,
+    entries: Array<{ cursor: MailCursor; spam: boolean }>,
+    now: number,
+  ): Promise<Array<{ items: TriggerItem[]; at: number }>> {
+    const since = new Date(Math.min(...entries.map((e) => e.cursor.after)) - MAIL_OVERLAP_MS).toISOString();
     // New mail is what lands in the inbox (not the user's own sent mail), and in spam when asked.
-    const folders = requests.some((r) => r.options?.spam)
-      ? (['inbox', 'junk'] as const)
-      : (['inbox'] as const);
+    const folders = entries.some((e) => e.spam) ? (['inbox', 'junk'] as const) : (['inbox'] as const);
     const capability = getCapability('mail.search');
     const mail: Record<string, FetchedMail[]> = {};
     for (const folder of folders) {
-      const canonical = { since: since.toISOString(), limit: MAIL_PAGE, folder };
-      const input = found.binding.mapInput ? found.binding.mapInput(canonical) : canonical;
+      const seen = new Map<string, FetchedMail>();
+      let until: string | undefined;
       try {
-        const raw = await found.action.run(found.action.input.parse(input), ctx);
-        const output = found.binding.mapOutput ? found.binding.mapOutput(raw, canonical) : raw;
-        mail[folder] = ((listOf(output)?.items ?? []) as Array<Record<string, unknown>>).flatMap((entry) => {
-          const parsed = capability?.output.safeParse(entry);
-          const item = (parsed?.success ? parsed.data : entry) as Omit<FetchedMail, 'at'> & { date?: string };
-          return item.id ? [{ ...item, at: Date.parse(item.date ?? '') || now }] : [];
-        });
+        for (let page = 0; ; page += 1) {
+          const canonical = { since, limit: MAIL_PAGE, folder, ...(until ? { until } : {}) };
+          const input = found.binding.mapInput ? found.binding.mapInput(canonical) : canonical;
+          const raw = await found.action.run(found.action.input.parse(input), ctx);
+          const output = found.binding.mapOutput ? found.binding.mapOutput(raw, canonical) : raw;
+          const list = listOf(output);
+          let fresh = 0;
+          for (const entry of (list?.items ?? []) as Array<Record<string, unknown>>) {
+            const parsed = capability?.output.safeParse(entry);
+            const item = (parsed?.success ? parsed.data : entry) as Omit<FetchedMail, 'at'> & {
+              date?: string;
+            };
+            if (!item.id || seen.has(item.id)) continue;
+            seen.set(item.id, { ...item, at: Date.parse(item.date ?? '') || now });
+            fresh += 1;
+          }
+          // Searches list newest first: a full page means older mail may be waiting behind it.
+          const full = Boolean(list?.nextCursor) || (list?.items.length ?? 0) >= MAIL_PAGE;
+          if (!full || fresh === 0) break;
+          if (page + 1 >= MAIL_PAGES) {
+            this.deps.logger.warn(
+              { account: account.id, folder, read: seen.size },
+              'more new mail than one date search reads; the oldest is left out',
+            );
+            break;
+          }
+          until = new Date(Math.min(...[...seen.values()].map((m) => m.at))).toISOString();
+        }
       } catch (error) {
         // A mailbox without a spam folder still delivers its inbox.
         if (folder === 'inbox' || !(error instanceof ConnectorError && error.kind === 'not_found'))
           throw error;
       }
+      mail[folder] = [...seen.values()];
     }
-    return requests.map((request, index) => {
-      const { strict, after } = cursors[index]!;
-      const list = [...(mail.inbox ?? []), ...(request.options?.spam ? (mail.junk ?? []) : [])];
+    return entries.map(({ cursor: { strict, after }, spam }) => {
+      const list = [...(mail.inbox ?? []), ...(spam ? (mail.junk ?? []) : [])];
       let newest = after;
       const items: TriggerItem[] = [];
       for (const entry of list) {
         newest = Math.max(newest, entry.at);
         // Items at or before the cursor were seen by an earlier read; the overlap only catches late
-        // arrivals, and the event key keeps a repeat from firing twice.
-        if (strict ? entry.at <= after : entry.at < after - MAIL_OVERLAP_MS) continue;
-        items.push({
-          source: 'mail',
-          service: account.connectorId,
-          account: account.name,
-          id: entry.id,
-          ...(entry.from ? { from: entry.from } : {}),
-          ...(entry.subject ? { subject: entry.subject } : {}),
-          text: entry.snippet ?? '',
-          ...(entry.bulk ? { bulk: true } : {}),
-          at: new Date(entry.at).toISOString(),
-        });
+        // arrivals, and the event key keeps a repeat from firing twice. Mail dates often come in
+        // whole seconds: mail of the cursor's own second counts as new rather than missed.
+        if (strict ? entry.at < Math.floor(after / 1000) * 1000 : entry.at < after - MAIL_OVERLAP_MS)
+          continue;
+        items.push(mailItem(account, entry));
       }
-      return { items, cursor: new Date(newest).toISOString() };
+      return { items, at: Math.min(newest, now) };
     });
   }
+}
+
+function mailItem(account: AccountRow, entry: FetchedMail): TriggerItem {
+  return {
+    source: 'mail',
+    service: account.connectorId,
+    account: account.name,
+    id: entry.id,
+    ...(entry.from ? { from: entry.from } : {}),
+    ...(entry.subject ? { subject: entry.subject } : {}),
+    text: entry.snippet ?? '',
+    ...(entry.bulk ? { bulk: true } : {}),
+    at: new Date(entry.at).toISOString(),
+  };
 }
 
 /** A message as `mail.search` returned it, with its date parsed. */

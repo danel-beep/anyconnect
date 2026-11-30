@@ -23,6 +23,12 @@ export const triggersEn = {
   'triggers.off': 'Off',
   'triggers.paused': 'Paused',
   'triggers.pausedWhy': 'it hit its daily limit; turn it on again or raise the limit',
+  'triggers.blocked.reauth.badge': 'Sign in again',
+  'triggers.blocked.reauth':
+    'its sign-in stopped working, so this trigger sees nothing new from it until you reconnect it',
+  'triggers.blocked.sealed.badge': 'Sealed',
+  'triggers.blocked.sealed':
+    'it is sealed in your vault, so Manyplug reads it only when your AI app checks for news, and this trigger runs only then',
   'triggers.when.message': 'Messages',
   'triggers.when.mail': 'Mail',
   'triggers.when.calendar': 'Calendar',
@@ -216,6 +222,12 @@ export const triggersRu: Record<TriggersKey, string> = {
   'triggers.off': 'Выключен',
   'triggers.paused': 'На паузе',
   'triggers.pausedWhy': 'достиг дневного лимита; включите снова или поднимите лимит',
+  'triggers.blocked.reauth.badge': 'Нужен вход',
+  'triggers.blocked.reauth':
+    'вход в аккаунт перестал работать, поэтому триггер не видит в нём ничего нового, пока вы не подключите его заново',
+  'triggers.blocked.sealed.badge': 'Запечатан',
+  'triggers.blocked.sealed':
+    'аккаунт запечатан в вашем сейфе: Manyplug читает его, только когда ваше ИИ-приложение проверяет новое, и триггер срабатывает только тогда',
   'triggers.when.message': 'Сообщения',
   'triggers.when.mail': 'Почта',
   'triggers.when.calendar': 'Календарь',

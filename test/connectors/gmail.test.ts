@@ -228,3 +228,160 @@ describe('gmail', () => {
     expect(mail.to && !Array.isArray(mail.to) ? mail.to.text : '').toContain('ivan@example.test');
   });
 });
+
+/**
+ * The mail feed the hub watches mailboxes with (Gmail's history): only new inbox mail, oldest first,
+ * a burst cut into reads that resume where the last one stopped, and an expired position told apart.
+ */
+describe('gmail mail feed', () => {
+  const feed = gmail.mailFeed!;
+  const added = (id: string, labels: string[]) => ({
+    message: { id, threadId: `t-${id}`, labelIds: labels },
+  });
+
+  function feedService(
+    history: (req: RecordedRequest) => Response | object,
+    messages: Record<string, string[] | null> = {},
+  ) {
+    const routes: Record<string, unknown> = {
+      [`GET ${B}/profile`]: { emailAddress: 'me@gmail.com', historyId: '5000' },
+      [`GET ${B}/history`]: (req: RecordedRequest) => {
+        const answer = history(req);
+        return answer instanceof Response ? answer : json(answer);
+      },
+    };
+    for (const [id, labels] of Object.entries(messages))
+      routes[`GET ${B}/messages/${id}`] = labels
+        ? meta(id, labels)
+        : () => json({ error: { code: 404, message: 'Requested entity was not found.' } }, { status: 404 });
+    const service = fakeRoutes(routes as never);
+    return {
+      service,
+      acc: testAccount(gmail, { fetch: service.fetch, oauth: { accessToken: 'ya29.token' } }),
+    };
+  }
+
+  it('starts at the history id of the profile', async () => {
+    const { acc } = feedService(() => ({}));
+    expect(await feed.position(acc.ctx as never)).toBe('5000');
+  });
+
+  it('returns new inbox mail once, skips drafts, sent and deleted mail, and moves to the mailbox end', async () => {
+    const { service, acc } = feedService(
+      () => ({
+        history: [
+          { id: '5001', messagesAdded: [added('a1', ['INBOX', 'UNREAD'])] },
+          { id: '5002', messagesAdded: [added('d1', ['DRAFT'])] },
+          { id: '5003', messagesAdded: [added('s1', ['SENT'])] },
+          { id: '5004', messagesAdded: [added('a1', ['INBOX']), added('gone', ['INBOX'])] },
+          { id: '5005', messagesAdded: [added('j1', ['SPAM'])] },
+        ],
+        historyId: '5010',
+      }),
+      { a1: ['INBOX', 'UNREAD'], gone: null, j1: ['SPAM'] },
+    );
+    const page = await feed.changes(acc.ctx as never, { position: '5000', limit: 50, spam: false });
+    expect(page).toEqual({
+      items: [
+        expect.objectContaining({
+          id: 'a1',
+          folder: 'inbox',
+          from: 'Ivan <ivan@example.test>',
+          subject: 'Contract',
+        }),
+      ],
+      position: '5010',
+      more: false,
+    });
+    const historyCall = service.calls.find((c) => c.url.pathname.endsWith('/history'))!;
+    expect(Object.fromEntries(historyCall.url.searchParams)).toMatchObject({
+      startHistoryId: '5000',
+      historyTypes: 'messageAdded',
+      labelId: 'INBOX',
+    });
+    // Only messages that are new inbox mail cost a metadata request.
+    expect(
+      service.calls.filter((c) => c.url.pathname.includes('/messages/')).map((c) => c.url.pathname),
+    ).toEqual([`${B}/messages/a1`, `${B}/messages/gone`]);
+  });
+
+  it('reads all labels for spam and tags spam as junk', async () => {
+    const { service, acc } = feedService(
+      () => ({
+        history: [
+          { id: '5001', messagesAdded: [added('j1', ['SPAM'])] },
+          { id: '5002', messagesAdded: [added('a1', ['INBOX'])] },
+        ],
+        historyId: '5002',
+      }),
+      { a1: ['INBOX'], j1: ['SPAM'] },
+    );
+    const page = await feed.changes(acc.ctx as never, { position: '5000', limit: 50, spam: true });
+    expect(page.expired).toBeFalsy();
+    if (page.expired) return;
+    expect(page.items.map((i) => [i.id, i.folder])).toEqual([
+      ['j1', 'junk'],
+      ['a1', 'inbox'],
+    ]);
+    expect(
+      service.calls.find((c) => c.url.pathname.endsWith('/history'))!.url.searchParams.has('labelId'),
+    ).toBe(false);
+  });
+
+  it('cuts a burst at the limit and resumes right after the last record it took', async () => {
+    const records = Array.from({ length: 8 }, (_, i) => ({
+      id: String(5001 + i),
+      messagesAdded: [added(`b${i}`, ['INBOX'])],
+    }));
+    const messages = Object.fromEntries(records.map((_, i) => [`b${i}`, ['INBOX']]));
+    const { acc } = feedService(
+      (req) => ({
+        history: records.filter((r) => Number(r.id) > Number(req.url.searchParams.get('startHistoryId'))),
+        historyId: '5008',
+      }),
+      messages,
+    );
+    const first = await feed.changes(acc.ctx as never, { position: '5000', limit: 3, spam: false });
+    if (first.expired) throw new Error('expired');
+    expect(first.items.map((i) => i.id)).toEqual(['b0', 'b1', 'b2']);
+    expect(first).toMatchObject({ position: '5003', more: true });
+    const second = await feed.changes(acc.ctx as never, { position: first.position, limit: 10, spam: false });
+    if (second.expired) throw new Error('expired');
+    expect(second.items.map((i) => i.id)).toEqual(['b3', 'b4', 'b5', 'b6', 'b7']);
+    expect(second).toMatchObject({ position: '5008', more: false });
+  });
+
+  it('follows history pages, and stops after a few with the rest left for the next read', async () => {
+    let pages = 0;
+    const { acc } = feedService((req) => {
+      pages += 1;
+      const n = Number(req.url.searchParams.get('pageToken') ?? 0);
+      return { history: [{ id: String(6000 + n) }], nextPageToken: String(n + 1), historyId: '9999' };
+    });
+    const page = await feed.changes(acc.ctx as never, { position: '5000', limit: 50, spam: false });
+    expect(pages).toBe(5);
+    expect(page).toEqual({ items: [], position: '6004', more: true });
+  });
+
+  it('says the position expired when Gmail no longer keeps that history (404) or rejects it (400)', async () => {
+    for (const status of [404, 400]) {
+      const { acc } = feedService(() =>
+        json({ error: { code: status, message: 'Requested entity was not found.' } }, { status }),
+      );
+      expect(await feed.changes(acc.ctx as never, { position: '1', limit: 50, spam: false })).toEqual({
+        expired: true,
+      });
+    }
+  });
+
+  it('passes on other failures (a revoked sign-in, an outage)', async () => {
+    const { acc } = feedService(() =>
+      json({ error: { code: 500, message: 'Backend Error' } }, { status: 500 }),
+    );
+    await expect(
+      feed.changes(acc.ctx as never, { position: '1', limit: 50, spam: false }),
+    ).rejects.toMatchObject({
+      kind: 'upstream',
+    });
+  });
+});
