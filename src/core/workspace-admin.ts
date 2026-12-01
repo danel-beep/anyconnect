@@ -197,16 +197,24 @@ export class WorkspaceAdmin {
 
   /**
    * Every service the workspace can connect, with how and whether it is ready. Without a workspace
-   * (a visitor who has not signed in) it lists the hub's built-in services.
+   * (a visitor who has not signed in) it lists the hub's built-in services. With a caller, the
+   * account counts are of what they may see: in a team, a colleague's private account is not
+   * counted, so the number does not give away that it exists.
    */
-  async services(workspaceId: string | undefined, filter?: string): Promise<ServiceEntry[]> {
-    const [connectors, accounts, custom] = workspaceId
+  async services(
+    workspaceId: string | undefined,
+    filter?: string,
+    caller?: Principal,
+  ): Promise<ServiceEntry[]> {
+    const [connectors, all, custom, view] = workspaceId
       ? await Promise.all([
           this.deps.connectors.list(workspaceId),
           this.deps.accounts.list(workspaceId),
           this.deps.customServices.list(workspaceId),
+          caller ? this.teamView(caller) : undefined,
         ])
-      : [this.deps.builtin.all(), [], []];
+      : [this.deps.builtin.all(), [], [], undefined];
+    const accounts = view ? all.filter((a) => a.id in view.access.access) : all;
     const customIds = new Set(custom.map((c) => c.connectorId));
     const query = filter?.trim().toLowerCase();
     const entries: ServiceEntry[] = [];

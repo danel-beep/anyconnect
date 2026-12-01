@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { and, asc, count, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Db } from '../db/client.js';
+import type { Db, DbExecutor } from '../db/client.js';
 import {
   accountShares,
   apiTokens,
@@ -352,19 +352,26 @@ export class TeamService implements ConnectPermissions {
 
   // --- Invitations -----------------------------------------------------------
 
+  /**
+   * Inside a transaction: waits until no one else is joining or being invited to this team, so
+   * people who click at the same moment get distinct handles, use an invitation once and never
+   * push the team over its size.
+   */
+  private async lockPeople(tx: DbExecutor, workspaceId: string): Promise<void> {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`team-people:${workspaceId}`}))`);
+  }
+
   /** Throws when the team has no room for one more person (members plus open invitations). */
-  private async assertRoom(workspaceId: string, exceptInvitation?: string): Promise<void> {
-    if ((await this.peopleCount(workspaceId, exceptInvitation)) >= MAX_TEAM_MEMBERS) throw teamError.full();
+  private async assertRoom(tx: DbExecutor, workspaceId: string, exceptInvitation?: string): Promise<void> {
+    if ((await this.peopleCount(tx, workspaceId, exceptInvitation)) >= MAX_TEAM_MEMBERS)
+      throw teamError.full();
   }
 
   /** Members plus open invitations. */
-  private async peopleCount(workspaceId: string, exceptInvitation?: string): Promise<number> {
+  private async peopleCount(tx: DbExecutor, workspaceId: string, exceptInvitation?: string): Promise<number> {
     const [[members], [open]] = await Promise.all([
-      this.deps.db
-        .select({ n: count() })
-        .from(workspaceMembers)
-        .where(eq(workspaceMembers.workspaceId, workspaceId)),
-      this.deps.db
+      tx.select({ n: count() }).from(workspaceMembers).where(eq(workspaceMembers.workspaceId, workspaceId)),
+      tx
         .select({ n: count() })
         .from(workspaceInvitations)
         .where(
@@ -401,20 +408,21 @@ export class TeamService implements ConnectPermissions {
     const email = normalizeEmail(parsed.data.email);
     const members = await this.members(workspaceId);
     if (members.some((m) => m.email === email)) throw teamError.alreadyMember(email);
-    const [earlier] = await this.deps.db
-      .select({ id: workspaceInvitations.id })
-      .from(workspaceInvitations)
-      .where(
-        and(
-          eq(workspaceInvitations.workspaceId, workspaceId),
-          eq(workspaceInvitations.email, email),
-          this.openInvitation(),
-        ),
-      )
-      .limit(1);
-    await this.assertRoom(workspaceId, earlier?.id);
     const token = `ac_inv_${randomBytes(24).toString('base64url')}`;
     const invitation = await this.deps.db.transaction(async (tx) => {
+      await this.lockPeople(tx, workspaceId);
+      const [earlier] = await tx
+        .select({ id: workspaceInvitations.id })
+        .from(workspaceInvitations)
+        .where(
+          and(
+            eq(workspaceInvitations.workspaceId, workspaceId),
+            eq(workspaceInvitations.email, email),
+            this.openInvitation(),
+          ),
+        )
+        .limit(1);
+      await this.assertRoom(tx, workspaceId, earlier?.id);
       if (earlier) {
         await tx
           .update(workspaceInvitations)
@@ -496,16 +504,28 @@ export class TeamService implements ConnectPermissions {
     if (!found) throw notFound('Invitation');
     const { invitation, team } = found;
     if (normalizeEmail(user.email) !== invitation.email) throw teamError.wrongEmail(invitation.email);
-    const members = await this.members(team.id);
-    // The invitation itself already holds a place.
-    if (!members.some((m) => m.userId === user.id)) await this.assertRoom(team.id, invitation.id);
     await this.deps.db.transaction(async (tx) => {
+      await this.lockPeople(tx, team.id);
+      // Read again under the lock: a second click finds the invitation used, a second joiner the
+      // handle taken.
+      const [stillOpen] = await tx
+        .select({ id: workspaceInvitations.id })
+        .from(workspaceInvitations)
+        .where(and(eq(workspaceInvitations.id, invitation.id), this.openInvitation()))
+        .limit(1);
+      if (!stillOpen) throw notFound('Invitation');
+      const members = await tx
+        .select({ userId: workspaceMembers.userId, handle: workspaceMembers.handle })
+        .from(workspaceMembers)
+        .where(eq(workspaceMembers.workspaceId, team.id));
       if (!members.some((m) => m.userId === user.id)) {
+        // The invitation itself already holds a place.
+        await this.assertRoom(tx, team.id, invitation.id);
         await tx.insert(workspaceMembers).values({
           workspaceId: team.id,
           userId: user.id,
           role: invitation.role,
-          handle: memberHandle(user, new Set(members.map((m) => m.handle))),
+          handle: memberHandle(user, new Set(members.flatMap((m) => (m.handle ? [m.handle] : [])))),
         });
       }
       await tx
@@ -535,7 +555,39 @@ export class TeamService implements ConnectPermissions {
       .update(workspaceMembers)
       .set({ role })
       .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId)));
+    if (target.role === 'admin' && role === 'member') await this.dropSharedKeys(workspaceId, userId);
     this.deps.membersChanged?.(workspaceId);
+  }
+
+  /**
+   * A shared key answers to the admin who made it (its held actions wait for them). Someone who no
+   * longer runs the team stops answering for it: their keys stop working and what the keys left
+   * waiting is called off. Admins make a new key if the team still needs one.
+   */
+  private async dropSharedKeys(workspaceId: string, userId: string): Promise<void> {
+    const keys = await this.deps.db
+      .select({ id: apiTokens.id })
+      .from(apiTokens)
+      .where(
+        and(
+          eq(apiTokens.workspaceId, workspaceId),
+          eq(apiTokens.userId, userId),
+          eq(apiTokens.shared, true),
+          isNull(apiTokens.revokedAt),
+        ),
+      );
+    for (const key of keys) await this.deps.revokeToken(workspaceId, key.id);
+    await this.deps.db
+      .update(pendingCalls)
+      .set({ status: 'cancelled', decidedVia: 'left_team', decidedAt: this.now() })
+      .where(
+        and(
+          eq(pendingCalls.workspaceId, workspaceId),
+          sql`${pendingCalls.principal}->>'userId' = ${userId}`,
+          sql`(${pendingCalls.principal}->>'shared')::boolean is true`,
+          inArray(pendingCalls.status, ['awaiting_confirmation', 'scheduled']),
+        ),
+      );
   }
 
   /** Removes a member. Admins remove members; only the owner removes admins; nobody removes the owner. */
