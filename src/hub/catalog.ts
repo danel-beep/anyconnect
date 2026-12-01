@@ -47,6 +47,18 @@ export type * from './catalog-types.js';
  *    meta tools (search / describe / call) plus the most useful tools (see `discovery.ts`).
  */
 
+/**
+ * Setup tools a team member's app lists before the other setup tools (when not all of them fit):
+ * a team is run from the chat with them, and in an admin's list the many other setup tools would
+ * otherwise leave them no room. Outside a team they keep their place.
+ */
+const TEAM_SETUP_FIRST: ReadonlySet<string> = new Set([
+  'team',
+  'share_account',
+  'invite_member',
+  'remove_member',
+]);
+
 /** Tool names must match ^[a-zA-Z0-9_-]{1,64}$ to work in every major AI client. */
 export const MAX_TOOL_NAME = 64;
 /** Enums longer than this are left out of schemas (the description still names the values). */
@@ -581,11 +593,13 @@ export function buildCatalog(input: {
   }
 
   const tools = [...builtins, ...unified, ...serviceTools, ...setupTools];
+  const teamFirst = (t: CatalogTool) =>
+    t.target.kind === 'workspace' && TEAM_SETUP_FIRST.has(t.target.action) ? 0 : 1;
   const { listing, listed, stats } = chooseListing({
     builtins,
     unified,
     serviceTools,
-    setupTools,
+    setupTools: input.team?.member ? [...setupTools].sort((a, b) => teamFirst(a) - teamFirst(b)) : setupTools,
     setting: executors ? (input.listing ?? 'auto') : 'direct',
     profile: input.client ?? DEFAULT_PROFILE,
     usage: input.usage ?? {},

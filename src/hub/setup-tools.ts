@@ -258,7 +258,7 @@ export const SETUP_ACTIONS: ActionDefinition[] = [
     risk: 'read',
     hints: { readOnly: true, openWorld: false },
     async run({ query }, ctx) {
-      const services = await ctx.admin.services(ctx.principal.workspaceId, query);
+      const services = await ctx.admin.services(ctx.principal.workspaceId, query, ctx.principal);
       return {
         services,
         hint: 'Connect one with manyplug_connect_account. Any other MCP server can be added with manyplug_add_service.',
