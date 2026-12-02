@@ -13,8 +13,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  # Lint, types, build and the migration check: no database needed, done in seconds.
+  static:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Migrations match the schema
+        run: |
+          npx drizzle-kit generate --name ci-check
+          git diff --exit-code -- drizzle || (echo "Run 'npm run db:generate' and commit the migration" && exit 1)
+          test -z "$(git status --porcelain -- drizzle)" || (git status -- drizzle && echo "Uncommitted migration generated" && exit 1)
+
+  # The test files split over three machines (Vitest shards), each with its own Postgres: the
+  # longest file (the messenger gateway, ~45 s) sets the floor, not the sum of all files.
+  test:
+    name: test (${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     services:
       postgres:
         image: postgres:17
@@ -40,15 +66,19 @@ jobs:
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y > /dev/null
           sudo apt-get install -y -qq postgresql-client-17 > /dev/null
           pg_dump --version
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
-      - name: Migrations match the schema
+      - run: npm test -- --shard=${{ matrix.shard }}/3
+
+  # One result for the whole suite, under the name the job always had (`check`), so a required
+  # status check on `main` does not depend on how many shards there are.
+  check:
+    if: always()
+    needs: [static, test]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Lint, types, build and every test shard passed
         run: |
-          npx drizzle-kit generate --name ci-check
-          git diff --exit-code -- drizzle || (echo "Run 'npm run db:generate' and commit the migration" && exit 1)
-          test -z "$(git status --porcelain -- drizzle)" || (git status -- drizzle && echo "Uncommitted migration generated" && exit 1)
+          [ "${{ needs.static.result }}" = success ] || { echo "static: ${{ needs.static.result }}"; exit 1; }
+          [ "${{ needs.test.result }}" = success ] || { echo "test: ${{ needs.test.result }}"; exit 1; }
 
   # Every page in a real browser (light/dark, desktop/phone, EN/RU): nothing wider than the screen,
   # no text glued to a card's edge, nothing sticking out of its card. See test/visual/.

@@ -5,7 +5,7 @@
  * For keyboard and screen-reader users: focus stays where it was and the news is read out.
  * Runs with `npm run test:visual` (needs Postgres and Chromium).
  */
-import { type Browser, chromium } from 'playwright';
+import { type Browser, chromium, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import demo from '../../src/connectors/builtin/demo.js';
@@ -51,6 +51,15 @@ async function openPage(path: string) {
   await page.goto(hub.baseUrl + path);
   return { page, context };
 }
+
+/**
+ * Refreshes the live blocks now, as the page does when the user comes back to its tab, instead of
+ * waiting up to 10 s for the next timed refresh. The first test keeps the timer, so that path is
+ * still covered; if a timed refresh is already under way the page skips this one and the next tick
+ * brings the change (the waits below allow for it).
+ */
+const refreshNow = (page: Page) =>
+  page.evaluate(() => (globalThis as any).document.dispatchEvent(new Event('visibilitychange')));
 
 describe('live updates', () => {
   beforeAll(async () => {
@@ -113,6 +122,7 @@ describe('live updates', () => {
     ).resolves.toContain('Manyplug');
     // The empty card asks the user to try a request: the new action appears in the same card.
     await call('demo_echo', { account: 'main', message: 'hi' });
+    await refreshNow(page);
     await page.locator('#activity-live table.calls').waitFor({ timeout: 15_000 });
     await context.close();
   }, 30_000);
@@ -131,10 +141,12 @@ describe('live updates', () => {
       userId: principal.userId,
       name: 'Agent',
     });
+    await refreshNow(page);
     await expect.poll(() => count.textContent(), { timeout: 15_000 }).toMatch(/\D2\D/);
     // The AI card is not a live block: the app the user picked is still picked.
     await expect(chatgpt.getAttribute('aria-selected')).resolves.toBe('true');
     await call('demo_echo', { account: 'main', message: 'hi' });
+    await refreshNow(page);
     await page.locator('#overview-status .onboard').waitFor({ state: 'detached', timeout: 15_000 });
     await page.locator('#overview-lists table.calls').waitFor();
     await context.close();
@@ -152,10 +164,15 @@ describe('live updates', () => {
       name: 'home',
       label: 'Home',
     });
-    await page.waitForResponse((r) => r.request().headers()['x-live-update'] === '1', { timeout: 15_000 });
+    const refreshed = page.waitForResponse((r) => r.request().headers()['x-live-update'] === '1', {
+      timeout: 15_000,
+    });
+    await refreshNow(page);
+    await refreshed;
     await expect(rows.count()).resolves.toBe(1);
     await expect(menuOf(workId).getAttribute('open')).resolves.toBe('');
     await page.keyboard.press('Escape');
+    await refreshNow(page);
     await expect.poll(() => rows.count(), { timeout: 15_000 }).toBe(2);
     await expect(page.locator('#svc-n-inbox').textContent()).resolves.toMatch(/2/);
     // The rows the refresh brought in have working menus: one open at a time, outside click closes.
@@ -197,6 +214,7 @@ describe('live updates', () => {
       name: 'travel',
       label: 'Travel',
     });
+    await refreshNow(page);
     await expect.poll(() => rows.count(), { timeout: 15_000 }).toBe(before + 1);
     // The button is a new element after the refresh, but focus is on it, not on the page.
     await expect(test.evaluate((b) => b === b.ownerDocument.activeElement)).resolves.toBe(true);
