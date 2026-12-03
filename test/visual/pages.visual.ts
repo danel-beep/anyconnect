@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -42,6 +43,11 @@ const FAILED_SHOTS = process.env.VISUAL_FAILURES ?? 'visual-failures';
 const VIEWPORTS = { desktop: { width: 1366, height: 900 }, phone: { width: 390, height: 844 } } as const;
 const THEMES = ['light', 'dark'] as const;
 const LANGS = ['en', 'ru'] as const;
+/**
+ * Variants checked side by side, each in its own browser context (`VISUAL_CONCURRENCY`, default up
+ * to 4): the browser and the hub mostly wait on each other, so a few at once finish much sooner.
+ */
+const CONCURRENCY = Number(process.env.VISUAL_CONCURRENCY) || Math.min(4, availableParallelism());
 
 /** Links that are not pages to look at. */
 const SKIP =
@@ -97,8 +103,11 @@ const SAME_PIXELS = `async (a, b) => {
 
 async function samePicture(a: Buffer, b: Buffer): Promise<boolean> {
   if (a.equals(b)) return true;
-  decoder ??= await browser.newPage();
-  return (await decoder.evaluate(
+  // One decoding page for all variants; kept as a promise so variants running side by side share it.
+  decoder ??= browser.newPage();
+  return (await (
+    await decoder
+  ).evaluate(
     `(${SAME_PIXELS})(${JSON.stringify(a.toString('base64'))}, ${JSON.stringify(b.toString('base64'))})`,
   )) as boolean;
 }
@@ -115,7 +124,7 @@ interface Persona {
 let hub: TestHub;
 const google = new FakeOidc();
 let browser: Browser;
-let decoder: Page | undefined;
+let decoder: Promise<Page> | undefined;
 const personas: Persona[] = [];
 
 async function seed(): Promise<void> {
@@ -273,6 +282,94 @@ async function crawl(context: BrowserContext, persona: Persona): Promise<string[
   return pages;
 }
 
+interface Variant {
+  lang: (typeof LANGS)[number];
+  theme: (typeof THEMES)[number];
+  viewport: keyof typeof VIEWPORTS;
+}
+
+/** Opens every page in one variant and returns its problems and the screenshots that changed. */
+async function checkVariant(
+  persona: Persona,
+  pages: string[],
+  { lang, theme, viewport }: Variant,
+): Promise<{ problems: { key: string; detail: string }[]; changed: string[] }> {
+  const problemsFound: { key: string; detail: string }[] = [];
+  const changed: string[] = [];
+  const context = await contextFor(persona, lang, theme, viewport);
+  const page = await context.newPage();
+  for (const path of pages) {
+    await page.goto(hub.baseUrl + path, { waitUntil: 'load' });
+    await page.evaluate('document.fonts.ready');
+    const problems = (await page.evaluate(`(${checkLayout.toString()})(${JSON.stringify(BOXES)})`)) as (
+      | LayoutProblem
+      | A11yProblem
+    )[];
+    // Accessibility: contrast depends on the theme, the rest on the markup and the layout, so
+    // English is enough (English and Russian share the templates). On a desktop the folded
+    // parts and a dropdown menu are opened and checked too; on a phone the page as it opens
+    // (its own layout: menu button, stacked tables, tap targets).
+    if (lang === 'en') {
+      // Evaluated, not a <script> tag, which the pages' CSP would block.
+      await page.evaluate(AXE_SOURCE);
+      const shown = (await page.evaluate(RUN_AXE)) as A11yProblem[];
+      problems.push(...shown);
+      if (viewport === 'desktop') {
+        problems.push(...((await page.evaluate(`(${checkFocus.toString()})()`)) as A11yProblem[]));
+        if (((await page.evaluate(OPEN_FOLDED)) as number) > 0) {
+          const known = new Set(shown.map((p) => `${p.rule} ${p.where}`));
+          const opened = [
+            ...((await page.evaluate(RUN_AXE)) as A11yProblem[]),
+            ...((await page.evaluate(
+              `(${checkFocus.toString()})(${JSON.stringify(OPENED)})`,
+            )) as A11yProblem[]),
+          ];
+          problems.push(
+            ...opened
+              .filter((p) => !known.has(`${p.rule} ${p.where}`))
+              .map((p) => ({ ...p, detail: `when opened: ${p.detail}` })),
+          );
+          await page.evaluate(CLOSE_FOLDED);
+        }
+      }
+    }
+    for (const p of problems)
+      problemsFound.push({ key: `${persona.name} ${path} ${p.rule}: ${p.where}`, detail: p.detail });
+    const folder = SHOTS ?? (problems.length > 0 ? FAILED_SHOTS : undefined);
+    if (folder) {
+      const sub = persona.name.replace(/\W+/g, '-');
+      const file = join(
+        sub,
+        `${path.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '') || 'home'}.${lang}.${theme}.${viewport}.png`,
+      );
+      await page.evaluate(STABLE_HOST);
+      const shot = await page.screenshot({ fullPage: true, animations: 'disabled', caret: 'hide' });
+      const before = BASELINE && folder === SHOTS ? join(BASELINE, file) : undefined;
+      if (!before || !existsSync(before) || !(await samePicture(shot, readFileSync(before)))) {
+        mkdirSync(join(folder, sub), { recursive: true });
+        writeFileSync(join(folder, file), shot);
+        if (folder === SHOTS) changed.push(file);
+      }
+    }
+  }
+  await context.close();
+  return { problems: problemsFound, changed };
+}
+
+/** Runs `work` over `items`, at most `limit` at a time; results keep the order of `items`. */
+async function inPool<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const lane = async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await work(items[i]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, lane));
+  return results;
+}
+
 describe('every page keeps its layout', () => {
   beforeAll(async () => {
     await resetDatabase();
@@ -302,72 +399,27 @@ describe('every page keeps its layout', () => {
       expect(found.length, `${persona.name}: no pages found`).toBeGreaterThan(0);
       const pages = ONLY ? found.filter((path) => ONLY.test(path)) : found;
       checked += pages.length;
-      for (const lang of LANGS) {
-        for (const theme of THEMES) {
-          for (const viewport of Object.keys(VIEWPORTS) as (keyof typeof VIEWPORTS)[]) {
-            const context = await contextFor(persona, lang, theme, viewport);
-            const page = await context.newPage();
-            for (const path of pages) {
-              await page.goto(hub.baseUrl + path, { waitUntil: 'load' });
-              await page.evaluate('document.fonts.ready');
-              const problems = (await page.evaluate(
-                `(${checkLayout.toString()})(${JSON.stringify(BOXES)})`,
-              )) as (LayoutProblem | A11yProblem)[];
-              // Accessibility: contrast depends on the theme, the rest on the markup and the layout, so
-              // English is enough (English and Russian share the templates). On a desktop the folded
-              // parts and a dropdown menu are opened and checked too; on a phone the page as it opens
-              // (its own layout: menu button, stacked tables, tap targets).
-              if (lang === 'en') {
-                // Evaluated, not a <script> tag, which the pages' CSP would block.
-                await page.evaluate(AXE_SOURCE);
-                const shown = (await page.evaluate(RUN_AXE)) as A11yProblem[];
-                problems.push(...shown);
-                if (viewport === 'desktop') {
-                  problems.push(...((await page.evaluate(`(${checkFocus.toString()})()`)) as A11yProblem[]));
-                  if (((await page.evaluate(OPEN_FOLDED)) as number) > 0) {
-                    const known = new Set(shown.map((p) => `${p.rule} ${p.where}`));
-                    const opened = [
-                      ...((await page.evaluate(RUN_AXE)) as A11yProblem[]),
-                      ...((await page.evaluate(
-                        `(${checkFocus.toString()})(${JSON.stringify(OPENED)})`,
-                      )) as A11yProblem[]),
-                    ];
-                    problems.push(
-                      ...opened
-                        .filter((p) => !known.has(`${p.rule} ${p.where}`))
-                        .map((p) => ({ ...p, detail: `when opened: ${p.detail}` })),
-                    );
-                    await page.evaluate(CLOSE_FOLDED);
-                  }
-                }
-              }
-              for (const p of problems) {
-                const key = `${persona.name} ${path} ${p.rule}: ${p.where}`;
-                const entry = failures.get(key) ?? { detail: p.detail, variants: [] };
-                entry.variants.push(`${lang} ${theme} ${viewport}`);
-                failures.set(key, entry);
-              }
-              const folder = SHOTS ?? (problems.length > 0 ? FAILED_SHOTS : undefined);
-              if (folder) {
-                const sub = persona.name.replace(/\W+/g, '-');
-                const file = join(
-                  sub,
-                  `${path.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '') || 'home'}.${lang}.${theme}.${viewport}.png`,
-                );
-                await page.evaluate(STABLE_HOST);
-                const shot = await page.screenshot({ fullPage: true, animations: 'disabled', caret: 'hide' });
-                const before = BASELINE && folder === SHOTS ? join(BASELINE, file) : undefined;
-                if (!before || !existsSync(before) || !(await samePicture(shot, readFileSync(before)))) {
-                  mkdirSync(join(folder, sub), { recursive: true });
-                  writeFileSync(join(folder, file), shot);
-                  if (folder === SHOTS) changed.push(file);
-                }
-              }
-            }
-            await context.close();
-          }
+      const variants = LANGS.flatMap((lang) =>
+        THEMES.flatMap((theme) =>
+          (Object.keys(VIEWPORTS) as (keyof typeof VIEWPORTS)[]).map((viewport) => ({
+            lang,
+            theme,
+            viewport,
+          })),
+        ),
+      );
+      // Variants run side by side in their own browser contexts; results are merged in the fixed
+      // order above, so the report and `changed.txt` read the same whatever finished first.
+      const results = await inPool(variants, CONCURRENCY, (variant) => checkVariant(persona, pages, variant));
+      results.forEach((result, i) => {
+        const { lang, theme, viewport } = variants[i]!;
+        for (const { key, detail } of result.problems) {
+          const entry = failures.get(key) ?? { detail, variants: [] };
+          entry.variants.push(`${lang} ${theme} ${viewport}`);
+          failures.set(key, entry);
         }
-      }
+        changed.push(...result.changed);
+      });
     }
     const report = [...failures].map(([key, f]) => `${key} — ${f.detail} [${f.variants.join(', ')}]`);
     if (ONLY) expect(checked, `VISUAL_PAGES=${ONLY.source} matches no page`).toBeGreaterThan(0);

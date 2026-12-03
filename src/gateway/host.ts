@@ -380,7 +380,8 @@ export class SessionHost implements DeliveryExecutor {
     running.live = live;
     running.onlineAt = Date.now();
     this.idempotent.set(running.accountId, live.idempotentSend);
-    await this.deps.messaging.accounts.setState(running.accountId, { state: 'online' });
+    // The identity is saved before the "online" status: whoever sees the account online (the
+    // dashboard, the AI, a test) also sees which number or username it runs as.
     if (live.identity) {
       const [row] = await this.deps.db
         .select()
@@ -394,6 +395,7 @@ export class SessionHost implements DeliveryExecutor {
           .where(eq(accounts.id, running.accountId));
       }
     }
+    await this.deps.messaging.accounts.setState(running.accountId, { state: 'online' });
     this.deps.onOnline?.(running.accountId);
     this.deps.logger.info({ account: running.accountId }, 'messenger session online');
   }
