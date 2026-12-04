@@ -352,12 +352,12 @@ export const appEn = {
   'app.settings.thisDevice': 'This device',
   'app.settings.export': 'Your data',
   'app.settings.exportText':
-    'Download everything Manyplug keeps about you as one file: profile, connected accounts, rules, triggers, AI apps and activity. Passwords, keys and tokens are never in it.',
+    'Download what Manyplug keeps about you as one file: profile, connected accounts, rules, triggers and their runs, AI apps and activity. Messenger chats are not in it (the messenger keeps them), and neither are passwords, keys or tokens.',
   'app.settings.exportCta': 'Download',
   'app.flash.exportLimited': 'Too many downloads in a row. Try again in an hour.',
   'app.settings.delete': 'Delete account',
   'app.settings.deleteText':
-    'All accounts, keys, tokens and history will be deleted right away. This cannot be undone.',
+    'All accounts, keys, tokens and history will be deleted right away, and a paid plan stops renewing. This cannot be undone.',
   'app.settings.deleteConfirm': 'Delete the account and all data for good?',
   'app.settings.deleteType': 'Type {email} to confirm',
   'app.settings.deleteCta': 'Delete for good',
@@ -1064,12 +1064,12 @@ export const appRu: Record<AppKey, string> = {
   'app.settings.thisDevice': 'Это устройство',
   'app.settings.export': 'Ваши данные',
   'app.settings.exportText':
-    'Скачайте одним файлом всё, что Manyplug хранит о вас: профиль, подключённые аккаунты, правила, триггеры, ИИ-приложения и историю действий. Паролей, ключей и токенов в файле нет.',
+    'Скачайте одним файлом то, что Manyplug хранит о вас: профиль, подключённые аккаунты, правила, триггеры и их срабатывания, ИИ-приложения и историю действий. Переписки мессенджеров в файле нет (она есть в самом мессенджере), как и паролей, ключей и токенов.',
   'app.settings.exportCta': 'Скачать',
   'app.flash.exportLimited': 'Слишком много скачиваний подряд. Попробуйте через час.',
   'app.settings.delete': 'Удаление профиля Manyplug',
   'app.settings.deleteText':
-    'Все подключения сервисов, ключи, токены и история будут удалены сразу. Отменить это нельзя.',
+    'Все подключения сервисов, ключи, токены и история будут удалены сразу, а платный тариф перестанет продлеваться. Отменить это нельзя.',
   'app.settings.deleteConfirm': 'Удалить профиль и все данные навсегда?',
   'app.settings.deleteType': 'Введите {email} для подтверждения',
   'app.settings.deleteCta': 'Удалить навсегда',

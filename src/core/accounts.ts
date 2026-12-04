@@ -177,7 +177,19 @@ export function identityLabel(identity: string): string {
   return identity.slice(0, 100);
 }
 
+/**
+ * Work another subsystem does at the service's side before an account is deleted, best effort: a
+ * messenger session logs out, so no device named after the hub stays signed in to the person's
+ * account (OAuth grants are revoked by `AccountService` itself). Failures never stop the deletion.
+ */
+export type AccountRemovalHook = (
+  account: AccountRow,
+  connector: ConnectorDefinition | undefined,
+) => Promise<void>;
+
 export class AccountService {
+  private readonly removalHooks: AccountRemovalHook[] = [];
+
   constructor(
     private readonly db: Db,
     private readonly connectors: ConnectorResolver,
@@ -468,11 +480,17 @@ export class AccountService {
     }
   }
 
+  /** Registers work to do at the service's side before an account is deleted (see `AccountRemovalHook`). */
+  onRemove(hook: AccountRemovalHook): void {
+    this.removalHooks.push(hook);
+  }
+
   async delete(workspaceId: string, accountId: string): Promise<void> {
     const existing = await this.get(workspaceId, accountId);
     const connector = await this.connectors.get(workspaceId, existing.connectorId);
     // Best effort: tell the provider to drop the grant so a deleted account leaves no live token.
     if (connector?.oauth && this.tokens) await this.tokens.revoke(connector, existing).catch(() => {});
+    for (const hook of this.removalHooks) await hook(existing, connector).catch(() => {});
     const deleted = await this.db
       .delete(accounts)
       .where(and(eq(accounts.workspaceId, workspaceId), eq(accounts.id, accountId)))

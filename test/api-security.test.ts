@@ -99,6 +99,28 @@ describe('REST API: security settings stay inside their workspace', () => {
     expect((await api(mine, `/clients/${client.id}`, { method: 'DELETE' })).status).toBe(404);
   });
 
+  it('never removes an AI app that is still connected, which would leave its tokens working', async () => {
+    const s = hub.services;
+    const client = await s.aiClients.createUnique(mine.workspaceId, 'Agent', 'other' as never);
+    const connected = await s.apiTokens.create({
+      workspaceId: mine.workspaceId,
+      userId: mine.userId,
+      name: 'agent',
+      aiClientId: client.id,
+    });
+
+    const refused = await api(mine, `/clients/${client.id}`, { method: 'DELETE' });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ error: { code: 'app_connected' } });
+    expect((await s.apiTokens.list(mine.workspaceId)).find((t) => t.id === connected.row.id)).toMatchObject({
+      aiClientId: client.id,
+      revokedAt: null,
+    });
+
+    await s.aiApps.disconnect(mine.workspaceId, client.id);
+    expect((await api(mine, `/clients/${client.id}`, { method: 'DELETE' })).status).toBe(204);
+  });
+
   it('manages personas and refuses accounts from another workspace', async () => {
     const s = hub.services;
     const myAccount = await s.accounts.create(mine.workspaceId, {

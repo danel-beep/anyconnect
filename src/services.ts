@@ -783,6 +783,7 @@ export function createServices(
     oauth,
     apiTokens,
     teams,
+    billing,
     adminEmails: config.site.adminEmails,
     signups: config.site.signups,
   });

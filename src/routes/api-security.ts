@@ -72,8 +72,10 @@ export function securityRoutes(api: Hono<AppEnv>) {
     return c.json(toAiClientView(row));
   });
 
+  // Like the dashboard: an app still signed in must be disconnected first. Removing only the client
+  // would leave its sign-ins and tokens working, no longer listed under any app.
   api.delete('/clients/:id', async (c) => {
-    await c.get('services').aiClients.delete(principal(c).workspaceId, c.req.param('id'));
+    await c.get('services').aiApps.forget(principal(c).workspaceId, c.req.param('id'));
     return c.body(null, 204);
   });
 
