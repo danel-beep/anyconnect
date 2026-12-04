@@ -17,11 +17,21 @@ interface Facts {
   operator?: string | undefined;
   /** The active payment provider when it resells the plans (Paddle, Creem); unset = a plain processor or none. */
   merchant?: MerchantOfRecord | undefined;
+  /** Days the hub's own database backups are kept (`BACKUP_RETENTION_DAYS`). */
+  backupRetentionDays?: number | undefined;
+}
+
+/**
+ * The longest deleted data can stay in a backup, as the policy and /trust state it: the hub's own
+ * backups (`backup.database`) or the hosting provider's, which it keeps for less than 30 days.
+ */
+export function backupDays(configured: number | undefined): number {
+  return Math.max(30, configured ?? 0);
 }
 
 const REFUNDS_UPDATED = { ru: 'Редакция от 12 ноября 2026 года', en: 'Last updated November 12, 2026' };
 const CURRENT = { ru: 'Редакция от 12 ноября 2026 года', en: 'Last updated November 12, 2026' };
-const PRIVACY_UPDATED = { ru: 'Редакция от 12 ноября 2026 года', en: 'Last updated November 12, 2026' };
+const PRIVACY_UPDATED = { ru: 'Редакция от 4 декабря 2026 года', en: 'Last updated December 4, 2026' };
 
 export function legalDoc(kind: LegalKind, lang: Locale, facts: Facts): LegalDoc {
   const contact =
@@ -34,6 +44,7 @@ export function legalDoc(kind: LegalKind, lang: Locale, facts: Facts): LegalDoc 
     site,
     operator: facts.operator?.trim() || undefined,
     merchant: facts.merchant,
+    backups: backupDays(facts.backupRetentionDays),
   });
 }
 
@@ -42,13 +53,15 @@ type Builder = (f: {
   site: string;
   operator: string | undefined;
   merchant: MerchantOfRecord | undefined;
+  /** Days deleted data can stay in backups (`backupDays`). */
+  backups: number;
 }) => LegalDoc;
 
 /** Days of activity history per public plan, straight from the plan catalog (enforced by `activity.prune`). */
 const history = (id: 'free' | 'personal' | 'pro') => getPlan(id).limits.historyDays;
 
 const privacy: Record<Locale, Builder> = {
-  ru: ({ contact, site, merchant }) => ({
+  ru: ({ contact, site, merchant, backups }) => ({
     title: 'Политика конфиденциальности',
     updated: PRIVACY_UPDATED.ru,
     intro: `Здесь описано, какие данные собирает сервис Manyplug (${site}), зачем и как мы их защищаем. Коротко: мы храним только то, что нужно для работы подключений, шифруем данные для входа в сервисы и не продаём данные.`,
@@ -118,15 +131,20 @@ const privacy: Record<Locale, Builder> = {
         paragraphs: [
           `Журнал действий хранится столько, сколько предусматривает тариф: ${history('free')} дней на бесплатном, ${history('personal')} на «Личном», ${history('pro')} на «Про». Во время бесплатного пробного периода действует срок «Про». Более старые записи удаляются раз в сутки. Журнал команды хранится по тарифу того, кто за неё платит.`,
           'Переписка мессенджера хранится столько, сколько выбрано на странице этого аккаунта: 30, 90 или 365 дней либо пока аккаунт подключён. Новый аккаунт начинает с 90 дней. Сообщения старше этого срока раз в сутки удаляются из нашей копии (в самом мессенджере они остаются). Если мессенджер сообщает, что сообщение удалено, его текст и вложения стираются и из копии. Исходящие сообщения удаляются из очереди отправки через 30 дней после отправки (в самой переписке они остаются).',
-          'Вы можете отключить любой аккаунт сервиса: сразу удаляются его ключи, а у мессенджера ещё и вся сохранённая переписка, очередь отправки и сессия. Или удалите свой аккаунт Manyplug в настройках: все подключения, ключи, токены, переписка и история будут удалены.',
+          'Вы можете отключить любой аккаунт сервиса: сразу удаляются его ключи, срабатывания триггеров по нему, а у мессенджера ещё и вся сохранённая переписка, очередь отправки и сессия. Перед удалением мы просим сервис отозвать доступ, если он это позволяет (Google позволяет), а сессия личного Telegram выходит из аккаунта, чтобы в Telegram не осталось устройства Manyplug.',
+          'Или удалите свой аккаунт Manyplug в настройках: все подключения, ключи, токены, переписка, триггеры, ключи ИИ и история будут удалены сразу. Платный тариф перестаёт продлеваться: оплаченный период больше не списывается. Если отменить продление не удалось, профиль не удаляется, и мы показываем, что делать. В командах остаются сама команда, её аккаунты и её журнал действий, включая действия, которые вы там совершили (по сроку тарифа команды). Если администратор удаляет профиль по вашей просьбе, в журнале администратора остаётся запись об этом с адресом почты — как подтверждение, что удаление выполнено.',
+          'Файлы, которые инструменты передают друг другу (например, фото, пересланное из одного чата в другой), хранятся зашифрованными 24 часа и затем удаляются.',
+          'Если вы подключали Telegram через «Автоматизацию чатов», уберите бота и там (Настройки → Telegram для бизнеса → Чат-боты): пока он подключён, Telegram сообщает нам об этом подключении, и мы храним его зашифрованную отметку без сообщений.',
           'Разрешение вести разговор заканчивается само по сроку (не больше 72 часов) или когда вы его отзываете. Подтверждения, на которые вы ответили, удаляются через сутки.',
-          'Удалённые данные ещё до 30 дней могут оставаться в зашифрованных резервных копиях базы, пока эти копии не удалятся.',
+          `Удалённые данные ещё до ${backups} дней могут оставаться в зашифрованных резервных копиях базы, пока эти копии не удалятся.`,
         ],
       },
       {
-        title: 'Скоро: автоматизации со своим ключом ИИ',
+        title: 'Триггеры и ваш ключ ИИ',
         paragraphs: [
-          'Мы готовим правила, которые реагируют на новые события (например, новое письмо) и могут разбудить модель ИИ по вашему собственному API-ключу (OpenAI и других). Сейчас это не работает. Когда функция появится, ваш ключ будет храниться зашифрованным, как остальные данные для входа, а текст события, который правило передаёт модели, будет уходить этому провайдеру по его правилам. Мы обновим эту политику до включения функции.',
+          'Триггер — правило, которое вы создаёте: когда новое сообщение, письмо или событие календаря подходит под условие, он присылает уведомление, вызывает инструмент или будит модель ИИ. Описание правила (имена, слова, инструкции) хранится в зашифрованном виде.',
+          'Каждое срабатывание записывается: что пришло и чем закончилось, в зашифрованном виде ключом аккаунта. Срабатывания хранятся 30 дней, пропущенные события — 7 дней. Удаление триггера или аккаунта удаляет и его срабатывания.',
+          'Если правило будит модель ИИ, оно использует ваш собственный API-ключ OpenAI, Anthropic или OpenRouter. Ключ хранится зашифрованным, как остальные данные для входа, и используется только для ваших правил; удалить его можно в любой момент. Текст события, который правило передаёт модели, уходит этому провайдеру по его правилам.',
         ],
       },
       {
@@ -145,7 +163,7 @@ const privacy: Record<Locale, Builder> = {
       {
         title: 'Ваши права',
         paragraphs: [
-          'Подключения и журнал действий видны в личном кабинете. Копию своих данных можно скачать одним файлом в настройках кабинета («Ваши данные»), а профиль там же удалить. Попросить об исправлении данных или о помощи с копией и удалением можно по адресу ниже. Мы отвечаем в течение 30 дней.',
+          'Подключения и журнал действий видны в личном кабинете. Копию своих данных можно скачать одним файлом в настройках кабинета («Ваши данные»; переписки мессенджеров в нём нет, она есть в самом мессенджере), а профиль там же удалить. Попросить об исправлении данных или о помощи с копией и удалением можно по адресу ниже. Мы отвечаем в течение 30 дней.',
           'Manyplug не предназначен для детей младше 16 лет, и мы сознательно не собираем их данные.',
           'При изменении политики новая редакция публикуется на этой странице с датой. О существенных изменениях мы сообщаем на сайте до того, как они вступят в силу.',
         ],
@@ -156,7 +174,7 @@ const privacy: Record<Locale, Builder> = {
       },
     ],
   }),
-  en: ({ contact, site, merchant }) => ({
+  en: ({ contact, site, merchant, backups }) => ({
     title: 'Privacy policy',
     updated: PRIVACY_UPDATED.en,
     intro: `This page explains what data Manyplug (${site}) collects, why, and how we protect it. In short: we keep only what connections need, encrypt access keys and never sell data.`,
@@ -226,15 +244,20 @@ const privacy: Record<Locale, Builder> = {
         paragraphs: [
           `The activity log is kept as long as your plan includes: ${history('free')} days on Free, ${history('personal')} on Personal, ${history('pro')} on Pro. During the free trial the Pro period applies. Older entries are deleted once a day. A team’s log follows the plan of whoever pays for it.`,
           'A messenger’s chats are kept for the period chosen on that account’s page: 30, 90 or 365 days, or as long as the account stays connected. A newly connected account starts with 90 days. Messages past the period are deleted from our copy once a day (they stay in the messenger itself). When the messenger reports that a message was deleted, its text and attachments are erased from the copy as well. Outgoing messages are deleted from the sending queue 30 days after they were sent (they stay in the chat itself).',
-          'You can disconnect any service account: its credentials are deleted at once, and for a messenger so are all its stored chats, sending queue and session. Or delete your Manyplug account in Settings: all connections, keys, tokens, chats and history are removed.',
+          'You can disconnect any service account: its credentials and its trigger runs are deleted at once, and for a messenger so are all its stored chats, sending queue and session. Before that we ask the service to revoke our access where it allows that (Google does), and a personal Telegram session signs itself out, so no Manyplug device stays in your Telegram.',
+          'Or delete your Manyplug account in Settings: all connections, keys, tokens, chats, triggers, AI keys and history are removed at once. A paid plan stops renewing, so the paid period is not charged again. If the renewal cannot be cancelled, nothing is deleted and we tell you what to do. In teams, the team, its accounts and its activity log stay, including actions you took there (for the team plan’s period). If an administrator deletes an account at your request, the admin log keeps a note of it with the email address, as a record that it was done.',
+          'Files that tools pass to each other (for example a photo forwarded from one chat to another) are kept encrypted for 24 hours and then deleted.',
+          'If you connected Telegram through Chat Automation, remove the bot there too (Settings → Telegram Business → Chatbots): while it is connected, Telegram tells us about the connection and we keep an encrypted note of it, without any messages.',
           'A permission to carry on a conversation ends on its own when its time runs out (72 hours at most) or when you revoke it. Answered confirmations are deleted a day later.',
-          'Deleted data can stay in encrypted database backups for up to 30 more days, until those backups are deleted.',
+          `Deleted data can stay in encrypted database backups for up to ${backups} more days, until those backups are deleted.`,
         ],
       },
       {
-        title: 'Coming soon: automations with your own AI key',
+        title: 'Triggers and your own AI key',
         paragraphs: [
-          'We are building rules that react to new events (for example a new email) and can wake an AI model with your own API key (OpenAI and others). This does not work yet. When it ships, your key will be stored encrypted like other credentials, and the event text a rule passes to the model will go to that provider under its terms. We will update this policy before the feature is turned on.',
+          'A trigger is a rule you create: when a new message, email or calendar event matches, it notifies you, runs a tool or wakes an AI model. What the rule says (names, words, instructions) is stored encrypted.',
+          'Each run is recorded: what came in and how it ended, encrypted with the account’s key. Runs are kept for 30 days, skipped events for 7. Deleting a trigger or an account deletes its runs too.',
+          'If a rule wakes an AI model, it uses your own API key from OpenAI, Anthropic or OpenRouter. The key is stored encrypted like other credentials, is used only for your rules, and you can remove it at any time. The event text the rule passes to the model goes to that provider under its terms.',
         ],
       },
       {
@@ -253,7 +276,7 @@ const privacy: Record<Locale, Builder> = {
       {
         title: 'Your rights',
         paragraphs: [
-          'You can see your connections and activity in the dashboard, download a copy of your data as one file in Settings (“Your data”), and delete your account there. To have data corrected, or for help with a copy or deletion, write to the contact below. We answer within 30 days.',
+          'You can see your connections and activity in the dashboard, download a copy of your data as one file in Settings (“Your data”; messenger chats are not in it, as the messenger itself keeps them), and delete your account there. To have data corrected, or for help with a copy or deletion, write to the contact below. We answer within 30 days.',
           'Manyplug is not meant for children under 16, and we do not knowingly collect their data.',
           'When this policy changes, the new version is published on this page with its date. Material changes are announced on the website before they take effect.',
         ],

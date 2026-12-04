@@ -71,6 +71,8 @@ export const rpc = (code: number, text: string) => new tl.RpcError(code, text);
 export interface FakeTelegramState {
   clients: number;
   destroyed: number;
+  /** auth.logOut calls: the hub's session signed itself out of the account. */
+  loggedOut: number;
   sent: { peer: unknown; text: string; randomId?: string; replyTo?: number }[];
   /** Files sent with sendMedia: what kind of upload, its name, type and bytes. */
   media: {
@@ -102,6 +104,7 @@ export function createFakeTelegram(): FakeTelegramState {
   const state: FakeTelegramState = {
     clients: 0,
     destroyed: 0,
+    loggedOut: 0,
     sent: [],
     media: [],
     read: [],
@@ -254,6 +257,7 @@ function fakeClient(state: FakeTelegramState, storage: StateStorage) {
       return new Uint8Array([1, 2, 3]);
     },
     async logOut() {
+      state.loggedOut++;
       await storage.authKeys.deleteAll();
       return true;
     },

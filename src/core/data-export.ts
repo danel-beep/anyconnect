@@ -16,6 +16,7 @@ import {
   standingApprovals,
   subscriptions,
   toolCalls,
+  triggerEvents,
   triggers,
   userIdentities,
   users,
@@ -184,7 +185,8 @@ export class DataExportService {
         notes: [
           'Passwords, tokens, service credentials and encryption keys are never exported.',
           'Messenger chats are not included: they are a copy of what the messenger itself keeps.',
-          `Activity holds the newest ${EXPORT_ACTIVITY_LIMIT} entries of each of your workspaces.`,
+          `Activity and trigger runs hold the newest ${EXPORT_ACTIVITY_LIMIT} entries of each of your workspaces.`,
+          'Trigger runs say when each trigger fired and how it ended, without what the message or email said or what the AI answered.',
         ],
       },
       profile: { ...user, hasPassword: user.hasPassword !== null },
@@ -209,127 +211,152 @@ export class DataExportService {
       workspaces: await Promise.all(
         personal.map(async (workspace) => {
           const id = workspace.workspaceId;
-          const [own, shares, rules, apps, profiles, tokens, approvals, services, keys, plan, activity] =
-            await Promise.all([
-              db.select(accountColumns).from(accounts).where(eq(accounts.workspaceId, id)),
-              db
-                .select({
-                  accountId: accountShares.accountId,
-                  userId: accountShares.userId,
-                  access: accountShares.access,
-                  createdAt: accountShares.createdAt,
-                })
-                .from(accountShares)
-                .where(eq(accountShares.workspaceId, id)),
-              db
-                .select({
-                  aiAppId: accessRules.aiClientId,
-                  profileId: accessRules.personaId,
-                  service: accessRules.connectorId,
-                  accountId: accessRules.accountId,
-                  access: accessRules.access,
-                  confirm: accessRules.confirm,
-                  undoWindowSeconds: accessRules.undoWindowSeconds,
-                  note: accessRules.note,
-                  createdAt: accessRules.createdAt,
-                })
-                .from(accessRules)
-                .where(eq(accessRules.workspaceId, id)),
-              db
-                .select({
-                  id: aiClients.id,
-                  name: aiClients.name,
-                  kind: aiClients.kind,
-                  createdAt: aiClients.createdAt,
-                  lastUsedAt: aiClients.lastUsedAt,
-                })
-                .from(aiClients)
-                .where(eq(aiClients.workspaceId, id)),
-              db
-                .select({
-                  id: personas.id,
-                  name: personas.name,
-                  description: personas.description,
-                  accountIds: personas.accountIds,
-                  maxAccess: personas.maxAccess,
-                  createdAt: personas.createdAt,
-                })
-                .from(personas)
-                .where(eq(personas.workspaceId, id)),
-              db
-                .select({
-                  name: apiTokens.name,
-                  startsWith: apiTokens.tokenPrefix,
-                  scopes: apiTokens.scopes,
-                  createdAt: apiTokens.createdAt,
-                  lastUsedAt: apiTokens.lastUsedAt,
-                  expiresAt: apiTokens.expiresAt,
-                  revokedAt: apiTokens.revokedAt,
-                })
-                .from(apiTokens)
-                .where(eq(apiTokens.workspaceId, id)),
-              db
-                .select({
-                  holder: standingApprovals.holder,
-                  service: standingApprovals.connectorId,
-                  accountId: standingApprovals.accountId,
-                  actions: standingApprovals.actions,
-                  uses: standingApprovals.uses,
-                  maxUses: standingApprovals.maxUses,
-                  expiresAt: standingApprovals.expiresAt,
-                  revokedAt: standingApprovals.revokedAt,
-                  createdAt: standingApprovals.createdAt,
-                })
-                .from(standingApprovals)
-                .where(eq(standingApprovals.workspaceId, id)),
-              db
-                .select({
-                  service: customConnectors.connectorId,
-                  kind: customConnectors.kind,
-                  createdAt: customConnectors.createdAt,
-                })
-                .from(customConnectors)
-                .where(eq(customConnectors.workspaceId, id)),
-              db
-                .select({
-                  provider: aiKeys.provider,
-                  label: aiKeys.label,
-                  model: aiKeys.model,
-                  endsWith: aiKeys.keyHint,
-                  dailyRuns: aiKeys.dailyRuns,
-                  createdAt: aiKeys.createdAt,
-                })
-                .from(aiKeys)
-                .where(eq(aiKeys.workspaceId, id)),
-              db
-                .select({
-                  plan: subscriptions.planId,
-                  status: subscriptions.status,
-                  interval: subscriptions.interval,
-                  currentPeriodEnd: subscriptions.currentPeriodEnd,
-                  cancelAtPeriodEnd: subscriptions.cancelAtPeriodEnd,
-                })
-                .from(subscriptions)
-                .where(eq(subscriptions.workspaceId, id)),
-              db
-                .select({
-                  at: toolCalls.createdAt,
-                  tool: toolCalls.toolName,
-                  service: toolCalls.connectorId,
-                  action: toolCalls.action,
-                  accountId: toolCalls.accountId,
-                  aiAppId: toolCalls.clientId,
-                  status: toolCalls.status,
-                  outcome: toolCalls.outcome,
-                  risk: toolCalls.risk,
-                  error: toolCalls.errorMessage,
-                  durationMs: toolCalls.durationMs,
-                })
-                .from(toolCalls)
-                .where(eq(toolCalls.workspaceId, id))
-                .orderBy(desc(toolCalls.createdAt))
-                .limit(EXPORT_ACTIVITY_LIMIT),
-            ]);
+          const [
+            own,
+            shares,
+            rules,
+            apps,
+            profiles,
+            tokens,
+            approvals,
+            services,
+            keys,
+            plan,
+            activity,
+            runs,
+          ] = await Promise.all([
+            db.select(accountColumns).from(accounts).where(eq(accounts.workspaceId, id)),
+            db
+              .select({
+                accountId: accountShares.accountId,
+                userId: accountShares.userId,
+                access: accountShares.access,
+                createdAt: accountShares.createdAt,
+              })
+              .from(accountShares)
+              .where(eq(accountShares.workspaceId, id)),
+            db
+              .select({
+                aiAppId: accessRules.aiClientId,
+                profileId: accessRules.personaId,
+                service: accessRules.connectorId,
+                accountId: accessRules.accountId,
+                access: accessRules.access,
+                confirm: accessRules.confirm,
+                undoWindowSeconds: accessRules.undoWindowSeconds,
+                note: accessRules.note,
+                createdAt: accessRules.createdAt,
+              })
+              .from(accessRules)
+              .where(eq(accessRules.workspaceId, id)),
+            db
+              .select({
+                id: aiClients.id,
+                name: aiClients.name,
+                kind: aiClients.kind,
+                createdAt: aiClients.createdAt,
+                lastUsedAt: aiClients.lastUsedAt,
+              })
+              .from(aiClients)
+              .where(eq(aiClients.workspaceId, id)),
+            db
+              .select({
+                id: personas.id,
+                name: personas.name,
+                description: personas.description,
+                accountIds: personas.accountIds,
+                maxAccess: personas.maxAccess,
+                createdAt: personas.createdAt,
+              })
+              .from(personas)
+              .where(eq(personas.workspaceId, id)),
+            db
+              .select({
+                name: apiTokens.name,
+                startsWith: apiTokens.tokenPrefix,
+                scopes: apiTokens.scopes,
+                createdAt: apiTokens.createdAt,
+                lastUsedAt: apiTokens.lastUsedAt,
+                expiresAt: apiTokens.expiresAt,
+                revokedAt: apiTokens.revokedAt,
+              })
+              .from(apiTokens)
+              .where(eq(apiTokens.workspaceId, id)),
+            db
+              .select({
+                holder: standingApprovals.holder,
+                service: standingApprovals.connectorId,
+                accountId: standingApprovals.accountId,
+                actions: standingApprovals.actions,
+                uses: standingApprovals.uses,
+                maxUses: standingApprovals.maxUses,
+                expiresAt: standingApprovals.expiresAt,
+                revokedAt: standingApprovals.revokedAt,
+                createdAt: standingApprovals.createdAt,
+              })
+              .from(standingApprovals)
+              .where(eq(standingApprovals.workspaceId, id)),
+            db
+              .select({
+                service: customConnectors.connectorId,
+                kind: customConnectors.kind,
+                createdAt: customConnectors.createdAt,
+              })
+              .from(customConnectors)
+              .where(eq(customConnectors.workspaceId, id)),
+            db
+              .select({
+                provider: aiKeys.provider,
+                label: aiKeys.label,
+                model: aiKeys.model,
+                endsWith: aiKeys.keyHint,
+                dailyRuns: aiKeys.dailyRuns,
+                createdAt: aiKeys.createdAt,
+              })
+              .from(aiKeys)
+              .where(eq(aiKeys.workspaceId, id)),
+            db
+              .select({
+                plan: subscriptions.planId,
+                status: subscriptions.status,
+                interval: subscriptions.interval,
+                currentPeriodEnd: subscriptions.currentPeriodEnd,
+                cancelAtPeriodEnd: subscriptions.cancelAtPeriodEnd,
+              })
+              .from(subscriptions)
+              .where(eq(subscriptions.workspaceId, id)),
+            db
+              .select({
+                at: toolCalls.createdAt,
+                tool: toolCalls.toolName,
+                service: toolCalls.connectorId,
+                action: toolCalls.action,
+                accountId: toolCalls.accountId,
+                aiAppId: toolCalls.clientId,
+                status: toolCalls.status,
+                outcome: toolCalls.outcome,
+                risk: toolCalls.risk,
+                error: toolCalls.errorMessage,
+                durationMs: toolCalls.durationMs,
+              })
+              .from(toolCalls)
+              .where(eq(toolCalls.workspaceId, id))
+              .orderBy(desc(toolCalls.createdAt))
+              .limit(EXPORT_ACTIVITY_LIMIT),
+            db
+              .select({
+                at: triggerEvents.createdAt,
+                triggerId: triggerEvents.triggerId,
+                accountId: triggerEvents.accountId,
+                status: triggerEvents.status,
+                aiTokens: triggerEvents.tokens,
+                finishedAt: triggerEvents.finishedAt,
+              })
+              .from(triggerEvents)
+              .where(eq(triggerEvents.workspaceId, id))
+              .orderBy(desc(triggerEvents.seq))
+              .limit(EXPORT_ACTIVITY_LIMIT),
+          ]);
           return {
             id,
             name: workspace.name,
@@ -347,6 +374,7 @@ export class DataExportService {
             customServices: services,
             aiKeys: keys,
             triggers: (await this.deps.triggers?.(id)) ?? (await this.triggerNames(id)),
+            triggerRuns: runs,
             activity,
           };
         }),

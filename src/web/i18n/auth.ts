@@ -66,6 +66,8 @@ export const authEn = {
   'error.code.other_provider':
     'Your plan is paid through another payment provider. Cancel it there first, or write to support.',
   'error.code.no_subscription': 'There is no paid subscription to manage.',
+  'error.code.subscription_not_cancelled':
+    'Your paid plan could not be cancelled, so nothing was deleted. Try again in a few minutes, or cancel the plan in “Plan and limits” first.',
   'error.code.provider_refused': 'The payment provider refused the request. Try again or write to support.',
   'error.code.provider_unavailable': 'The payment provider is not responding. Try again in a minute.',
   'error.code.paid_subscription':
@@ -148,6 +150,8 @@ export const authRu: Record<AuthKey, string> = {
   'error.code.other_provider':
     'Тариф оплачивается через другую платёжную систему. Сначала отмените его там или напишите в поддержку.',
   'error.code.no_subscription': 'Платной подписки, которой можно управлять, нет.',
+  'error.code.subscription_not_cancelled':
+    'Не удалось отменить платный тариф, поэтому ничего не удалено. Попробуйте через несколько минут или сначала отмените тариф в разделе «Тариф и лимиты».',
   'error.code.provider_refused':
     'Платёжная система отклонила запрос. Попробуйте ещё раз или напишите в поддержку.',
   'error.code.provider_unavailable': 'Платёжная система не отвечает. Попробуйте через минуту.',

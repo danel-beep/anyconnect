@@ -38,6 +38,24 @@ describe('downloading your own data', () => {
       name: 'laptop',
     });
 
+    // A trigger that fired once: the run is listed, what it read is not.
+    const [shop] = await hub.services.accounts.list(workspace.id);
+    const trigger = await hub.services.triggers.store.create(workspace.id, user.id, {
+      name: 'Watch',
+      source: 'message',
+      connectorId: null,
+      accountIds: [],
+      spec: { filter: {}, action: { kind: 'check' } } as never,
+      dailyRuns: null,
+      aiKeyId: null,
+    });
+    await hub.services.database.pool.query(
+      `insert into trigger_events (id, trigger_id, workspace_id, account_id, event_key, counterpart_key, status,
+                                   body_encrypted, tokens)
+       values ('tev_export', $1, $2, $3, 'k', 'c', 'done', 'secret-body', 120)`,
+      [trigger.id, workspace.id, shop!.id],
+    );
+
     const response = await download(browser);
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('application/json');
@@ -62,6 +80,10 @@ describe('downloading your own data', () => {
       settings: { keepMessagesDays: 90 },
     });
     expect(mine.personalTokens).toEqual([expect.objectContaining({ name: 'laptop' })]);
+    expect(mine.triggerRuns).toEqual([
+      expect.objectContaining({ triggerId: trigger.id, accountId: shop!.id, status: 'done', aiTokens: 120 }),
+    ]);
+    expect(text).not.toContain('secret-body');
 
     // Nothing that signs in or decrypts: no credentials, hashes, keys or the token itself.
     expect(text).not.toContain(secret);

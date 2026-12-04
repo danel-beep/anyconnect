@@ -136,6 +136,7 @@ export function siteRoutes() {
         doc={trustDoc(ctx.lang, {
           supportEmail: ctx.supportEmail,
           merchant: c.get('services').billing.provider?.merchant,
+          backupRetentionDays: c.get('services').config.backups?.retentionDays,
         })}
       />,
     );
@@ -155,6 +156,7 @@ export function siteRoutes() {
         supportEmail: ctx.supportEmail,
         operator: c.get('services').config.site.legalOperator,
         merchant: c.get('services').billing.provider?.merchant,
+        backupRetentionDays: c.get('services').config.backups?.retentionDays,
       });
       return c.html(<LegalPage ctx={ctx} doc={doc} path={`/${kind}`} />);
     });

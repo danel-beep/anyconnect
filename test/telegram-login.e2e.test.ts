@@ -313,4 +313,26 @@ describe('Telegram personal account: connect on the website, log in, use from th
     expect((await browser.request(`${page}/login/lgn_x`)).status).toBe(404);
     expect((await hub.services.messaging.accounts.get(row!.id))?.state).toBe('online');
   });
+
+  it('signs the session out of Telegram when the account is removed, and erases its chats', async () => {
+    const [row] = await hub.services.db.query.accounts.findMany({ limit: 1 });
+    const id = row!.id;
+    const stored = async () =>
+      (
+        await hub.services.database.pool.query(
+          `select (select count(*) from messenger_messages where account_id = $1)::int
+                + (select count(*) from messenger_chats where account_id = $1)::int
+                + (select count(*) from messenger_state where account_id = $1)::int as n`,
+          [id],
+        )
+      ).rows[0].n as number;
+    expect(await stored()).toBeGreaterThan(0);
+    expect(fake.loggedOut).toBe(0);
+
+    await hub.services.accounts.delete(row!.workspaceId, id);
+
+    // No device named after the hub stays signed in to the person's Telegram.
+    expect(fake.loggedOut).toBe(1);
+    expect(await stored()).toBe(0);
+  });
 });

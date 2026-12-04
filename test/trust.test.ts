@@ -59,4 +59,23 @@ describe('trust page and legal texts', () => {
   it('uses the support address for data requests when it is set', () => {
     expect(text(trustDoc('en', { supportEmail: 'help@hub.example' }))).toContain('help@hub.example');
   });
+
+  it('states how long backups keep deleted data from the configured retention, never under 30 days', () => {
+    const privacy = (days?: number) =>
+      text(legalDoc('privacy', 'en', { publicUrl: 'https://hub.example', backupRetentionDays: days }));
+    expect(privacy()).toContain('up to 30 more days');
+    expect(privacy(7)).toContain('up to 30 more days');
+    expect(privacy(90)).toContain('up to 90 more days');
+    expect(text(trustDoc('ru', { backupRetentionDays: 90 }))).toContain('до 90 дней');
+    expect(text(trustDoc('en', { backupRetentionDays: 90 }))).not.toContain('30 days, until');
+  });
+
+  it('describes triggers and AI keys as working, with how long their runs are kept', () => {
+    for (const lang of ['en', 'ru'] as const) {
+      const privacy = text(legalDoc('privacy', lang, { publicUrl: 'https://hub.example' }));
+      expect(privacy).not.toMatch(/does not work yet|Сейчас это не работает|Coming soon|Скоро:/);
+      expect(privacy).toMatch(/30 days|30 дней/);
+      expect(privacy).toMatch(/OpenAI, Anthropic or OpenRouter|OpenAI, Anthropic или OpenRouter/);
+    }
+  });
 });

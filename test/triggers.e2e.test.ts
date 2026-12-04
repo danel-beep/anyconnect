@@ -112,8 +112,12 @@ describe('triggers', () => {
   };
 
   /** Actions run right after the scan when no job queue runs: wait for them to finish. */
+  // A run is a few round trips (fake AI provider, tools, a confirmation and its notice); on a busy CI
+  // runner with test shards in parallel that took over 3 s, so the wait is by deadline, not by tries.
+  const SETTLE_MS = 15_000;
   const settled = async (triggerId: string, count: number): Promise<TriggerEvent[]> => {
-    for (let i = 0; i < 100; i++) {
+    const deadline = Date.now() + SETTLE_MS;
+    while (Date.now() < deadline) {
       const events = await hub.services.triggers.service.events(workspaceId, { triggerId });
       if (events.length >= count && events.every((e) => e.status !== 'running')) return events;
       await new Promise((r) => setTimeout(r, 30));
@@ -123,7 +127,8 @@ describe('triggers', () => {
 
   /** Waits until `count` events of the trigger have `status` and returns the newest of them. */
   const settledAs = async (triggerId: string, status: TriggerEvent['status'], count = 1) => {
-    for (let i = 0; i < 100; i++) {
+    const deadline = Date.now() + SETTLE_MS;
+    while (Date.now() < deadline) {
       const events = await hub.services.triggers.service.events(workspaceId, { triggerId });
       const found = events.filter((e) => e.status === status);
       if (found.length >= count) return found[0]!;

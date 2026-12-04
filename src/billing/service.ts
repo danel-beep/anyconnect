@@ -206,6 +206,33 @@ export class BillingService {
     return { ...sub, cancelAtPeriodEnd: cancel };
   }
 
+  /**
+   * Before a workspace is deleted with its owner: a subscription that is still charged must not
+   * outlive the account, because nobody could sign in to cancel it. Its renewal is cancelled at the
+   * provider (the paid period simply runs out). Throws when that fails, so the deletion stops
+   * instead of leaving a charge behind; a subscription already set to end needs nothing.
+   */
+  async cancelForDeletion(workspaceId: string): Promise<void> {
+    const sub = await this.deps.entitlements.subscription(workspaceId);
+    if (!BillingService.isPaidByProvider(sub) || sub!.cancelAtPeriodEnd) return;
+    const notCancelled = (status: number) =>
+      new BillingError(
+        'subscription_not_cancelled',
+        'The paid plan could not be cancelled, so nothing was deleted. Try again in a few minutes, or cancel the plan first.',
+        status,
+      );
+    const live = this.liveSubscription(sub);
+    // Paid through a provider this hub no longer runs: only support can stop it.
+    if (!live) throw notCancelled(409);
+    try {
+      await this.setCancelAtPeriodEnd(workspaceId, true);
+    } catch (error) {
+      if (error instanceof BillingError) throw notCancelled(error.status);
+      throw error;
+    }
+    this.deps.logger.info({ workspaceId }, 'billing: renewal cancelled before deletion');
+  }
+
   // --- Webhooks ----------------------------------------------------------------------
 
   /** Verifies and applies a webhook call. Returns the HTTP status for the provider. */

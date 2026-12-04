@@ -71,6 +71,8 @@ export class UserService {
       apiTokens: ApiTokenService;
       /** Teams the user belongs to: their accounts there go, a team they own passes on. */
       teams?: { forgetUser(userId: string): Promise<void> };
+      /** Paid plans: a deleted workspace's subscription stops renewing (see `BillingService`). */
+      billing?: { cancelForDeletion(workspaceId: string): Promise<void> };
       /** Lower-cased emails that are promoted to admin when they sign in. */
       adminEmails: string[];
       signups: 'open' | 'closed';
@@ -270,16 +272,23 @@ export class UserService {
   /**
    * Deletes the user and the workspaces only they own, with every connected account (OAuth grants at
    * the providers are revoked best effort first). Shared workspaces stay with their other members.
+   * A paid plan of a deleted workspace stops renewing first; when it cannot, nothing is deleted.
    */
   async delete(userId: string): Promise<void> {
     await this.require(userId);
-    await this.deps.teams?.forgetUser(userId);
+    const doomed: Workspace[] = [];
     for (const workspace of await this.ownedWorkspaces(userId)) {
       const members = await this.deps.db
         .select({ userId: workspaceMembers.userId })
         .from(workspaceMembers)
         .where(eq(workspaceMembers.workspaceId, workspace.id));
-      if (members.some((m) => m.userId !== userId)) continue;
+      if (!members.some((m) => m.userId !== userId)) doomed.push(workspace);
+    }
+    // First, before anything is gone: a paid plan nobody could cancel any more must stop renewing,
+    // and if that fails nothing is deleted.
+    for (const workspace of doomed) await this.deps.billing?.cancelForDeletion(workspace.id);
+    await this.deps.teams?.forgetUser(userId);
+    for (const workspace of doomed) {
       for (const account of await this.deps.accounts.list(workspace.id)) {
         await this.deps.accounts.delete(workspace.id, account.id).catch(() => {});
       }

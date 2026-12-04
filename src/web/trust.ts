@@ -1,6 +1,7 @@
 import { getPlan } from '../billing/plans.js';
 import type { MerchantOfRecord } from '../billing/provider.js';
 import type { Locale } from './i18n.js';
+import { backupDays } from './legal.js';
 
 /**
  * The trust page (`/trust`): what is encrypted, who can see what and how to delete data. Plain data
@@ -48,9 +49,11 @@ interface Facts {
   supportEmail?: string | undefined;
   /** The active payment provider when it resells the plans (Paddle, Creem); unset = a plain processor or none. */
   merchant?: MerchantOfRecord | undefined;
+  /** Days the hub's own database backups are kept (`BACKUP_RETENTION_DAYS`). */
+  backupRetentionDays?: number | undefined;
 }
 
-const UPDATED = { en: 'Last updated November 12, 2026', ru: 'Редакция от 12 ноября 2026 года' };
+const UPDATED = { en: 'Last updated December 4, 2026', ru: 'Редакция от 4 декабря 2026 года' };
 
 const history = (id: 'free' | 'personal' | 'pro') => getPlan(id).limits.historyDays;
 
@@ -58,7 +61,8 @@ export function trustDoc(lang: Locale, facts: Facts): TrustDoc {
   return (lang === 'ru' ? ru : en)(facts);
 }
 
-function en({ supportEmail, merchant }: Facts): TrustDoc {
+function en({ supportEmail, merchant, backupRetentionDays }: Facts): TrustDoc {
+  const backups = backupDays(backupRetentionDays);
   const ask = supportEmail ? `Write to ${supportEmail}` : 'Write to the support address on the Support page';
   return {
     title: 'Trust: how your data is handled',
@@ -80,7 +84,7 @@ function en({ supportEmail, merchant }: Facts): TrustDoc {
       {
         icon: 'trash',
         title: 'Delete it yourself, at once',
-        text: 'Remove one account, disconnect an AI app or delete your whole profile from the dashboard. Nothing waits for us. Encrypted backups roll off within 30 days.',
+        text: `Remove one account, disconnect an AI app or delete your whole profile from the dashboard. Nothing waits for us. Encrypted backups roll off within ${backups} days.`,
       },
     ],
     encrypted: {
@@ -221,20 +225,20 @@ function en({ supportEmail, merchant }: Facts): TrustDoc {
       steps: [
         {
           title: 'Remove one account',
-          text: 'In the dashboard open **Services**, open the account and press **Remove**. Or ask your AI, for example “remove my old Gmail”: removal from the chat waits for your confirmation. Its keys are erased at once, and for a messenger so are all stored chats, the sending queue and the session. To revoke access on the service’s side too, use its own settings (for Google: myaccount.google.com/permissions).',
+          text: 'In the dashboard open **Services**, open the account and press **Remove**. Or ask your AI, for example “remove my old Gmail”: removal from the chat waits for your confirmation. Its keys and trigger runs are erased at once, and for a messenger so are all stored chats, the sending queue and the session. We also ask the service to revoke our access where it allows that, and a personal Telegram session signs out of Telegram. To check on the service’s side, use its own settings (for Google: myaccount.google.com/permissions).',
         },
         {
           title: 'Disconnect an AI app',
-          text: 'Open **AI apps**, open the app and press **Disconnect**. Its tokens and its access to your vault are deleted. It can connect again only after you sign in.',
+          text: 'Open **AI apps**, open the app and press **Disconnect**. Its tokens stop working at once and its access to your vault is removed. It can connect again only after you sign in.',
         },
         {
           title: 'Delete your Manyplug profile',
-          text: 'Open **Settings**, find **Delete account**, type your email and press **Delete for good**. Every connected account, key, token, chat and the history are deleted right away.',
+          text: 'Open **Settings**, find **Delete account**, type your email and press **Delete for good**. Every connected account, key, token, chat, trigger and the history are deleted right away, and a paid plan stops renewing.',
         },
       ],
       after: [
         `The activity log already deletes itself: entries older than your plan’s period (${history('free')}, ${history('personal')} or ${history('pro')} days) are removed every day.`,
-        'Deleted data can stay in encrypted database backups for up to 30 days, until those backups expire.',
+        `Deleted data can stay in encrypted database backups for up to ${backups} days, until those backups expire.`,
         `${merchant?.name ?? 'Our payment provider'} keeps records of payments as tax law requires, under its own policy.`,
         `Want a copy of your data, or something deleted that you cannot reach? ${ask}. We answer within 30 days.`,
       ],
@@ -262,7 +266,8 @@ function en({ supportEmail, merchant }: Facts): TrustDoc {
   };
 }
 
-function ru({ supportEmail, merchant }: Facts): TrustDoc {
+function ru({ supportEmail, merchant, backupRetentionDays }: Facts): TrustDoc {
+  const backups = backupDays(backupRetentionDays);
   const ask = supportEmail ? `Напишите на ${supportEmail}` : 'Напишите на адрес со страницы поддержки';
   return {
     title: 'Доверие: как мы обращаемся с данными',
@@ -284,7 +289,7 @@ function ru({ supportEmail, merchant }: Facts): TrustDoc {
       {
         icon: 'trash',
         title: 'Удаляете сами и сразу',
-        text: 'Уберите один аккаунт, отключите ИИ-приложение или удалите весь профиль в кабинете. Ждать нас не нужно. Зашифрованные бэкапы обновляются в течение 30 дней.',
+        text: `Уберите один аккаунт, отключите ИИ-приложение или удалите весь профиль в кабинете. Ждать нас не нужно. Зашифрованные бэкапы обновляются в течение ${backups} дней.`,
       },
     ],
     encrypted: {
@@ -425,20 +430,20 @@ function ru({ supportEmail, merchant }: Facts): TrustDoc {
       steps: [
         {
           title: 'Удалить один аккаунт',
-          text: 'В кабинете откройте **Сервисы**, откройте аккаунт и нажмите **Удалить подключение**. Или попросите ИИ, например «удали мой старый Gmail»: удаление из чата ждёт вашего подтверждения. Ключи стираются сразу, а у мессенджера — ещё и все сохранённые чаты, очередь отправки и сессия. Чтобы закрыть доступ и на стороне сервиса, используйте его настройки (для Google: myaccount.google.com/permissions).',
+          text: 'В кабинете откройте **Сервисы**, откройте аккаунт и нажмите **Удалить подключение**. Или попросите ИИ, например «удали мой старый Gmail»: удаление из чата ждёт вашего подтверждения. Ключи и срабатывания триггеров стираются сразу, а у мессенджера — ещё и все сохранённые чаты, очередь отправки и сессия. Мы также просим сервис отозвать доступ, если он это позволяет, а сессия личного Telegram выходит из аккаунта. Проверить на стороне сервиса можно в его настройках (для Google: myaccount.google.com/permissions).',
         },
         {
           title: 'Отключить ИИ-приложение',
-          text: 'Откройте **ИИ-приложения**, выберите приложение и нажмите **Отключить**. Его токены и доступ к сейфу удаляются. Подключиться снова оно сможет только после вашего входа.',
+          text: 'Откройте **ИИ-приложения**, выберите приложение и нажмите **Отключить**. Его токены сразу перестают работать, а доступ к сейфу закрывается. Подключиться снова оно сможет только после вашего входа.',
         },
         {
           title: 'Удалить профиль Manyplug',
-          text: 'Откройте **Настройки**, найдите **Удаление профиля Manyplug**, введите свою почту и нажмите **Удалить навсегда**. Все подключения, ключи, токены, чаты и история удаляются сразу.',
+          text: 'Откройте **Настройки**, найдите **Удаление профиля Manyplug**, введите свою почту и нажмите **Удалить навсегда**. Все подключения, ключи, токены, чаты, триггеры и история удаляются сразу, а платный тариф перестаёт продлеваться.',
         },
       ],
       after: [
         `Журнал действий чистится сам: записи старше срока вашего тарифа (${history('free')}, ${history('personal')} или ${history('pro')} дней) удаляются каждый день.`,
-        'Удалённые данные могут оставаться в зашифрованных бэкапах базы до 30 дней, пока эти бэкапы не удалятся.',
+        `Удалённые данные могут оставаться в зашифрованных бэкапах базы до ${backups} дней, пока эти бэкапы не удалятся.`,
         `${merchant?.name ?? 'Платёжный провайдер'} хранит записи о платежах столько, сколько требует налоговое право, по своей политике.`,
         `Нужна копия данных или удалить то, до чего не дотянуться? ${ask}. Отвечаем в течение 30 дней.`,
       ],

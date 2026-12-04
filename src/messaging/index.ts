@@ -42,6 +42,9 @@ export interface Messaging {
   stop(): Promise<void>;
 }
 
+/** How long removing a session messenger waits for its logout (the gateway may be down). */
+const LOGOUT_TIMEOUT_MS = 10_000;
+
 export function createMessaging(deps: {
   /** Public origin of the hub (webhook URLs). */
   publicUrl: string;
@@ -99,6 +102,22 @@ export function createMessaging(deps: {
       directExecutor?.invalidate();
       dispatcher?.kick();
     },
+  });
+  // A removed account of a session messenger (personal Telegram) logs out first, so the person's
+  // own app no longer lists a device signed in for the hub; its keys are erased either way.
+  deps.accounts.onRemove(async (account) => {
+    if (!gateway || (await service.resolve(account.id))?.transport.kind !== 'session') return;
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('gateway logout timed out')), LOGOUT_TIMEOUT_MS);
+    });
+    try {
+      await Promise.race([gateway.logout(account.id), late]);
+    } catch (error) {
+      logger.warn({ err: error, account: account.id }, 'messenger session not logged out before removal');
+    } finally {
+      clearTimeout(timer);
+    }
   });
   directExecutor = new DirectDeliveryExecutor({
     db,

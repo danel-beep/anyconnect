@@ -211,4 +211,37 @@ describe('billing service: webhook decisions and provider failures', () => {
     capture.mockRestore();
     expect(await plan()).toBe('pro');
   });
+
+  it('stops a paid plan from renewing before its owner is deleted, and deletes nothing when it cannot', async () => {
+    const leaving = await createUser(hub.services.db, { email: 'leaving@example.com' });
+    const ws = leaving.workspace.id;
+    expect(await billing().apply('test', change({ workspaceId: ws, externalId: 'sub_leaving' }))).toBe(
+      'applied',
+    );
+    const cancel = vi.spyOn(billing().provider!, 'setCancelAtPeriodEnd');
+
+    // The provider is down: the person and their plan stay, so nothing keeps charging an account
+    // nobody can sign in to.
+    cancel.mockRejectedValueOnce(new BillingProviderError('unavailable', 503));
+    await expect(hub.services.users.delete(leaving.user.id)).rejects.toMatchObject({
+      code: 'subscription_not_cancelled',
+    });
+    expect(await hub.services.users.get(leaving.user.id)).toBeDefined();
+
+    await hub.services.users.delete(leaving.user.id);
+    expect(cancel).toHaveBeenLastCalledWith({ externalId: 'sub_leaving', customerId: 'cus_1' }, true);
+    expect(await hub.services.users.get(leaving.user.id)).toBeUndefined();
+
+    // A plan already set to end, or a free one, needs no call.
+    cancel.mockClear();
+    const ending = await createUser(hub.services.db, { email: 'ending@example.com' });
+    await billing().apply(
+      'test',
+      change({ workspaceId: ending.workspace.id, externalId: 'sub_ending', cancelAtPeriodEnd: true }),
+    );
+    const free = await createUser(hub.services.db, { email: 'free@example.com' });
+    await hub.services.users.delete(ending.user.id);
+    await hub.services.users.delete(free.user.id);
+    expect(cancel).not.toHaveBeenCalled();
+  });
 });
