@@ -59,6 +59,12 @@ export interface SubscriptionChange {
   /** End of the paid period; access continues until then even after a cancellation. */
   periodEnd: Date | null;
   cancelAtPeriodEnd: boolean;
+  /**
+   * Set when the event is a refund of one of the subscription's payments: `full` when the whole
+   * payment went back. The refund policy ends the plan after a full refund (`BillingService` stops
+   * the subscription at the provider); a partial refund (a goodwill credit) changes nothing.
+   */
+  refund?: 'full' | 'partial';
 }
 
 /**
@@ -103,6 +109,8 @@ export interface BillingProvider {
   ): Promise<void>;
   /** Cancels at the end of the paid period (`atPeriodEnd: false` takes back a scheduled cancel). */
   setCancelAtPeriodEnd(subscription: ProviderSubscriptionRef, atPeriodEnd: boolean): Promise<void>;
+  /** Ends the subscription right away, with no further charges (after a full refund). */
+  cancelNow(subscription: ProviderSubscriptionRef): Promise<void>;
   /** Verifies a webhook call (signature, freshness) and normalizes it. */
   parseWebhook(request: { body: string; headers: Headers }): Promise<WebhookResult>;
 }

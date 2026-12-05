@@ -113,7 +113,7 @@ describe('billing service: webhook decisions and provider failures', () => {
   it('retries a failed event on the next delivery and skips it once applied', async () => {
     const event = change({ externalId: 'sub_retry' });
     const setPlan = vi
-      .spyOn(hub.services.entitlements, 'setPlan')
+      .spyOn(hub.services.entitlements, 'setProviderPlan')
       .mockRejectedValueOnce(new Error('database went away'));
     expect(await billing().apply('test', event)).toBe('failed');
     expect((await billing().recentEvents({ workspaceId: undefined }))[0]).toMatchObject({
@@ -153,7 +153,7 @@ describe('billing service: webhook decisions and provider failures', () => {
       ok: true,
       changes: [change({ externalId: 'sub_hook' })],
     });
-    vi.spyOn(hub.services.entitlements, 'setPlan').mockRejectedValueOnce(new Error('boom'));
+    vi.spyOn(hub.services.entitlements, 'setProviderPlan').mockRejectedValueOnce(new Error('boom'));
     expect(await billing().handleWebhook('test', '{}', new Headers())).toBe(500);
   });
 
@@ -243,5 +243,47 @@ describe('billing service: webhook decisions and provider failures', () => {
     await hub.services.users.delete(ending.user.id);
     await hub.services.users.delete(free.user.id);
     expect(cancel).not.toHaveBeenCalled();
+  });
+  it('keeps the newer state when two deliveries of one subscription race', async () => {
+    const at = new Date();
+    const later = new Date(at.getTime() + 5_000);
+    const write = (planId: string, providerUpdatedAt: Date, externalId = 'sub_race') =>
+      hub.services.entitlements.setProviderPlan(workspaceId, planId, {
+        provider: 'test',
+        externalId,
+        providerUpdatedAt,
+        status: 'active',
+      });
+    expect(await write('pro', later)).toMatchObject({ planId: 'pro' });
+    // The older delivery lost the race: nothing is written.
+    expect(await write('personal', at)).toBeUndefined();
+    expect(await plan()).toBe('pro');
+    // The same moment is the same state; another subscription is for `decide` to judge.
+    expect(await write('pro', later)).toBeDefined();
+    expect(await write('personal', at, 'sub_other')).toMatchObject({ planId: 'personal' });
+  });
+
+  it('ends the plan after a full refund of the current subscription only', async () => {
+    const cancelNow = vi.spyOn(billing().provider!, 'cancelNow').mockResolvedValue();
+    expect(await billing().apply('test', change({ externalId: 'sub_kept' }))).toBe('applied');
+    // A refund of an older subscription, or a partial one, leaves the plan alone.
+    await billing().apply('test', change({ externalId: 'sub_old', status: 'canceled', refund: 'full' }));
+    await billing().apply('test', change({ externalId: 'sub_kept', refund: 'partial' }));
+    expect(cancelNow).not.toHaveBeenCalled();
+    expect(await plan()).toBe('pro');
+    // An event older than the stored state still carries a refund that must be honoured.
+    const refund = change({ externalId: 'sub_kept', refund: 'full', occurredAt: new Date(0) });
+    expect(await billing().apply('test', refund)).toBe('applied');
+    expect(cancelNow).toHaveBeenCalledWith({ externalId: 'sub_kept', customerId: 'cus_1' });
+    expect(await plan()).toBe('free');
+    expect((await billing().recentEvents({ workspaceId }))[0]).toMatchObject({
+      eventId: refund.eventId,
+      detail: 'refunded in full: plan ended',
+    });
+    // Delivered again: nothing more to end.
+    expect(
+      await billing().apply('test', change({ externalId: 'sub_kept', refund: 'full', status: 'canceled' })),
+    ).toBe('applied');
+    expect(cancelNow).toHaveBeenCalledTimes(1);
   });
 });

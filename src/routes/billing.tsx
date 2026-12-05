@@ -139,7 +139,7 @@ export function billingRoutes() {
     const form = await bodyParams(c);
     if (!csrfOk(c, form)) return csrfFailedPage(c);
     const found = provider.readPortal(form.t ?? '');
-    const what = z.enum(['cancel', 'resume', 'renew', 'fail', 'end']).safeParse(form.what);
+    const what = z.enum(['cancel', 'resume', 'renew', 'fail', 'end', 'refund']).safeParse(form.what);
     if (found && what.success) await provider.simulate(found.sub.id, what.data);
     return c.redirect(`/billing/test/portal?t=${encodeURIComponent(form.t ?? '')}`, 303);
   });

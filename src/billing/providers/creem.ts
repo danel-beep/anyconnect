@@ -42,6 +42,8 @@ const CreemSubscription = z.object({
   items: z.array(z.object({ units: z.number().int().positive().nullish() })).nullish(),
   current_period_end_date: z.string().nullish(),
   canceled_at: z.string().nullish(),
+  /** When Creem last changed the subscription: the version of the state an event carries. */
+  updated_at: z.union([z.string(), z.number()]).nullish(),
   metadata: z.record(z.string(), z.unknown()).nullish(),
 });
 
@@ -60,19 +62,39 @@ const CreemCheckout = z.object({
 });
 
 /**
- * Creem statuses: `scheduled_cancel` is still paid until the period ends, `unpaid` (renewal
- * retries ran out) stops the plan like Stripe's, `expired` is the end of a cancelled one.
+ * `refund.created` and `dispute.created` carry the subscription and the payment they are about.
+ * Amounts are in cents.
+ */
+const CreemRefund = z.object({
+  refund_amount: z.number().nullish(),
+  transaction: z
+    .object({ amount_paid: z.number().nullish(), refunded_amount: z.number().nullish() })
+    .nullish(),
+  subscription: z.unknown(),
+});
+
+/**
+ * Creem statuses: `scheduled_cancel` is still paid until the period ends; `unpaid` is a renewal
+ * Creem could not charge and keeps retrying, which its docs say to treat like `past_due` (the plan
+ * stays while it retries); `expired` is the end of a cancelled one.
  */
 const STATUS: Record<string, SubscriptionStatus> = {
   active: 'active',
   scheduled_cancel: 'active',
   trialing: 'trialing',
   past_due: 'past_due',
-  unpaid: 'paused',
+  unpaid: 'past_due',
   paused: 'paused',
   canceled: 'canceled',
   expired: 'canceled',
 };
+
+/** Full when the refunded amount covers what was paid; unreadable amounts count as partial. */
+function refundExtent(refund: z.infer<typeof CreemRefund>): 'full' | 'partial' {
+  const paid = refund.transaction?.amount_paid;
+  const back = Math.max(refund.refund_amount ?? 0, refund.transaction?.refunded_amount ?? 0);
+  return typeof paid === 'number' && paid > 0 && back >= paid ? 'full' : 'partial';
+}
 
 const INTERVAL: Record<string, BillingInterval> = { 'every-month': 'month', 'every-year': 'year' };
 
@@ -157,11 +179,19 @@ export class CreemProvider implements BillingProvider {
       metadata?: Record<string, unknown> | null | undefined;
       customer?: string | null | undefined;
     } = {};
+    let refund: SubscriptionChange['refund'];
     if (event.eventType === 'checkout.completed') {
       const checkout = CreemCheckout.safeParse(event.object);
       if (!checkout.success || !checkout.data.subscription) return { ok: true, changes: [] };
       raw = checkout.data.subscription;
       extra = { metadata: checkout.data.metadata, customer: checkout.data.customer };
+    } else if (event.eventType === 'refund.created' || event.eventType === 'dispute.created') {
+      // Both report the subscription as it is now; a refund also says whether the payment went back
+      // in full (then the refund policy ends the plan). A dispute is Creem's to settle.
+      const found = CreemRefund.safeParse(event.object);
+      if (!found.success) return { ok: true, changes: [] };
+      raw = found.data.subscription;
+      if (event.eventType === 'refund.created') refund = refundExtent(found.data);
     } else if (!event.eventType.startsWith('subscription.')) {
       return { ok: true, changes: [] };
     }
@@ -176,7 +206,9 @@ export class CreemProvider implements BillingProvider {
     const change: SubscriptionChange = {
       eventId: event.id,
       type: event.eventType,
-      occurredAt,
+      // The subscription's own change time orders its states: an old event resent from the Creem
+      // dashboard gets a new id and time, but still carries the old state and its `updated_at`.
+      occurredAt: providerDate(sub.updated_at) ?? occurredAt,
       workspaceId: typeof workspaceId === 'string' ? workspaceId : undefined,
       externalId: sub.id,
       customerId: sub.customer ?? extra.customer ?? null,
@@ -186,8 +218,13 @@ export class CreemProvider implements BillingProvider {
       status,
       periodEnd: providerDate(end),
       cancelAtPeriodEnd: sub.status === 'scheduled_cancel',
+      ...(refund ? { refund } : {}),
     };
     return { ok: true, changes: [change] };
+  }
+
+  async cancelNow(subscription: ProviderSubscriptionRef): Promise<void> {
+    await this.api('POST', `${this.path(subscription)}/cancel`, { mode: 'immediate' });
   }
 
   private path(subscription: ProviderSubscriptionRef): string {

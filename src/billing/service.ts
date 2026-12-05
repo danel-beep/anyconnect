@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { billingEvents, subscriptions, workspaces } from '../db/schema.js';
 import { AppError } from '../lib/errors.js';
@@ -13,6 +13,7 @@ import {
   BillingProviderError,
   type SubscriptionChange,
 } from './provider.js';
+import { isPaidByProvider, LIVE_STATUSES } from './subscription-state.js';
 
 export type BillingEventRow = typeof billingEvents.$inferSelect;
 
@@ -39,8 +40,7 @@ export interface BillingListener {
   }): Promise<void>;
 }
 
-/** Statuses in which the provider still charges the customer (and the plan is in force). */
-const LIVE: ReadonlySet<string> = new Set(['active', 'trialing', 'past_due']);
+const LIVE = LIVE_STATUSES;
 
 /**
  * Payments, independent of the provider: which price a plan has, starting a checkout or a plan
@@ -101,7 +101,7 @@ export class BillingService {
 
   /** True when the plan is paid through any provider and still charged (admins must not overwrite it). */
   static isPaidByProvider(sub: SubscriptionRow | undefined): boolean {
-    return Boolean(sub && sub.provider !== 'manual' && sub.externalId && LIVE.has(sub.status));
+    return isPaidByProvider(sub);
   }
 
   // --- Buying and managing ----------------------------------------------------------
@@ -289,7 +289,7 @@ export class BillingService {
         detail = decision.ignore;
       } else {
         const before = await this.deps.entitlements.subscription(decision.workspaceId!);
-        const after = await this.deps.entitlements.setPlan(decision.workspaceId!, decision.planId!, {
+        const after = await this.deps.entitlements.setProviderPlan(decision.workspaceId!, decision.planId!, {
           provider: providerId,
           externalId: change.externalId,
           customerId: change.customerId,
@@ -300,8 +300,23 @@ export class BillingService {
           providerUpdatedAt: change.occurredAt,
           quantity: decision.quantity ?? 1,
         });
+        if (after) {
+          outcome = 'applied';
+          await this.notify({ workspaceId: decision.workspaceId!, before, after });
+        } else {
+          // A newer state of the subscription was written meanwhile (two deliveries raced).
+          outcome = 'ignored';
+          detail = 'older than the current state';
+        }
+      }
+      // A refund matters even when the state it carries is not news (an old event, the same state).
+      if (
+        change.refund === 'full' &&
+        workspaceId &&
+        (await this.endRefunded(providerId, workspaceId, change))
+      ) {
         outcome = 'applied';
-        await this.notify({ workspaceId: decision.workspaceId!, before, after });
+        detail = 'refunded in full: plan ended';
       }
     } catch (error) {
       outcome = 'failed';
@@ -331,6 +346,46 @@ export class BillingService {
       );
     }
     return outcome;
+  }
+
+  /**
+   * The refund policy: after a payment is refunded in full the subscription is cancelled and the
+   * workspace moves to the free plan. The provider ends the subscription now (no more charges); a
+   * failure fails the event, so the provider's redelivery tries again. False when there is nothing
+   * to end (already ended, or the refund is about another subscription).
+   */
+  private async endRefunded(
+    providerId: string,
+    workspaceId: string,
+    change: SubscriptionChange,
+  ): Promise<boolean> {
+    const provider = this.deps.provider;
+    const before = await this.deps.entitlements.subscription(workspaceId);
+    if (
+      !provider ||
+      provider.id !== providerId ||
+      before?.provider !== providerId ||
+      before.externalId !== change.externalId ||
+      !LIVE.has(before.status)
+    ) {
+      return false;
+    }
+    await provider.cancelNow(this.ref(before));
+    // Ended at once; the provider's own "canceled" webhook confirms it (it may have come already).
+    const [after] = await this.deps.db
+      .update(subscriptions)
+      .set({ status: 'canceled', cancelAtPeriodEnd: false, updatedAt: new Date() })
+      .where(
+        and(
+          eq(subscriptions.workspaceId, workspaceId),
+          eq(subscriptions.externalId, change.externalId),
+          inArray(subscriptions.status, [...LIVE] as SubscriptionRow['status'][]),
+        ),
+      )
+      .returning();
+    if (after) await this.notify({ workspaceId, before, after });
+    this.deps.logger.info({ workspaceId, provider: providerId }, 'billing: refunded in full, plan ended');
+    return true;
   }
 
   /** Listeners never fail the event: the plan change is already applied. */

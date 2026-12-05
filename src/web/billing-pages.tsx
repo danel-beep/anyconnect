@@ -101,7 +101,7 @@ export const TestPortalPage: FC<{
             {view.cancelAtPeriodEnd ? ` ${t('billing.test.cancelling')}` : ''}
           </p>
           <div class="actions start wrap">
-            {(['cancel', 'resume', 'renew', 'fail', 'end'] as const).map((what) => (
+            {(['cancel', 'resume', 'renew', 'fail', 'end', 'refund'] as const).map((what) => (
               <form method="post" action="/billing/test/portal">
                 <Hidden values={{ csrf, t: view.token, what }} />
                 <button type="submit">{t(`billing.test.do_${what}`)}</button>

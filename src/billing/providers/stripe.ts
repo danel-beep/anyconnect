@@ -131,6 +131,10 @@ export class StripeProvider implements BillingProvider {
     });
   }
 
+  async cancelNow(subscription: ProviderSubscriptionRef): Promise<void> {
+    await this.api('DELETE', `/v1/subscriptions/${encodeURIComponent(subscription.externalId)}`);
+  }
+
   async parseWebhook(request: { body: string; headers: Headers }): Promise<WebhookResult> {
     const header = request.headers.get('stripe-signature');
     if (!header) return { ok: false, reason: 'no Stripe-Signature header' };
@@ -179,7 +183,7 @@ export class StripeProvider implements BillingProvider {
   }
 
   private async api<T = unknown>(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     path: string,
     form?: Record<string, string>,
   ): Promise<T> {
