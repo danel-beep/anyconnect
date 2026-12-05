@@ -123,6 +123,8 @@ export async function startTestHub(
     mailer?: Mailer;
     /** A fake Sentry (set SENTRY_DSN in `env` too). */
     sentryFetch?: typeof fetch;
+    /** A fake payment provider API (Creem, Paddle, Stripe; set its keys in `env` too). */
+    billingFetch?: typeof fetch;
   } = {},
 ): Promise<TestHub> {
   let handler: ((req: Request) => Response | Promise<Response>) | undefined;
@@ -162,6 +164,7 @@ export async function startTestHub(
     ...(options.loginProviders ? { loginProviders: options.loginProviders } : {}),
     ...(options.mailer ? { mailer: options.mailer } : {}),
     ...(options.sentryFetch ? { sentryFetch: options.sentryFetch } : {}),
+    ...(options.billingFetch ? { billingFetch: options.billingFetch } : {}),
   });
   if (!options.keepData) await truncateAll(services);
   await bootstrap(services);

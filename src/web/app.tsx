@@ -2112,7 +2112,8 @@ const BuyForm: FC<{
 /** Status, renewal and the buttons of a subscription paid through the provider. */
 const PaidSubscription: FC<{ ctx: PageCtx; paid: NonNullable<BillingView['paid']> }> = ({ ctx, paid }) => {
   const { t, lang } = ctx;
-  const date = paid.periodEnd ? fmtDate(lang, paid.periodEnd) : '';
+  // A failed renewal has no renewal date to show (Creem keeps the old, passed one): the notice says it all.
+  const date = paid.periodEnd && paid.status !== 'past_due' ? fmtDate(lang, paid.periodEnd) : '';
   return (
     <div class="paid-sub">
       {paid.status === 'past_due' ? <div class="notice bad">{t('app.billing.pastDue')}</div> : null}

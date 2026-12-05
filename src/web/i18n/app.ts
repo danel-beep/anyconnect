@@ -694,6 +694,7 @@ export const appEn = {
   'billing.test.do_renew': 'Renew (next period paid)',
   'billing.test.do_fail': 'Payment fails',
   'billing.test.do_end': 'End now',
+  'billing.test.do_refund': 'Refund the last payment',
   'app.flash.deleteAdmin':
     'The hub administrator’s profile cannot be deleted from the dashboard, or nobody could reach the admin panel. If you really need to, remove the address from ADMIN_EMAILS and run: npm run cli -- users:role --email <email> --role user.',
   'app.flash.error': '{message}',
@@ -1408,6 +1409,7 @@ export const appRu: Record<AppKey, string> = {
   'billing.test.do_renew': 'Продлить (оплачен следующий период)',
   'billing.test.do_fail': 'Платёж не прошёл',
   'billing.test.do_end': 'Завершить сейчас',
+  'billing.test.do_refund': 'Вернуть последний платёж',
   'app.flash.deleteAdmin':
     'Профиль администратора нельзя удалить из кабинета: иначе никто не попадёт в админ-панель. Если это действительно нужно, уберите адрес из ADMIN_EMAILS и выполните: npm run cli -- users:role --email <почта> --role user.',
   'app.flash.error': '{message}',

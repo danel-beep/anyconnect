@@ -123,9 +123,11 @@ export class TestBillingProvider implements BillingProvider {
   }
 
   /** Test portal buttons: the provider-side events a real customer or provider would cause. */
-  async simulate(id: string, what: 'cancel' | 'resume' | 'end' | 'renew' | 'fail'): Promise<void> {
+  async simulate(id: string, what: 'cancel' | 'resume' | 'end' | 'renew' | 'fail' | 'refund'): Promise<void> {
     const sub = this.subs.get(id);
     if (!sub) return;
+    // The last payment goes back in full; the hub then ends the plan (`cancelNow`).
+    if (what === 'refund') return this.emit('refund.created', sub, 'full');
     if (what === 'cancel' || what === 'resume') sub.cancelAtPeriodEnd = what === 'cancel';
     if (what === 'end') sub.status = 'canceled';
     if (what === 'fail') sub.status = 'past_due';
@@ -152,6 +154,15 @@ export class TestBillingProvider implements BillingProvider {
     await this.simulate(subscription.externalId, atPeriodEnd ? 'cancel' : 'resume');
   }
 
+  async cancelNow(subscription: ProviderSubscriptionRef): Promise<void> {
+    const sub = this.subs.get(subscription.externalId);
+    if (!sub) throw new Error('Unknown test subscription (the hub restarted?)');
+    sub.status = 'canceled';
+    sub.cancelAtPeriodEnd = false;
+    sub.periodEnd = this.now();
+    await this.emit('subscription.canceled', sub);
+  }
+
   async parseWebhook(request: { body: string; headers: Headers }): Promise<WebhookResult> {
     const sig = request.headers.get(SIGNATURE_HEADER) ?? '';
     if (!hexEqual(sig, hmacHex(this.secret, request.body)))
@@ -172,7 +183,7 @@ export class TestBillingProvider implements BillingProvider {
     };
   }
 
-  private async emit(type: string, sub: TestSubscription): Promise<void> {
+  private async emit(type: string, sub: TestSubscription, refund?: 'full' | 'partial'): Promise<void> {
     if (!this.deliver) throw new Error('The test provider is not connected to the hub');
     const change: SubscriptionChange = {
       eventId: `evt_test_${randomBytes(8).toString('hex')}`,
@@ -187,6 +198,7 @@ export class TestBillingProvider implements BillingProvider {
       status: sub.status,
       periodEnd: sub.periodEnd,
       cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
+      ...(refund ? { refund } : {}),
     };
     const body = JSON.stringify(change);
     const status = await this.deliver(body, new Headers({ [SIGNATURE_HEADER]: hmacHex(this.secret, body) }));

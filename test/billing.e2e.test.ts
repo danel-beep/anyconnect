@@ -122,6 +122,19 @@ describe('payments with the test provider', () => {
     const customer = (await sub()).customerId;
     await buy('personal');
     expect((await sub()).customerId).toBe(customer);
+
+    // A full refund from the portal: the hub stops the subscription and the plan is Free at once.
+    const again = new URL(
+      (await browser.request('/app/billing/portal', { form: { csrf: await csrf() } })).headers.get(
+        'location',
+      )!,
+    );
+    const page = TestBrowser.hiddenInputs(
+      await (await browser.request(again.pathname + again.search)).text(),
+    );
+    await browser.request('/billing/test/portal', { form: { csrf: page.csrf!, t: page.t!, what: 'refund' } });
+    expect((await sub()).status).toBe('canceled');
+    expect(await plan()).toBe('free');
   });
 
   it('applies each webhook event once and ignores stale ones', async () => {

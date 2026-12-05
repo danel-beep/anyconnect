@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, isNull, or } from 'drizzle-orm';
+import { and, count, desc, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import type { AccountLimits } from '../core/accounts.js';
 import type { ActivityRetention } from '../core/activity.js';
 import { type Principal, usageCaller } from '../core/principal.js';
@@ -31,8 +31,25 @@ import {
   smallestLimit,
 } from './plans.js';
 import { type StartPhase, startNow } from './start.js';
+import { inForceUntil } from './subscription-state.js';
 
 export type SubscriptionRow = typeof subscriptions.$inferSelect;
+
+/** How a plan is set: by an admin or the CLI (defaults), a gift, or a payment provider. */
+export interface PlanOptions {
+  provider?: string;
+  externalId?: string | null;
+  status?: SubscriptionStatus;
+  periodEnd?: Date | null;
+  note?: string | null;
+  /** Payment provider details (see `BillingService`). */
+  customerId?: string | null;
+  interval?: 'month' | 'year' | null;
+  cancelAtPeriodEnd?: boolean;
+  providerUpdatedAt?: Date | null;
+  /** How many of the provider's price were bought (see `subscriptions.quantity`). */
+  quantity?: number | null;
+}
 export type LimitGrantRow = typeof limitGrants.$inferSelect;
 
 /**
@@ -204,10 +221,14 @@ export class EntitlementService implements QuotaGate, AccountLimits, ActivityRet
     return row;
   }
 
-  /** The plan in force: a subscription that ended or was canceled falls back to the free plan. */
+  /**
+   * The plan in force: a subscription that ended or was canceled falls back to the free plan. One a
+   * provider renews keeps its plan for a grace while the renewal is reported (`inForceUntil`).
+   */
   planFor(subscription: SubscriptionRow | undefined, at = this.now()): Plan {
     if (!subscription) return getPlan(DEFAULT_PLAN_ID);
-    const ended = subscription.currentPeriodEnd && subscription.currentPeriodEnd.getTime() <= at.getTime();
+    const until = inForceUntil(subscription);
+    const ended = until !== null && until.getTime() <= at.getTime();
     const inactive = subscription.status === 'canceled' || subscription.status === 'paused';
     if (inactive || ended) return getPlan(DEFAULT_PLAN_ID);
     return getPlan(subscription.planId);
@@ -554,24 +575,30 @@ export class EntitlementService implements QuotaGate, AccountLimits, ActivityRet
 
   // --- Changing ----------------------------------------------------------------
 
-  async setPlan(
+  async setPlan(workspaceId: string, planId: string, opts: PlanOptions = {}): Promise<SubscriptionRow> {
+    return (await this.writePlan(workspaceId, planId, opts, false))!;
+  }
+
+  /**
+   * A payment provider's state of a subscription (see `BillingService.apply`). Written unless the
+   * row already holds a newer state of the same subscription, which happens when two deliveries
+   * race (Creem sends `checkout.completed`, `subscription.active` and `subscription.paid` at once):
+   * then nothing changes and the result is undefined.
+   */
+  async setProviderPlan(
     workspaceId: string,
     planId: string,
-    opts: {
-      provider?: string;
-      externalId?: string | null;
-      status?: SubscriptionStatus;
-      periodEnd?: Date | null;
-      note?: string | null;
-      /** Payment provider details (see `BillingService`). */
-      customerId?: string | null;
-      interval?: 'month' | 'year' | null;
-      cancelAtPeriodEnd?: boolean;
-      providerUpdatedAt?: Date | null;
-      /** How many of the provider's price were bought (see `subscriptions.quantity`). */
-      quantity?: number | null;
-    } = {},
-  ): Promise<SubscriptionRow> {
+    opts: PlanOptions & { provider: string; externalId: string; providerUpdatedAt: Date },
+  ): Promise<SubscriptionRow | undefined> {
+    return this.writePlan(workspaceId, planId, opts, true);
+  }
+
+  private async writePlan(
+    workspaceId: string,
+    planId: string,
+    opts: PlanOptions,
+    keepNewer: boolean,
+  ): Promise<SubscriptionRow | undefined> {
     if (!findPlan(planId)) throw new AppError(400, 'unknown_plan', `Unknown plan "${planId}"`);
     const quantity = opts.quantity ?? 1;
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10_000)
@@ -592,11 +619,22 @@ export class EntitlementService implements QuotaGate, AccountLimits, ActivityRet
     const [row] = await this.deps.db
       .insert(subscriptions)
       .values({ workspaceId, ...values })
-      .onConflictDoUpdate({ target: subscriptions.workspaceId, set: { ...values, updatedAt: new Date() } })
+      .onConflictDoUpdate({
+        target: subscriptions.workspaceId,
+        set: { ...values, updatedAt: new Date() },
+        ...(keepNewer
+          ? {
+              setWhere: sql`not (${subscriptions.provider} = excluded.provider
+                and ${subscriptions.externalId} is not distinct from excluded.external_id
+                and coalesce(${subscriptions.providerUpdatedAt} > excluded.provider_updated_at, false))`,
+            }
+          : {}),
+      })
       .returning();
+    if (!row) return undefined;
     this.usageCache.delete(workspaceId);
     await this.closeRequests(workspaceId);
-    return row!;
+    return row;
   }
 
   /** Gives a plan only when the workspace has none yet (e.g. the hub owner's workspace). */

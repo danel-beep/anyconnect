@@ -133,6 +133,12 @@ export class PaddleProvider implements BillingProvider {
     else await this.api('PATCH', path, { scheduled_change: null });
   }
 
+  async cancelNow(subscription: ProviderSubscriptionRef): Promise<void> {
+    await this.api('POST', `/subscriptions/${encodeURIComponent(subscription.externalId)}/cancel`, {
+      effective_from: 'immediately',
+    });
+  }
+
   async parseWebhook(request: { body: string; headers: Headers }): Promise<WebhookResult> {
     const header = request.headers.get('paddle-signature');
     if (!header) return { ok: false, reason: 'no Paddle-Signature header' };

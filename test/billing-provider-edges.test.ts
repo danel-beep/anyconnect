@@ -201,11 +201,13 @@ describe('Stripe provider edges', () => {
     });
     await stripe.changeSubscription(ref, { priceId: 'price_new', quantity: 3 });
     await stripe.setCancelAtPeriodEnd(ref, true);
+    await stripe.cancelNow(ref);
     expect(calls).toEqual([
       'POST /v1/billing_portal/sessions customer=cus_1&return_url=https%3A%2F%2Fhub.example%2Fapp%2Fbilling',
       'GET /v1/subscriptions/sub_1 ',
       'POST /v1/subscriptions/sub_1 items%5B0%5D%5Bid%5D=si_9&items%5B0%5D%5Bprice%5D=price_new&items%5B0%5D%5Bquantity%5D=3&proration_behavior=create_prorations',
       'POST /v1/subscriptions/sub_1 cancel_at_period_end=true',
+      'DELETE /v1/subscriptions/sub_1 ',
     ]);
   });
 
@@ -408,6 +410,18 @@ describe('Paddle provider edges', () => {
     expect(other.message).toContain('{"message":"x"}');
   });
 
+  it('cancels right away through the API', async () => {
+    const api = answering(200, '{}');
+    await make(api.fetch).cancelNow({ externalId: 'sub_p', customerId: null });
+    expect(api.calls).toEqual([
+      {
+        url: 'https://sandbox-api.paddle.com/subscriptions/sub_p/cancel',
+        method: 'POST',
+        body: JSON.stringify({ effective_from: 'immediately' }),
+      },
+    ]);
+  });
+
   it('accepts an empty success body', async () => {
     await expect(
       make(answering(200, '').fetch).setCancelAtPeriodEnd({ externalId: 's', customerId: 'c' }, false),
@@ -499,6 +513,65 @@ describe('Creem provider edges', () => {
     expect(active).toMatchObject({ changes: [{ periodEnd: null, customerId: 'cust_s' }] });
   });
 
+  it('keeps the plan while Creem retries an unpaid renewal and orders states by the subscription’s own time', async () => {
+    const updated = '2026-11-01T10:00:00.000Z';
+    const result = await parse(
+      event({ ...sub, status: 'unpaid', updated_at: updated }, 'subscription.unpaid'),
+    );
+    // `unpaid` is a renewal Creem still retries (its docs: handle like past_due), not the end.
+    expect(result).toMatchObject({ changes: [{ status: 'past_due', occurredAt: new Date(updated) }] });
+    // No updated_at: the event's own time.
+    expect(await parse(event(sub))).toMatchObject({ changes: [{ occurredAt: NOW }] });
+  });
+
+  it('reads refunds and disputes: the subscription now, and whether the payment went back in full', async () => {
+    const refund = (
+      amounts: Record<string, unknown>,
+      subscription: unknown = { ...sub, customer: 'cust_r' },
+    ) => event({ id: 'ref_1', status: 'succeeded', subscription, ...amounts }, 'refund.created');
+    expect(
+      await parse(refund({ refund_amount: 1200, transaction: { amount_paid: 1200, refunded_amount: 1200 } })),
+    ).toMatchObject({
+      changes: [
+        {
+          type: 'refund.created',
+          externalId: 'sub_c',
+          customerId: 'cust_r',
+          status: 'active',
+          refund: 'full',
+        },
+      ],
+    });
+    // A second partial refund that completes the payment counts as full.
+    expect(
+      await parse(refund({ refund_amount: 200, transaction: { amount_paid: 1200, refunded_amount: 1200 } })),
+    ).toMatchObject({ changes: [{ refund: 'full' }] });
+    expect(
+      await parse(refund({ refund_amount: 300, transaction: { amount_paid: 1200, refunded_amount: 300 } })),
+    ).toMatchObject({ changes: [{ refund: 'partial' }] });
+    // Amounts it cannot read never end a plan by themselves.
+    expect(await parse(refund({ refund_amount: 1200 }))).toMatchObject({ changes: [{ refund: 'partial' }] });
+    // Only the subscription id, or no readable refund: nothing to apply.
+    expect(await parse(refund({ refund_amount: 1200 }, 'sub_c'))).toEqual({ ok: true, changes: [] });
+    expect(await parse(event('ref_1', 'refund.created'))).toEqual({ ok: true, changes: [] });
+    // A dispute reports the subscription; Creem settles it, the hub ends nothing on its own.
+    const dispute = await parse(event({ id: 'dis_1', amount: 1200, subscription: sub }, 'dispute.created'));
+    expect(dispute).toMatchObject({ changes: [{ type: 'dispute.created', status: 'active' }] });
+    expect((dispute as { changes: { refund?: string }[] }).changes[0]!.refund).toBeUndefined();
+  });
+
+  it('cancels right away through the API', async () => {
+    const api = answering(200, '{}');
+    await make(api.fetch).cancelNow({ externalId: 'sub_c', customerId: 'cust_1' });
+    expect(api.calls).toEqual([
+      {
+        url: 'https://test-api.creem.io/v1/subscriptions/sub_c/cancel',
+        method: 'POST',
+        body: JSON.stringify({ mode: 'immediate' }),
+      },
+    ]);
+  });
+
   it('refuses a portal without a customer, a checkout without a link, and reports API failures', async () => {
     expect(
       (await rejection(make().portal({ subscription: { externalId: 's', customerId: null } }))).status,
@@ -576,6 +649,9 @@ describe('test provider edges', () => {
       ),
     ).rejects.toThrow('Unknown test subscription');
     await expect(provider.simulate('sub_gone', 'renew')).resolves.toBeUndefined();
+    await expect(provider.cancelNow({ externalId: 'sub_gone', customerId: null })).rejects.toThrow(
+      'Unknown test subscription',
+    );
   });
 });
 
