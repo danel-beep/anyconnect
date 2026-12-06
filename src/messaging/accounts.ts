@@ -68,18 +68,6 @@ export class MessengerAccounts {
   ): Promise<void> {
     await this.ensure(accountId);
     const problem = update.problem ?? null;
-    await this.db
-      .update(messengerAccounts)
-      .set({
-        state: update.state,
-        problem,
-        problemMessage: update.message ?? null,
-        ...(update.failures !== undefined ? { failures: update.failures } : {}),
-        ...(update.nextAttemptAt !== undefined ? { nextAttemptAt: update.nextAttemptAt } : {}),
-        ...(update.state === 'online' ? { lastOnlineAt: new Date(), failures: 0, nextAttemptAt: null } : {}),
-      })
-      .where(eq(messengerAccounts.accountId, accountId));
-
     let status: 'active' | 'error' | 'needs_reauth' = 'active';
     let statusMessage: string | null = null;
     if (update.state === 'needs_login' || problem === 'logged_out' || problem === 'needs_password') {
@@ -92,10 +80,29 @@ export class MessengerAccounts {
       status = 'error';
       statusMessage = describeProblem(problem, update.message);
     }
-    await this.db
-      .update(accounts)
-      .set({ status, statusMessage, updatedAt: sql`${accounts.updatedAt}` })
-      .where(eq(accounts.id, accountId));
+    // One transaction: whoever reads the session state (the panel, the AI, the health checks) also
+    // sees the account status that goes with it, never one without the other. The account row is
+    // locked first, as a delete of the account (which cascades to this row) does, so the two never
+    // wait on each other.
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(accounts)
+        .set({ status, statusMessage, updatedAt: sql`${accounts.updatedAt}` })
+        .where(eq(accounts.id, accountId));
+      await tx
+        .update(messengerAccounts)
+        .set({
+          state: update.state,
+          problem,
+          problemMessage: update.message ?? null,
+          ...(update.failures !== undefined ? { failures: update.failures } : {}),
+          ...(update.nextAttemptAt !== undefined ? { nextAttemptAt: update.nextAttemptAt } : {}),
+          ...(update.state === 'online'
+            ? { lastOnlineAt: new Date(), failures: 0, nextAttemptAt: null }
+            : {}),
+        })
+        .where(eq(messengerAccounts.accountId, accountId));
+    });
   }
 
   async pauseSending(accountId: string, until: Date, reason: string): Promise<void> {
