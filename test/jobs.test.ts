@@ -252,6 +252,7 @@ describe('background job queue (pg-boss)', () => {
       customServices: {} as never,
       billingNotices: {} as never,
       status: {} as never,
+      opsAlerts: {} as never,
       activity: {} as never,
       retention: {} as never,
     });

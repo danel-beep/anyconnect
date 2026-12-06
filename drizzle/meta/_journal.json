@@ -232,6 +232,13 @@
       "when": 1795082555513,
       "tag": "0032_hub_files",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796516196937,
+      "tag": "0033_ops_alerts",
+      "breakpoints": true
     }
   ]
 }

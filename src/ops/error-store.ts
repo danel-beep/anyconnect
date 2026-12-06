@@ -75,8 +75,13 @@ export class PgErrorStore implements ErrorSink {
       })
       .onConflictDoUpdate({
         target: errorGroups.fingerprint,
-        // A new occurrence of a resolved error reopens it (a regression).
-        set: { ...latest, count: sql`${errorGroups.count} + ${n}`, resolvedAt: null },
+        // A new occurrence of a resolved error reopens it (a regression), and the admins hear of it again.
+        set: {
+          ...latest,
+          count: sql`${errorGroups.count} + ${n}`,
+          resolvedAt: null,
+          alertedAt: sql`case when ${errorGroups.resolvedAt} is null then ${errorGroups.alertedAt} end`,
+        },
       });
   }
 

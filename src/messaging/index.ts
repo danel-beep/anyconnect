@@ -7,12 +7,14 @@ import type { DbListener } from '../db/listener.js';
 import type { JobDefinition } from '../jobs/queue.js';
 import type { SecretBox } from '../lib/crypto.js';
 import type { Logger } from '../logger.js';
+import type { HealthCheck } from '../ops/checks.js';
 import { MessengerAccounts } from './accounts.js';
 import { SessionAvailability } from './availability.js';
 import { AccountCiphers } from './ciphers.js';
 import { DirectDeliveryExecutor } from './direct-executor.js';
 import { Dispatcher } from './dispatcher.js';
 import { type GatewayApi, HttpGatewayClient } from './gateway-client.js';
+import { messengerSessionsCheck, outboxCheck } from './health.js';
 import { InboundSignal } from './inbound-signal.js';
 import { DataKeys, MessengerKeys } from './keys.js';
 import { Outbox } from './outbox.js';
@@ -36,6 +38,8 @@ export interface Messaging {
   directExecutor: DirectDeliveryExecutor;
   /** Recurring housekeeping of the subsystem, registered with the hub's job queue. */
   jobs: JobDefinition[];
+  /** Sessions running and the outbox draining (status page: Messengers), registered with the hub's health checks. */
+  checks: HealthCheck[];
   /** Loads the data keys; call after migrations. */
   init(): Promise<void>;
   start(): void;
@@ -167,6 +171,7 @@ export function createMessaging(deps: {
         },
       },
     ],
+    checks: [messengerSessionsCheck(db), outboxCheck(db)],
     init: () => keys.init(),
     start: () => ready.start(),
     stop: () => ready.stop(),

@@ -29,7 +29,7 @@ export interface HealthCheck {
 }
 
 /** What visitors see on the status page; several checks can feed one component. */
-export type StatusComponent = 'web' | 'mcp' | 'database' | 'jobs' | 'connections';
+export type StatusComponent = 'web' | 'mcp' | 'database' | 'jobs' | 'connections' | 'messaging';
 
 export interface CheckReport extends CheckResult {
   name: string;

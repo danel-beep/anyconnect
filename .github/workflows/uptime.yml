@@ -1,0 +1,101 @@
+# Free external uptime monitor (docs/OPERATIONS.md, "Внешний монитор").
+#
+# The hub reports its own problems to its admins (ops.alerts), but it cannot report that it is
+# down altogether, or that its background jobs stopped (nothing runs to send the alert). This
+# workflow checks from outside every ~10 minutes and keeps one open issue labelled `outage` while
+# the site is down: opening it notifies the repository owner (GitHub email / app push), closing it
+# says it is back. GitHub may start scheduled runs late under load; for minute-level alerts add a
+# free UptimeRobot / Better Stack monitor on /readyz as well.
+#
+# Settings: repository variable UPTIME_URL (default https://manyplug.com).
+name: Uptime
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Probe the live site
+    # Forks have no live site to watch.
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BASE_URL: ${{ vars.UPTIME_URL || 'https://manyplug.com' }}
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      OWNER: ${{ github.repository_owner }}
+    steps:
+      - name: Check /readyz and /status.json
+        id: check
+        run: |
+          probe() {
+            local code body
+            code=$(curl -s -o /tmp/readyz -w '%{http_code}' --max-time 20 "$BASE_URL/readyz" || echo 000)
+            if [ "$code" != "200" ]; then
+              echo "/readyz answered HTTP $code"
+              return 1
+            fi
+            body=$(curl -sf --max-time 20 "$BASE_URL/status.json") || { echo "/status.json did not answer"; return 1; }
+            # stale: nobody recorded a status sample for 5+ minutes, so the hub's jobs (and its own
+            # alerts) are not running even though the site answers.
+            if [ "$(echo "$body" | jq -r '.stale')" = "true" ]; then
+              echo "background jobs stopped: last status sample at $(echo "$body" | jq -r '.updatedAt')"
+              return 1
+            fi
+            return 0
+          }
+          # One retry a minute later, so a deploy or a network blip does not open an issue.
+          if reason=$(probe); then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "first probe failed: $reason"
+            sleep 60
+            if reason=$(probe); then
+              echo "ok=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "ok=false" >> "$GITHUB_OUTPUT"
+              echo "reason=$reason" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          echo "result: ${reason:-ok}"
+
+      - name: Open or close the outage issue
+        env:
+          OK: ${{ steps.check.outputs.ok }}
+          REASON: ${{ steps.check.outputs.reason }}
+        run: |
+          gh api "repos/$REPO/labels/outage" >/dev/null 2>&1 ||
+            gh api "repos/$REPO/labels" -f name=outage -f color=d73a4a \
+              -f description="Opened and closed by the uptime monitor" >/dev/null
+          open=$(gh api "repos/$REPO/issues?labels=outage&state=open&per_page=1" --jq '.[0].number // empty')
+          now=$(date -u '+%Y-%m-%d %H:%M UTC')
+          if [ "$OK" = "true" ]; then
+            if [ -n "$open" ]; then
+              gh api "repos/$REPO/issues/$open/comments" -f body="Back up at $now: /readyz answers and the status is being recorded." >/dev/null
+              gh api -X PATCH "repos/$REPO/issues/$open" -f state=closed -f state_reason=completed >/dev/null
+              echo "closed #$open"
+            fi
+          elif [ -z "$open" ]; then
+            body=$(printf '%s\n\n%s\n\n%s\n\n%s' \
+              "@$OWNER $BASE_URL looks down since $now (two probes a minute apart failed)." \
+              "**What failed:** $REASON" \
+              "Where to look: Render → the service → **Logs** and **Events**; the status page $BASE_URL/status once the site answers." \
+              "This issue closes by itself when the site is back.")
+            gh api "repos/$REPO/issues" -f title="Outage: $BASE_URL is not working" -f body="$body" -f "labels[]=outage" >/dev/null
+            echo "opened an outage issue"
+          else
+            echo "still down, #$open is open"
+          fi
+          # The run itself stays green: the issue is the signal (a red run every 10 minutes would
+          # only flood the inbox with "workflow failed" emails).

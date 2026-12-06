@@ -11,6 +11,7 @@ import { SessionError } from '../src/gateway/drivers/types.js';
 import { createGatewayRuntime } from '../src/gateway/runtime.js';
 import { LeaseLostError } from '../src/gateway/state.js';
 import { createLogger } from '../src/logger.js';
+import { messengerSessionsCheck, outboxCheck } from '../src/messaging/health.js';
 import { createFakeLog, type FakeLog, fakeDriver, registryWithFakeChat } from './fake-messenger.js';
 import {
   resetDatabase,
@@ -336,6 +337,25 @@ describe('messenger gateway: one session per account, login, reconnects, deliver
     expect(stopped.problem).toBe('banned');
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(log.connects).toBe(connects);
+  });
+
+  it('tells the status page when no gateway runs the sessions, and when one picks them up again', async () => {
+    await addLoggedInAccount();
+    const sessions = messengerSessionsCheck(hub.services.db, { graceMs: 0 });
+    const outbox = outboxCheck(hub.services.db, { slowMs: 0 });
+    const status = async () => (await sessions.run(AbortSignal.timeout(2000))).status;
+    expect(await sessions.run(AbortSignal.timeout(2000))).toEqual({ status: 'ok', detail: '1 of 1 online' });
+
+    // The gateway goes away (deploy gone wrong, crash, no driver): nobody holds the session.
+    await gatewayA.close();
+    await until(async () => (await status()) === 'down', 'sessions check down');
+    expect((await outbox.run(AbortSignal.timeout(2000))).status).toBe('ok');
+
+    gatewayB = await startGateway('gw-c', log);
+    await until(async () => (await status()) === 'ok', 'sessions check ok after a gateway took over');
+    expect(await call('fakechat_send', { to: '+79991112233', text: 'Буду через час' })).toMatchObject({
+      status: 'sent',
+    });
   });
 
   it('delivers queued messages through the session with typing first', async () => {

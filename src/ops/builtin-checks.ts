@@ -15,7 +15,7 @@ export function databaseCheck(pool: pg.Pool, slowMs = 1000): HealthCheck {
   return {
     name: 'database',
     critical: true,
-    components: ['database', 'web', 'mcp'],
+    components: ['database', 'web', 'mcp', 'messaging'],
     async run() {
       const started = performance.now();
       await pool.query('select 1');
@@ -70,7 +70,7 @@ export function migrationsCheck(pool: pg.Pool, folder = MIGRATIONS_FOLDER): Heal
   return {
     name: 'migrations',
     critical: true,
-    components: ['database', 'web', 'mcp'],
+    components: ['database', 'web', 'mcp', 'messaging'],
     async run() {
       const m = await migrationState(pool, folder);
       if (m.state === 'pending')

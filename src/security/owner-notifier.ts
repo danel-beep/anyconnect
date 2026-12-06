@@ -1,6 +1,7 @@
 import { BRAND } from '../brand.js';
 import type { NoticeDelivery, OwnerNotice, OwnerNotifier } from '../core/owner-notices.js';
 import type { Logger } from '../logger.js';
+import { opsAlertLines, opsAlertTitle } from '../notices/ops-alert-text.js';
 import type { Locale, Translate } from '../web/i18n.js';
 import { pickLocale } from './confirmations.js';
 import type { NotificationChannels } from './notifications.js';
@@ -16,6 +17,10 @@ export class TelegramOwnerNotifier implements OwnerNotifier {
       logger: Logger;
     },
   ) {}
+
+  async reachable(userId: string): Promise<boolean> {
+    return Boolean(this.deps.bot && (await this.deps.channels.telegram(userId)));
+  }
 
   async notify(userId: string, notice: OwnerNotice): Promise<NoticeDelivery> {
     const { bot, channels, logger } = this.deps;
@@ -74,6 +79,14 @@ export function renderNotice(t: Translate, notice: OwnerNotice): string {
         '',
         escapeHtml(t(`notice.security.${notice.event}.fix`)),
         `<a href="${escapeHtml(notice.url)}">${escapeHtml(t(`notice.security.${notice.event}.cta`))}</a>`,
+      ].join('\n');
+    case 'ops_alert':
+      return [
+        `<b>${escapeHtml(t(opsAlertTitle(notice), { brand: BRAND.name }))}</b>`,
+        '',
+        ...opsAlertLines(t, notice).map(escapeHtml),
+        '',
+        `<a href="${escapeHtml(notice.url)}">${escapeHtml(t('notice.ops.open'))}</a>`,
       ].join('\n');
     case 'trigger_paused':
       return [

@@ -3,6 +3,7 @@ import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { statusIncidents } from '../../src/db/schema.js';
 import { MemoryMailer } from '../../src/mail/mailer.js';
 import { FakeOidc } from '../fake-oidc.js';
 import { ADMIN, enableTotp, resetDatabase, startTestHub, TestBrowser, type TestHub } from '../helpers.js';
@@ -191,6 +192,17 @@ async function seed(): Promise<void> {
     cookies: owner.cookieEntries(),
     start: ['/app', '/admin', '/admin/analytics?days=365', '/security', '/confirm'],
     within: /^\/(app|admin|security|confirm|connect)\b/,
+  });
+
+  // The status page with its components, day bars and an incident, not only "no data yet".
+  await hub.services.ops.status.sample();
+  await hub.services.db.insert(statusIncidents).values({
+    id: 'inc_visual',
+    component: 'messaging',
+    status: 'down',
+    detail: 'messenger_sessions: gateway is not running 1 of 1 sessions',
+    startedAt: new Date(Date.now() - 3 * 3_600_000),
+    endedAt: new Date(Date.now() - 3 * 3_600_000 + 12 * 60_000),
   });
 
   // A brand-new user: every empty state.

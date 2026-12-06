@@ -189,6 +189,7 @@ describe('status page', () => {
       'web',
       'mcp',
       'connections',
+      'messaging',
       'jobs',
       'database',
     ]);
