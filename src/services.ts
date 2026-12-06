@@ -73,6 +73,7 @@ import { NoticeService } from './notices/notices.js';
 import { EmailOwnerNotifier, FallbackOwnerNotifier } from './notices/owner-email.js';
 import { ClientRegistry } from './oauth/clients.js';
 import { OAuthServer } from './oauth/server.js';
+import { OpsAlerts } from './ops/alerts.js';
 import { BackupService, type DumpTools } from './ops/backups.js';
 import { createOps, type Ops, watchConnections, watchJobs } from './ops/index.js';
 import { AiAppService } from './security/apps.js';
@@ -447,6 +448,7 @@ export function createServices(
     logger,
   });
   watchJobs(ops, jobs);
+  for (const check of messaging.checks) ops.health.register(check);
   watchConnections(
     ops,
     db,
@@ -605,6 +607,13 @@ export function createServices(
     new TelegramOwnerNotifier({ channels: notificationChannels, bot: telegramBot, t: translator, logger }),
     emailOwnerNotifier,
   ]);
+  const opsAlerts = new OpsAlerts({
+    db,
+    notifier: ownerNotifier,
+    systemUrl: `${config.publicUrl}/admin/system`,
+    logger: logger.child({ component: 'ops-alerts' }),
+  });
+  ops.health.register(opsAlerts.check());
   const alerts = new AccountAlerts({
     db,
     connectors,
@@ -664,6 +673,7 @@ export function createServices(
       alerts,
       customServices,
       status: ops.status,
+      opsAlerts,
       activity,
       retention: entitlements,
       backups,

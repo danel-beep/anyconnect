@@ -343,7 +343,8 @@ tbody tr:hover th[scope=row]{background:var(--bg-subtle)}
 .status-bar.s-missing{background:var(--muted)}
 .status-scale{display:flex;justify-content:space-between;gap:8px}
 .status-section{font-size:18px;margin:32px 0 12px}
-.status-incidents li{display:flex;gap:10px;align-items:baseline;padding:10px 0;border-bottom:1px solid var(--border)}
+/* Outranks .plain>li (space-between), which pushed the text away from its dot. */
+ul.status-incidents>li{display:flex;justify-content:flex-start;gap:10px;align-items:baseline;padding:10px 0;border-bottom:1px solid var(--border)}
 .status-foot{margin-top:32px}
 @media (max-width:640px){
   .status-bars{grid-template-columns:repeat(30,1fr)}

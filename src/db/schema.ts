@@ -1817,6 +1817,8 @@ export const errorGroups = pgTable(
     lastSeenAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     /** Set when an admin marks it fixed; a new occurrence reopens the group. */
     resolvedAt: timestamp({ withTimezone: true }),
+    /** When the admins were told about it (`ops.alerts`); cleared when the group reopens. */
+    alertedAt: timestamp({ withTimezone: true }),
   },
   (t) => [index().on(t.lastSeenAt), index().on(t.resolvedAt)],
 );
@@ -1879,6 +1881,10 @@ export const statusIncidents = pgTable(
     startedAt: timestamp({ withTimezone: true }).notNull(),
     /** Null while ongoing. */
     endedAt: timestamp({ withTimezone: true }),
+    /** When the admins were told it started (`ops.alerts`); null = not yet (or too short to tell). */
+    alertedAt: timestamp({ withTimezone: true }),
+    /** When the admins were told it is over. */
+    recoveryAlertedAt: timestamp({ withTimezone: true }),
   },
   (t) => [index().on(t.startedAt), index().on(t.component, t.endedAt)],
 );

@@ -22,6 +22,7 @@ export const PUBLIC_COMPONENTS: readonly { id: StatusComponent; publicDetail?: b
   { id: 'web' },
   { id: 'mcp' },
   { id: 'connections', publicDetail: true },
+  { id: 'messaging' },
   { id: 'jobs' },
   { id: 'database' },
 ];

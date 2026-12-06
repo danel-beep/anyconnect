@@ -80,6 +80,16 @@ export const emailEn = {
   'notice.security.passkey_removed.fix':
     'Was it you? Then there is nothing to do. If not, change your password and check your sign-in protection.',
   'notice.security.passkey_removed.cta': 'Open sign-in protection',
+  'notice.ops.title.problem': '{brand}: something is wrong',
+  'notice.ops.title.ok': '{brand}: everything works again',
+  'notice.ops.down': '{component}: outage for {n} min',
+  'notice.ops.degraded': '{component}: degraded for {n} min',
+  'notice.ops.recovered': '{component}: works again after {n} min',
+  'notice.ops.notRunning':
+    '{brand} was not running for {n} min from {time}: check the Render logs for a crash or a failed deploy',
+  'notice.ops.errors': 'New errors in the error tracker: {n}',
+  'notice.ops.open': 'Open the System page',
+  'notice.ops.footer': 'You get this because you are an admin of {brand}.',
 } as const;
 
 export type EmailKey = keyof typeof emailEn;
@@ -164,4 +174,14 @@ export const emailRu: Record<EmailKey, string> = {
   'notice.security.passkey_removed.fix':
     'Это были вы? Тогда ничего делать не нужно. Если нет, смените пароль и проверьте защиту входа.',
   'notice.security.passkey_removed.cta': 'Открыть защиту входа',
+  'notice.ops.title.problem': '{brand}: что-то сломалось',
+  'notice.ops.title.ok': '{brand}: всё снова работает',
+  'notice.ops.down': '{component}: сбой уже {n} мин',
+  'notice.ops.degraded': '{component}: перебои уже {n} мин',
+  'notice.ops.recovered': '{component}: снова работает, сбой длился {n} мин',
+  'notice.ops.notRunning':
+    '{brand} не работал {n} мин с {time}: проверьте логи Render — падение или неудачный деплой',
+  'notice.ops.errors': 'Новые ошибки в трекере ошибок: {n}',
+  'notice.ops.open': 'Открыть страницу «Система»',
+  'notice.ops.footer': 'Вы получили это письмо, потому что вы администратор {brand}.',
 };

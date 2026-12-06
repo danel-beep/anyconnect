@@ -6,6 +6,7 @@ import type { Logger } from '../logger.js';
 import type { Mailer } from '../mail/mailer.js';
 import { composeEmail, type EmailContent } from '../web/emails.js';
 import type { Key, Locale } from '../web/i18n.js';
+import { opsAlertLines, opsAlertTitle } from './ops-alert-text.js';
 
 /**
  * Owner notices by email, for owners who have not linked Telegram (see `FallbackOwnerNotifier`).
@@ -16,6 +17,16 @@ export class EmailOwnerNotifier implements OwnerNotifier {
   constructor(
     private readonly deps: { db: Db; mailer: Mailer | undefined; publicUrl: string; logger: Logger },
   ) {}
+
+  async reachable(userId: string): Promise<boolean> {
+    if (!this.deps.mailer) return false;
+    const [user] = await this.deps.db
+      .select({ status: users.status })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    return user?.status === 'active';
+  }
 
   async notify(userId: string, notice: OwnerNotice): Promise<NoticeDelivery> {
     const { mailer, db, logger } = this.deps;
@@ -100,6 +111,16 @@ export function emailOf(notice: OwnerNotice, publicUrl = ''): EmailContent | und
         cta: { label: `notice.security.${notice.event}.cta`, url: notice.url },
         vars: { subject: notice.subject },
       };
+    case 'ops_alert':
+      return {
+        tag: 'notice.ops_alert',
+        subject: opsAlertTitle(notice),
+        paragraphs: [],
+        body: (t) => opsAlertLines(t, notice),
+        cta: { label: 'notice.ops.open', url: notice.url },
+        vars: {},
+        footer: 'notice.ops.footer',
+      };
     case 'accounts_need_reauth': {
       const [only] = notice.accounts;
       return {
@@ -125,6 +146,11 @@ export function emailOf(notice: OwnerNotice, publicUrl = ''): EmailContent | und
 /** Tries each channel in order and stops at the first that delivers (Telegram, then email). */
 export class FallbackOwnerNotifier implements OwnerNotifier {
   constructor(private readonly channels: OwnerNotifier[]) {}
+
+  async reachable(userId: string): Promise<boolean> {
+    for (const channel of this.channels) if (await channel.reachable(userId)) return true;
+    return false;
+  }
 
   async notify(userId: string, notice: OwnerNotice): Promise<NoticeDelivery> {
     let result: NoticeDelivery = 'no_channel';

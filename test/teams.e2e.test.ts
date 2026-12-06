@@ -556,6 +556,7 @@ describe('teams: one connector address, everyone signs in as themselves', () => 
             sent[userId] = notice.accounts.map(({ account, url }) => ({ account, url }));
           return 'sent';
         },
+        reachable: async () => true,
       },
       reconnectUrl: (workspaceId, _service, accountId) => admin.reconnectUrl(workspaceId, accountId),
     });

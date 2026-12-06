@@ -1,6 +1,7 @@
 /**
  * Messages the hub sends to a workspace's owners on its own (not as an answer to them): today,
- * accounts that stopped working, what triggers report and changes to who can get into the account. Each notice is plain data; a channel (`OwnerNotifier`) renders
+ * accounts that stopped working, what triggers report, changes to who can get into the account
+ * and, for the hub's admins, problems of the hub itself. Each notice is plain data; a channel (`OwnerNotifier`) renders
  * it in the owner's language. New notices are new `kind`s; new channels (email, web push) are new
  * notifiers.
  */
@@ -55,6 +56,13 @@ export type OwnerNotice =
       url: string;
     }
   | {
+      /** Something is wrong with the hub itself; only its admins get this (`src/ops/alerts.ts`). */
+      kind: 'ops_alert';
+      items: OpsAlertItem[];
+      /** The admin panel's System page. */
+      url: string;
+    }
+  | {
       /** Something changed about who can get into the account; the user should recognise it. */
       kind: 'security';
       event: SecurityEvent;
@@ -63,6 +71,24 @@ export type OwnerNotice =
       /** Where the user reviews or undoes it. */
       url: string;
     };
+
+/**
+ * One finding of an ops alert. `component` is a status page component (`web`, `mcp`, `messaging`...).
+ * `problem`: it has been degraded or down for `minutes`; `recovered`: it works again after `minutes`;
+ * `not_running`: nobody sampled the status for `minutes` from `from` (the hub or its jobs were not
+ * running; learnt only once it runs again); `errors`: new or reopened groups in the error tracker.
+ */
+export type OpsAlertItem =
+  | {
+      type: 'problem';
+      component: string;
+      status: 'degraded' | 'down';
+      detail: string | null;
+      minutes: number;
+    }
+  | { type: 'recovered'; component: string; minutes: number }
+  | { type: 'not_running'; from: Date; minutes: number }
+  | { type: 'errors'; count: number; examples: Array<{ source: string; message: string }> };
 
 /**
  * `sign_in`: a sign-in from a browser the user has not used before. `app_connected` /
@@ -86,4 +112,6 @@ export type NoticeDelivery = 'sent' | 'no_channel' | 'failed';
 
 export interface OwnerNotifier {
   notify(userId: string, notice: OwnerNotice): Promise<NoticeDelivery>;
+  /** Whether this channel can reach the user at all (Telegram linked, email set up), without sending. */
+  reachable(userId: string): Promise<boolean>;
 }

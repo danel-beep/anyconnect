@@ -1,6 +1,6 @@
 import { BRAND } from '../brand.js';
 import type { MailMessage } from '../mail/mailer.js';
-import { type Key, type Locale, translator } from './i18n.js';
+import { type Key, type Locale, type Translate, translator } from './i18n.js';
 
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -10,6 +10,8 @@ export interface EmailContent {
   tag: string;
   subject: Key;
   paragraphs: Key[];
+  /** Paragraphs that need the recipient's translator to be written (lists of findings), after `paragraphs`. */
+  body?: (t: Translate) => string[];
   cta: { label: Key; url: string };
   vars: Record<string, string | number>;
   /** Dates written in the recipient's language (`{name}` in the texts). */
@@ -42,7 +44,7 @@ export function composeEmail(
   if (content.plan) vars.plan = t(`plan.${content.plan}.name` as Key);
   const name = to.name?.trim().split(/\s+/)[0];
   const hello = t('email.hello', { name: name ? ` ${name}` : '' });
-  const paragraphs = content.paragraphs.map((key) => t(key, vars));
+  const paragraphs = [...content.paragraphs.map((key) => t(key, vars)), ...(content.body?.(t) ?? [])];
   const cta = t(content.cta.label, vars);
   const signoff = t('email.signoff', vars);
   const footer = t(content.footer ?? 'email.footer', { ...vars, url: opts.billingUrl });

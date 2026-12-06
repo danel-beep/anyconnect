@@ -5,6 +5,7 @@ import type { CustomServiceManager } from '../core/custom-services.js';
 import type { FileStore } from '../core/files.js';
 import type { AccountHealthService } from '../core/health.js';
 import type { BillingNotices } from '../notices/billing-notices.js';
+import type { OpsAlerts } from '../ops/alerts.js';
 import type { BackupService } from '../ops/backups.js';
 import type { StatusService } from '../ops/status.js';
 import type { JobDefinition } from './queue.js';
@@ -16,6 +17,8 @@ export function builtinJobs(deps: {
   customServices: CustomServiceManager;
   billingNotices: BillingNotices;
   status: StatusService;
+  /** Tells the hub's admins about its own problems. */
+  opsAlerts: OpsAlerts;
   activity: ActivityService;
   /** How long each workspace keeps its activity log (the plan's `historyDays`). */
   retention: ActivityRetention;
@@ -86,6 +89,16 @@ export function builtinJobs(deps: {
       timeoutMs: 50_000,
       run: async () => {
         await deps.status.sample();
+      },
+    },
+    {
+      name: 'ops.alerts',
+      description: 'Tell the admins about outages, recoveries and new errors',
+      cron: '* * * * *',
+      expectEveryMs: 10 * 60_000,
+      timeoutMs: 50_000,
+      run: async () => {
+        await deps.opsAlerts.run();
       },
     },
     {
