@@ -80,6 +80,10 @@ export const emailEn = {
   'notice.security.passkey_removed.fix':
     'Was it you? Then there is nothing to do. If not, change your password and check your sign-in protection.',
   'notice.security.passkey_removed.cta': 'Open sign-in protection',
+  'notice.security.second_factor_failed.title': 'Wrong sign-in codes for your {brand} account',
+  'notice.security.second_factor_failed.fix':
+    'Someone passed the first sign-in step (the password, Google or an email link) and then entered wrong codes many times. The second step kept them out. Was it you? Then there is nothing to do. If not, change your password or secure your Google account.',
+  'notice.security.second_factor_failed.cta': 'Open sign-in protection',
   'notice.ops.title.problem': '{brand}: something is wrong',
   'notice.ops.title.ok': '{brand}: everything works again',
   'notice.ops.down': '{component}: outage for {n} min',
@@ -174,6 +178,10 @@ export const emailRu: Record<EmailKey, string> = {
   'notice.security.passkey_removed.fix':
     'Это были вы? Тогда ничего делать не нужно. Если нет, смените пароль и проверьте защиту входа.',
   'notice.security.passkey_removed.cta': 'Открыть защиту входа',
+  'notice.security.second_factor_failed.title': 'Неверные коды входа в ваш аккаунт {brand}',
+  'notice.security.second_factor_failed.fix':
+    'Кто-то прошёл первый шаг входа (пароль, Google или ссылку из письма), а потом много раз ввёл неверный код. Второй шаг его не пустил. Это были вы? Тогда ничего делать не нужно. Если нет, смените пароль или защитите свой аккаунт Google.',
+  'notice.security.second_factor_failed.cta': 'Открыть защиту входа',
   'notice.ops.title.problem': '{brand}: что-то сломалось',
   'notice.ops.title.ok': '{brand}: всё снова работает',
   'notice.ops.down': '{component}: сбой уже {n} мин',

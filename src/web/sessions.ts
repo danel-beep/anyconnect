@@ -118,6 +118,18 @@ export class SessionService {
     return rows.length;
   }
 
+  /**
+   * Ends one session of the user, named by its id from `list` (the token's hash: it identifies the
+   * session but cannot be used as a cookie). False when it was not theirs or is already gone.
+   */
+  async destroyById(userId: string, id: string): Promise<boolean> {
+    const rows = await this.db
+      .delete(webSessions)
+      .where(and(eq(webSessions.userId, userId), eq(webSessions.tokenHash, id)))
+      .returning({ id: webSessions.tokenHash });
+    return rows.length > 0;
+  }
+
   async list(userId: string) {
     return this.db
       .select({

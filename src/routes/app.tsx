@@ -938,6 +938,7 @@ export function appRoutes() {
             identities: identities.map((i) => ({ provider: i.provider, email: i.email })),
             hasPassword: auth.user.passwordHash !== null,
             sessions: sessions.map((x) => ({
+              id: x.tokenHash,
               current: x.tokenHash === current,
               ip: x.ip,
               userAgent: x.userAgent,
@@ -992,6 +993,17 @@ export function appRoutes() {
     action('/app/settings', async (c, auth) => {
       const n = await c.get('services').sessions.destroyOthers(auth.user.id, auth.session.token);
       setFlash(c, 'ok', 'app.flash.sessionsEnded', { n: String(n) });
+    }),
+  );
+
+  app.post(
+    '/app/settings/sessions/end',
+    action('/app/settings', async (c, auth, form) => {
+      const { session } = z.object({ session: z.string().regex(/^[0-9a-f]{64}$/) }).parse(form);
+      // This browser signs out with the Sign out button, which also clears its cookie.
+      if (session === hashToken(auth.session.token)) return;
+      const ended = await c.get('services').sessions.destroyById(auth.user.id, session);
+      setFlash(c, 'ok', ended ? 'app.flash.sessionEnded' : 'app.flash.sessionGone');
     }),
   );
 

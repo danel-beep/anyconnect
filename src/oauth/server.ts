@@ -76,6 +76,15 @@ export interface VerifiedAccessToken extends GrantBinding {
 
 type Params = Record<string, string | undefined>;
 
+/** Undoes the percent-encoding of a Basic credential (RFC 6749 §2.3.1); undefined when it is malformed. */
+function formDecode(value: string): string | undefined {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return undefined;
+  }
+}
+
 /** See `VaultGrantLinks` in `src/core/vault-links.ts`. */
 export interface GrantVaultLinks {
   linkCode(userId: string, code: string): Promise<void>;
@@ -294,12 +303,15 @@ export class OAuthServer {
       const decoded = Buffer.from(authorization.slice(6).trim(), 'base64').toString('utf8');
       const separator = decoded.indexOf(':');
       if (separator < 0) throw new OAuthProtocolError('invalid_client', 'Malformed Basic authorization', 401);
-      const basicId = decodeURIComponent(decoded.slice(0, separator));
+      const basicId = formDecode(decoded.slice(0, separator));
+      const basicSecret = formDecode(decoded.slice(separator + 1));
+      if (basicId === undefined || basicSecret === undefined)
+        throw new OAuthProtocolError('invalid_client', 'Malformed Basic authorization', 401);
       if (clientId && clientId !== basicId) {
         throw new OAuthProtocolError('invalid_request', 'client_id does not match the Authorization header');
       }
       clientId = basicId;
-      secret = decodeURIComponent(decoded.slice(separator + 1));
+      secret = basicSecret;
     }
     if (!clientId) throw new OAuthProtocolError('invalid_client', 'client_id is required', 401);
     const client = await this.deps.clients.get(clientId);

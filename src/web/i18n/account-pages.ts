@@ -56,7 +56,12 @@ export const accountPagesEn = {
     'Deleting accounts and changes that lower your protection always ask on a Manyplug page.',
   'app.settings.confirmRules': 'Which actions ask first',
   'app.flash.confirmInSaved': 'Saved. The next action that asks first will use this.',
-  'app.settings.sessionsHint': 'Sign out of any browser you do not recognise.',
+  'app.settings.sessionsHint':
+    'Sign out of any browser you do not recognise. AI apps stay connected: disconnect them on the AI apps page.',
+  'app.settings.signOutOne': 'Sign out',
+  'app.settings.signOutOneLabel': 'Sign out of {device}',
+  'app.flash.sessionEnded': 'Signed out of that browser.',
+  'app.flash.sessionGone': 'That browser was already signed out.',
 } as const;
 
 export type AccountPagesKey = keyof typeof accountPagesEn;
@@ -119,5 +124,10 @@ export const accountPagesRu: Record<AccountPagesKey, string> = {
     'Удаление аккаунтов и изменения, которые ослабляют защиту, всегда подтверждаются на странице Manyplug.',
   'app.settings.confirmRules': 'Какие действия спрашивают',
   'app.flash.confirmInSaved': 'Сохранено. Следующее действие с подтверждением пойдёт так.',
-  'app.settings.sessionsHint': 'Выйдите из браузеров, которые вы не узнаёте.',
+  'app.settings.sessionsHint':
+    'Выйдите из браузеров, которые вы не узнаёте. ИИ-приложения при этом остаются подключены: отключите их на странице «ИИ-приложения».',
+  'app.settings.signOutOne': 'Выйти',
+  'app.settings.signOutOneLabel': 'Выйти на устройстве {device}',
+  'app.flash.sessionEnded': 'Выход из этого браузера выполнен.',
+  'app.flash.sessionGone': 'В этом браузере уже выполнен выход.',
 };

@@ -41,14 +41,50 @@ import {
 import { cookieOpts, saveLocale } from './page-helpers.js';
 import { attachReferral } from './referral.js';
 
-/** Second-factor code attempts: per user (the pending login's owner) and per client IP. */
+/**
+ * Second-factor code attempts. Whoever gets here has already passed the first factor (password,
+ * Google or an email link), so the code is the last thing between them and the account:
+ * - per user, a short window for typing mistakes and a day for a slow guesser who keeps coming back
+ *   (a six-digit code with three valid values at a time: 30 a day is about one chance in 11,000);
+ * - per client IP, across users;
+ * - the user hears about it once a day, at `noticeAt` attempts without a success, since it means
+ *   someone has their first factor.
+ * A successful code clears the user's counters.
+ */
+const SECOND_FACTOR_LIMITS = {
+  user: { max: 5, windowMs: 5 * 60_000 },
+  userDay: { max: 30, windowMs: 24 * 3_600_000 },
+  ip: { max: 30, windowMs: 15 * 60_000 },
+  noticeAt: 10,
+} as const;
+
+const codeAttemptKeys = (userId: string) => [`mfa:user:${userId}`, `mfa:user-day:${userId}`] as const;
+
 async function consumeCodeAttempt(c: AppContext, userId: string): Promise<boolean> {
   const s = c.get('services');
-  const [byUser, byIp] = await Promise.all([
-    s.sharedLimiter.consume(`mfa:user:${userId}`, 5, 5 * 60_000),
-    s.sharedLimiter.consume(`mfa:ip:${clientRateKey(c, s.config.trustProxy)}`, 30, 15 * 60_000),
+  const limits = SECOND_FACTOR_LIMITS;
+  const [userKey, dayKey] = codeAttemptKeys(userId);
+  const [byUser, byDay, byIp] = await Promise.all([
+    s.sharedLimiter.consume(userKey, limits.user.max, limits.user.windowMs),
+    s.sharedLimiter.consume(dayKey, limits.userDay.max, limits.userDay.windowMs),
+    s.sharedLimiter.consume(
+      `mfa:ip:${clientRateKey(c, s.config.trustProxy)}`,
+      limits.ip.max,
+      limits.ip.windowMs,
+    ),
   ]);
-  return byUser.allowed && byIp.allowed;
+  if (byDay.count === limits.noticeAt)
+    void s.securityNotices.report(
+      userId,
+      'second_factor_failed',
+      agentName(c.req.header('user-agent')) ?? '',
+    );
+  return byUser.allowed && byDay.allowed && byIp.allowed;
+}
+
+async function clearCodeAttempts(c: AppContext, userId: string): Promise<void> {
+  const s = c.get('services');
+  await Promise.all(codeAttemptKeys(userId).map((key) => s.sharedLimiter.reset(key)));
 }
 
 /**
@@ -481,7 +517,7 @@ export function loginRoutes() {
     }
     const completed = await s.pendingLogins.consume(pendingToken);
     if (!completed) return c.redirect(`/login?next=${encodeURIComponent(next)}`, 303);
-    await s.sharedLimiter.reset(`mfa:user:${completed.userId}`);
+    await clearCodeAttempts(c, completed.userId);
     try {
       await finishSignIn(c, completed.userId, [...completed.amr, method]);
     } catch (error) {
@@ -539,6 +575,7 @@ export function loginRoutes() {
         if (!completed)
           return c.json({ error: '', redirect: `/login?next=${encodeURIComponent(next)}` }, 400);
         amr = [...completed.amr, 'hwk'];
+        await clearCodeAttempts(c, completed.userId);
       }
       await finishSignIn(c, result.userId, amr);
       return c.json({ redirect: next });
