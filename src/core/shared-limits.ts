@@ -6,6 +6,8 @@ import { rateCounters, workLeases } from '../db/schema.js';
 export interface RateDecision {
   allowed: boolean;
   retryAfterSeconds: number;
+  /** Attempts in the current window, this one included (0 when not counted). */
+  count: number;
 }
 
 /**
@@ -30,8 +32,8 @@ export class SharedRateLimiter {
         reset_at = case when rate_counters.reset_at <= now() then excluded.reset_at else rate_counters.reset_at end
       returning count, ceil(extract(epoch from (reset_at - now())))::int as retry_after`);
     const row = result.rows[0] as { count: number; retry_after: number } | undefined;
-    if (!row) return { allowed: true, retryAfterSeconds: 0 };
-    return { allowed: row.count <= limit, retryAfterSeconds: Math.max(1, row.retry_after) };
+    if (!row) return { allowed: true, retryAfterSeconds: 0, count: 0 };
+    return { allowed: row.count <= limit, retryAfterSeconds: Math.max(1, row.retry_after), count: row.count };
   }
 
   /** Forgets a counter (a successful sign-in clears the failed attempts before it). */

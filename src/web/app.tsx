@@ -2449,7 +2449,8 @@ export interface SettingsView {
   confirmIn: 'link' | 'chat';
   identities: { provider: string; email: string | null }[];
   hasPassword: boolean;
-  sessions: { current: boolean; ip: string | null; userAgent: string | null; lastSeenAt: Date }[];
+  /** `id` names the session in the form that ends it. */
+  sessions: { id: string; current: boolean; ip: string | null; userAgent: string | null; lastSeenAt: Date }[];
   recentAuth: boolean;
   flash?: { kind: 'ok' | 'bad'; text: string } | undefined;
 }
@@ -2649,24 +2650,40 @@ export const SettingsPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: SettingsVi
           }
         />
         <ul class="plain">
-          {view.sessions.map((s) => (
-            <li>
-              <span class="row-icon">
-                <Icon name={s.current ? 'check' : 'globe'} />
-              </span>
-              <span class="grow">
-                <strong>
-                  {agentName(s.userAgent) ?? t('app.settings.unknownDevice')}
-                  {s.current ? ' ' : null}
-                  {s.current ? <span class="badge ok">{t('app.settings.thisDevice')}</span> : null}
-                </strong>
-                <span class="small muted">
-                  {s.ip ? `${s.ip} · ` : ''}
-                  {fmtAgo(lang, s.lastSeenAt)}
+          {view.sessions.map((s) => {
+            const device = agentName(s.userAgent) ?? t('app.settings.unknownDevice');
+            return (
+              <li>
+                <span class="row-icon">
+                  <Icon name={s.current ? 'check' : 'globe'} />
                 </span>
-              </span>
-            </li>
-          ))}
+                <span class="grow">
+                  <strong>
+                    {device}
+                    {s.current ? ' ' : null}
+                    {s.current ? <span class="badge ok">{t('app.settings.thisDevice')}</span> : null}
+                  </strong>
+                  <span class="small muted">
+                    {s.ip ? `${s.ip} · ` : ''}
+                    {fmtAgo(lang, s.lastSeenAt)}
+                  </span>
+                </span>
+                {s.current ? null : (
+                  <form method="post" action="/app/settings/sessions/end">
+                    <input type="hidden" name="csrf" value={ctx.csrf} />
+                    <input type="hidden" name="session" value={s.id} />
+                    <button
+                      type="submit"
+                      class="sm"
+                      aria-label={t('app.settings.signOutOneLabel', { device })}
+                    >
+                      {t('app.settings.signOutOne')}
+                    </button>
+                  </form>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </div>
       <div class="card" id="export">

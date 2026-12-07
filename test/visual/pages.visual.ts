@@ -175,6 +175,12 @@ async function seed(): Promise<void> {
   const admin = (await hub.services.db.query.users.findFirst({
     where: (u, { eq }) => eq(u.email, ADMIN.email),
   }))!;
+  // Another browser the owner is signed in to: Settings lists it with its own Sign out button.
+  await hub.services.sessions.create(admin.id, {
+    amr: ['fed', 'otp'],
+    ip: '203.0.113.7',
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0',
+  });
   const [home] = await hub.services.users.ownedWorkspaces(admin.id);
   const mailbox = await hub.services.accounts.create(home!.id, {
     connectorId: 'gmail',

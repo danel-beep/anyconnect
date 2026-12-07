@@ -19,6 +19,8 @@ import {
 
 /** Authorization requests one address may open per minute for clients named by a metadata URL. */
 const AUTHORIZE_DOCUMENTS_PER_MINUTE = 60;
+/** Token and revocation requests one address may make per minute (each endpoint counted on its own). */
+const CLIENT_CALLS_PER_MINUTE = 120;
 
 const OAUTH_PARAMS = [
   'response_type',
@@ -243,7 +245,12 @@ export function oauthRoutes() {
 
   app.post('/oauth/token', async (c) => {
     const s = c.get('services');
-    const limited = await rateLimited(c, `token:${clientRateKey(c, s.config.trustProxy)}`, 120, 60_000);
+    const limited = await rateLimited(
+      c,
+      `token:${clientRateKey(c, s.config.trustProxy)}`,
+      CLIENT_CALLS_PER_MINUTE,
+      60_000,
+    );
     if (limited) return limited;
     try {
       const tokens = await s.oauth.token(await bodyParams(c), c.req.header('authorization'));
@@ -255,6 +262,14 @@ export function oauthRoutes() {
 
   app.post('/oauth/revoke', async (c) => {
     const s = c.get('services');
+    // Needs no sign-in and, like the token endpoint, may make the hub fetch a client's metadata document.
+    const limited = await rateLimited(
+      c,
+      `revoke:${clientRateKey(c, s.config.trustProxy)}`,
+      CLIENT_CALLS_PER_MINUTE,
+      60_000,
+    );
+    if (limited) return limited;
     try {
       await s.oauth.revoke(await bodyParams(c), c.req.header('authorization'));
       return c.body(null, 200, NO_STORE);

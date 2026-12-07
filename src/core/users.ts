@@ -4,6 +4,7 @@ import {
   apiTokens,
   oauthAuthorizationCodes,
   oauthGrants,
+  pendingLogins,
   type UserRole,
   type UserStatus,
   userIdentities,
@@ -21,6 +22,7 @@ import {
   findUserByEmail,
   getUser,
   normalizeEmail,
+  setPassword,
   type User,
   type Workspace,
 } from './identity.js';
@@ -245,15 +247,36 @@ export class UserService {
   }
 
   /**
-   * Signs the user out everywhere and disconnects every AI app and personal token they hold, in any
-   * workspace; authorization codes not yet exchanged are dropped too.
+   * Ends every browser session of the user and every sign-in half way through (password accepted,
+   * second factor due). AI apps and tokens stay: see `revokeAccess` for those. Returns the sessions ended.
    */
-  async revokeAccess(userId: string): Promise<{ sessions: number; apps: number; tokens: number }> {
+  async endSessions(userId: string): Promise<number> {
     const db = this.deps.db;
     const sessions = await db
       .delete(webSessions)
       .where(eq(webSessions.userId, userId))
       .returning({ id: webSessions.tokenHash });
+    await db.delete(pendingLogins).where(eq(pendingLogins.userId, userId));
+    return sessions.length;
+  }
+
+  /**
+   * Sets a new password (admin CLI). Whoever signed in with the old one is signed out: a new
+   * password is how a leaked one is taken back. Returns the sessions ended.
+   */
+  async changePassword(userId: string, password: string): Promise<number> {
+    await this.require(userId);
+    await setPassword(this.deps.db, userId, password);
+    return this.endSessions(userId);
+  }
+
+  /**
+   * Signs the user out everywhere and disconnects every AI app and personal token they hold, in any
+   * workspace; authorization codes not yet exchanged are dropped too.
+   */
+  async revokeAccess(userId: string): Promise<{ sessions: number; apps: number; tokens: number }> {
+    const db = this.deps.db;
+    const sessions = await this.endSessions(userId);
     await db.delete(oauthAuthorizationCodes).where(eq(oauthAuthorizationCodes.userId, userId));
     const grants = await db
       .select({ id: oauthGrants.id })
@@ -266,7 +289,7 @@ export class UserService {
       .where(and(eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt)));
     for (const token of tokens) await this.deps.apiTokens.revoke(token.workspaceId, token.id);
     activeCache.delete(userId);
-    return { sessions: sessions.length, apps: grants.length, tokens: tokens.length };
+    return { sessions, apps: grants.length, tokens: tokens.length };
   }
 
   /**

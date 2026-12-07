@@ -1,5 +1,6 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { base32Decode, totp } from '../src/lib/totp.js';
+import { MemoryMailer } from '../src/mail/mailer.js';
 import { ADMIN, resetDatabase, startTestHub, TestBrowser, type TestHub } from './helpers.js';
 import { SoftwareAuthenticator } from './webauthn-authenticator.js';
 
@@ -215,6 +216,48 @@ describe('second factors: TOTP, recovery codes, passkeys', () => {
     expect(await sessionAmr(hub)).toEqual([]);
   });
 
+  it('caps code guesses per day and tells the user once that someone keeps guessing', async () => {
+    const mailer = new MemoryMailer();
+    await hub.close();
+    hub = await startTestHub({ mailer });
+    const notices = () => mailer.sent.filter((m) => m.tag === 'notice.security.second_factor_failed');
+    const browser = new TestBrowser(hub.baseUrl);
+    await browser.login();
+    const { secret } = await enableTotp(browser);
+    await logout(browser);
+    const user = (await hub.services.db.query.users.findFirst())!;
+    const day = `mfa:user-day:${user.id}`;
+    const attemptsToday = async (n: number) => {
+      await hub.services.sharedLimiter.reset(day);
+      for (let i = 0; i < n; i++) await hub.services.sharedLimiter.consume(day, 30, 86_400_000);
+    };
+    const verify = async (code: string) => {
+      const hidden = TestBrowser.hiddenInputs(await (await browser.request('/login/verify')).text());
+      return browser.request('/login/verify', { form: { ...hidden, code } });
+    };
+    const wrong = codeFor(secret, 1) === '000000' ? '111111' : '000000';
+
+    // The tenth attempt of the day without a success: the user hears about it, once.
+    await browser.login();
+    await attemptsToday(9);
+    expect((await verify(wrong)).status).toBe(400);
+    await vi.waitFor(() => expect(notices()).toHaveLength(1));
+    expect(notices()[0]!.to).toBe(ADMIN.email);
+    expect(notices()[0]!.text).toContain(`${hub.baseUrl}/security`);
+    expect((await verify(wrong)).status).toBe(400);
+
+    // The right code signs in and clears the day's count.
+    expect((await verify(codeFor(secret, 1))).status).toBe(303);
+    expect((await hub.services.sharedLimiter.consume(day, 30, 86_400_000)).count).toBe(1);
+    await logout(browser);
+
+    // Past 30 attempts in a day even the right code waits, though the short window is fresh.
+    await browser.login();
+    await attemptsToday(30);
+    expect((await verify(codeFor(secret, 2))).status).toBe(429);
+    expect(notices()).toHaveLength(1);
+  });
+
   it('does not offer the verify step without a pending login', async () => {
     const browser = new TestBrowser(hub.baseUrl);
     const response = await browser.request('/login/verify?next=%2Fsecurity');
@@ -407,7 +450,9 @@ describe('second factors: TOTP, recovery codes, passkeys', () => {
     const user = (await hub.services.db.query.users.findFirst())!;
     const removed = await hub.services.secondFactors.reset(user.id);
     expect(removed).toEqual({ totp: true, passkeys: 0, recoveryCodes: 10 });
-    await logout(browser);
+    // The CLI also signs the user out: the lost phone may still be signed in.
+    expect(await hub.services.users.endSessions(user.id)).toBe(1);
+    expect((await browser.request('/security')).status).toBe(302);
     expect((await browser.login()).headers.get('location')).toBe('/');
   });
 });

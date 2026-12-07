@@ -8,6 +8,7 @@ const PAGE: Record<SecurityEvent, string> = {
   token_created: '/app/apps',
   totp_removed: '/security',
   passkey_removed: '/security',
+  second_factor_failed: '/security',
 };
 
 /**

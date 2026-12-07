@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { findPlan, METRICS, PLANS } from '../billing/plans.js';
 import { loadConfig } from '../config.js';
 import { toAccountView } from '../core/accounts.js';
-import { createUser, findUserByEmail, getDefaultWorkspace, setPassword } from '../core/identity.js';
+import { createUser, findUserByEmail, getDefaultWorkspace } from '../core/identity.js';
 import { runMigrations } from '../db/migrate.js';
 import { workspaces } from '../db/schema.js';
 import { generateKey } from '../lib/crypto.js';
@@ -239,8 +239,8 @@ async function main() {
         if (!values.email || !values.password) throw new Error('--email and --password are required');
         const user = await findUserByEmail(services.db, values.email);
         if (!user) throw new Error('User not found');
-        await setPassword(services.db, user.id, values.password);
-        console.log('Password updated.');
+        const ended = await services.users.changePassword(user.id, values.password);
+        console.log(`Password updated. Signed out of ${ended} browser session(s).`);
         break;
       }
       case 'users:2fa:reset': {
@@ -248,11 +248,13 @@ async function main() {
         const user = await findUserByEmail(services.db, values.email);
         if (!user) throw new Error('User not found');
         const removed = await services.secondFactors.reset(user.id);
-        await services.pendingLogins.deleteForUser(user.id);
+        // The lost phone or key may still be signed in somewhere: that browser has to sign in again too.
+        const ended = await services.users.endSessions(user.id);
         console.log(
           `Second factors removed for ${user.email}: authenticator app ${removed.totp ? 'yes' : 'no'}, ` +
-            `passkeys ${removed.passkeys}, unused recovery codes ${removed.recoveryCodes}. ` +
-            'The user can now sign in with the password alone and set up new factors on /security.',
+            `passkeys ${removed.passkeys}, unused recovery codes ${removed.recoveryCodes}; ` +
+            `signed out of ${ended} browser session(s). ` +
+            'The user can now sign in with the first factor alone and set up new factors on /security.',
         );
         break;
       }

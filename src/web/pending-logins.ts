@@ -49,8 +49,4 @@ export class PendingLoginService {
       .returning();
     return row ? { userId: row.userId, amr: parseAuthMethods(row.amr) } : undefined;
   }
-
-  async deleteForUser(userId: string): Promise<void> {
-    await this.db.delete(pendingLogins).where(eq(pendingLogins.userId, userId));
-  }
 }

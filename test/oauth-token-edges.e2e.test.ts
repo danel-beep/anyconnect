@@ -225,6 +225,14 @@ describe('OAuth token endpoint edge cases', () => {
     expect(
       (await post('/oauth/token', params, `Basic ${Buffer.from('no-colon').toString('base64')}`)).status,
     ).toBe(401);
+    // A broken percent-encoding is a bad credential, not a server error.
+    const malformed = await post(
+      '/oauth/token',
+      params,
+      `Basic ${Buffer.from('%E0%A4%A:x').toString('base64')}`,
+    );
+    expect(malformed.status).toBe(401);
+    expect(malformed.body.error).toBe('invalid_client');
     // client_id in the form must agree with the Authorization header.
     expect(
       (
@@ -275,5 +283,13 @@ describe('OAuth token endpoint edge cases', () => {
     ).toBe(200);
     expect(await mcpStatus(refreshed.body.access_token)).toBe(401);
     expect((await refresh(client, refreshed.body.refresh_token)).status).toBe(400);
+  });
+
+  it('throttles revocation like the token endpoint: it needs no sign-in and may fetch client metadata', async () => {
+    const client = await register();
+    const statuses = new Set<number>();
+    for (let i = 0; i < 125; i++)
+      statuses.add((await post('/oauth/revoke', { client_id: client.client_id, token: `t${i}` })).status);
+    expect([...statuses].sort()).toEqual([200, 429]);
   });
 });

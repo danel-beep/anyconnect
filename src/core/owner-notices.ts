@@ -93,7 +93,8 @@ export type OpsAlertItem =
 /**
  * `sign_in`: a sign-in from a browser the user has not used before. `app_connected` /
  * `token_created`: something new can use the workspace. `totp_removed` / `passkey_removed`: a
- * sign-in protection was turned off.
+ * sign-in protection was turned off. `second_factor_failed`: someone passed the first sign-in step
+ * (password, Google, email link) and keeps entering wrong second-step codes.
  */
 export const SECURITY_EVENTS = [
   'sign_in',
@@ -101,6 +102,7 @@ export const SECURITY_EVENTS = [
   'token_created',
   'totp_removed',
   'passkey_removed',
+  'second_factor_failed',
 ] as const;
 export type SecurityEvent = (typeof SECURITY_EVENTS)[number];
 
