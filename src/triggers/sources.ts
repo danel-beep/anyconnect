@@ -105,13 +105,48 @@ export async function triggerWatchable(
   return teams.size ? rows.filter((row) => !teams.has(row.workspaceId) || row.ownerUserId === null) : rows;
 }
 
+/**
+ * Who the hub itself writes as. Its notices and confirmation requests reach the owner's own
+ * accounts (the hub's Telegram bot in their personal Telegram, a notice email in their inbox), and
+ * a trigger that watches those accounts and notifies must not fire on its own notice: that would be
+ * a loop the loop guard only slows down. Items from these senders are not events.
+ */
+export interface HubSenders {
+  /** By messenger connector id: external ids of the chats the hub writes from (its bot's user id). */
+  chats?: Record<string, string[]>;
+  /** Addresses the hub's own email comes from. */
+  mail?: string[];
+}
+
 /** Incoming messenger messages (Telegram, WhatsApp, bots…) from the hub's message store. */
 export class MessageSource implements EventSource {
   readonly source = 'message' as const;
 
   constructor(
-    private readonly deps: { accounts: AccountService; connectors: ConnectorResolver; store: MessageStore },
+    private readonly deps: {
+      accounts: AccountService;
+      connectors: ConnectorResolver;
+      store: MessageStore;
+      hubSenders?: HubSenders;
+    },
   ) {}
+
+  /** By account: the stored chats the hub writes from, once found (a chat id never changes). */
+  private readonly hubChats = new Map<string, Set<string>>();
+
+  /** The account's chats with the hub itself (see {@link HubSenders}): their messages are not events. */
+  private async ownChats(account: AccountRow): Promise<Set<string>> {
+    const externalIds = this.deps.hubSenders?.chats?.[account.connectorId] ?? [];
+    const found = this.hubChats.get(account.id) ?? new Set<string>();
+    // A chat not there yet (the owner has not started the hub's bot) is looked up again next read.
+    if (found.size >= externalIds.length) return found;
+    for (const externalId of externalIds) {
+      const chat = await this.deps.store.findChatByExternalId(account.id, externalId);
+      if (chat) found.add(chat.id);
+    }
+    if (found.size) this.hubChats.set(account.id, found);
+    return found;
+  }
 
   accounts(workspaceId: string): Promise<AccountRow[]> {
     return readable(this.deps.accounts, this, workspaceId);
@@ -150,8 +185,9 @@ export class MessageSource implements EventSource {
     query: { cursor?: string; sinceHours: number; limit: number },
   ): Promise<{ items: TriggerItem[]; cursor: string }> {
     const page = await this.deps.store.whatsNew([account.id], { ...query, includeOwn: false });
+    const own = page.messages.length ? await this.ownChats(account) : new Set<string>();
     const items: TriggerItem[] = page.messages
-      .filter((m) => m.direction === 'in' && !m.deleted)
+      .filter((m) => m.direction === 'in' && !m.deleted && !own.has(m.chatId))
       .map((m) => ({
         source: 'message',
         service: account.connectorId,
@@ -222,8 +258,17 @@ export class MailSource implements EventSource {
       accounts: AccountService;
       connectors: ConnectorResolver;
       logger: Logger;
+      hubSenders?: HubSenders;
     },
   ) {}
+
+  /** Mail the hub itself sent (its notices, see {@link HubSenders}): not an event. */
+  private fromHub(from: string | undefined): boolean {
+    const addresses = this.deps.hubSenders?.mail;
+    if (!from || !addresses?.length) return false;
+    const sender = (/<([^>]+)>/.exec(from)?.[1] ?? from).trim().toLowerCase();
+    return addresses.some((address) => address.toLowerCase() === sender);
+  }
 
   accounts(workspaceId: string): Promise<AccountRow[]> {
     return readable(this.deps.accounts, this, workspaceId);
@@ -305,6 +350,7 @@ export class MailSource implements EventSource {
         for (const index of indexes) {
           const items = page.items
             .filter((entry) => entry.folder === 'inbox' || requests[index]!.options?.spam)
+            .filter((entry) => !this.fromHub(entry.from))
             .map((entry) => mailItem(account, { ...entry, at: Date.parse(entry.date ?? '') || now }));
           // Everything up to now came through the feed: a later date search starts here.
           results[index] = { items, cursor: mailCursor(now, page.position) };
@@ -398,7 +444,7 @@ export class MailSource implements EventSource {
         // whole seconds: mail of the cursor's own second counts as new rather than missed.
         if (strict ? entry.at < Math.floor(after / 1000) * 1000 : entry.at < after - MAIL_OVERLAP_MS)
           continue;
-        items.push(mailItem(account, entry));
+        if (!this.fromHub(entry.from)) items.push(mailItem(account, entry));
       }
       return { items, at: Math.min(newest, now) };
     });

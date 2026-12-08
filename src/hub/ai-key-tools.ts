@@ -120,4 +120,5 @@ const keyView = (k: AiKeyInfo) => ({
   tokens_today: k.tokensToday,
   ...(k.lastUsedAt ? { last_used: k.lastUsedAt.toISOString() } : {}),
   ...(k.lastError ? { last_error: k.lastError } : {}),
+  ...(k.rejected ? { rejected: true } : {}),
 });

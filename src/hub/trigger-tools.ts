@@ -95,6 +95,7 @@ export interface AiKeyInfo {
   tokensToday: number;
   lastUsedAt: Date | null;
   lastError: string | null;
+  rejected?: boolean;
 }
 
 export interface CheckedEvent {

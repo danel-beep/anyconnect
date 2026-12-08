@@ -92,6 +92,14 @@ export function emailOf(notice: OwnerNotice, publicUrl = ''): EmailContent | und
         },
       };
     }
+    case 'ai_key_rejected':
+      return {
+        tag: 'notice.ai_key_rejected',
+        subject: 'email.aiKeyRejected.subject',
+        paragraphs: ['email.aiKeyRejected.reason', 'email.aiKeyRejected.body'],
+        cta: { label: 'email.aiKeyRejected.cta', url: notice.url },
+        vars: { provider: notice.provider, key: notice.key, trigger: notice.trigger, reason: notice.reason },
+      };
     case 'trigger_paused':
       return {
         tag: 'notice.trigger_paused',

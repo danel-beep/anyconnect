@@ -1,0 +1,1 @@
+ALTER TABLE "ai_keys" ADD COLUMN "rejected_at" timestamp with time zone;

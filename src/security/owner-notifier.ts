@@ -88,6 +88,14 @@ export function renderNotice(t: Translate, notice: OwnerNotice): string {
         '',
         `<a href="${escapeHtml(notice.url)}">${escapeHtml(t('notice.ops.open'))}</a>`,
       ].join('\n');
+    case 'ai_key_rejected':
+      return [
+        `<b>${escapeHtml(t('notice.aiKey.rejected', { provider: notice.provider, key: notice.key }))}</b>`,
+        `<i>${escapeHtml(notice.reason)}</i>`,
+        '',
+        escapeHtml(t('notice.aiKey.rejectedWhy', { name: notice.trigger })),
+        `<a href="${escapeHtml(notice.url)}">${escapeHtml(t('notice.aiKey.open'))}</a>`,
+      ].join('\n');
     case 'trigger_paused':
       return [
         `<b>${escapeHtml(t(notice.reason === 'limit' ? 'notice.trigger.paused' : 'notice.trigger.aiLimit', { name: notice.trigger, n: notice.limit }))}</b>`,

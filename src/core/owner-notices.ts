@@ -56,6 +56,20 @@ export type OwnerNotice =
       url: string;
     }
   | {
+      /** The AI provider refused a key a trigger woke the AI with (revoked, wrong); once a day. */
+      kind: 'ai_key_rejected';
+      /** Provider name, e.g. "OpenAI". */
+      provider: string;
+      /** The key's label. */
+      key: string;
+      /** The trigger whose run found it. */
+      trigger: string;
+      /** The provider's own words. */
+      reason: string;
+      /** The AI keys page. */
+      url: string;
+    }
+  | {
       /** Something is wrong with the hub itself; only its admins get this (`src/ops/alerts.ts`). */
       kind: 'ops_alert';
       items: OpsAlertItem[];

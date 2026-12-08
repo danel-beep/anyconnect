@@ -15,7 +15,7 @@ import type { AiKeyStore } from './ai-keys.js';
 import { clip, matchesFilter, renderArgs } from './match.js';
 import { type EventSource, type ReadOptions, triggerWatchable } from './sources.js';
 import { counterpartOf, type TriggerItem } from './spec.js';
-import type { EventResult, Trigger, TriggerEvent, TriggerStore } from './store.js';
+import type { EventResult, EventVerdict, Trigger, TriggerEvent, TriggerStore } from './store.js';
 
 /** Runs of one trigger for one other side in a short window before loop protection steps in. */
 export const LOOP_RUNS = 5;
@@ -402,68 +402,62 @@ export class TriggerEngine {
       eventKey: store.hash(options.test ? `test:${crypto.randomUUID()}:${key}` : key),
       counterpartKey: store.hash(counterpartOf(item)),
     };
-    const skip = async (skipped: NonNullable<EventResult['skipped']>, aiKeyId?: string) =>
-      (
-        await store.recordEvent({
-          ...base,
-          status: 'skipped',
-          result: { skipped },
-          ...(aiKeyId ? { aiKeyId } : {}),
-        })
-      )?.id;
-
-    // The user's daily limit: the trigger stops and the user is told once.
-    if (trigger.dailyRuns !== null && (await store.runsToday(trigger.id)) >= trigger.dailyRuns) {
-      const id = await skip('limit');
-      // A test run reports the limit; only real events stop the trigger.
-      if (!options.test && (await store.pause(trigger.id, 'limit'))) {
-        await this.notify(trigger, {
-          kind: 'trigger_paused',
-          trigger: trigger.name,
-          reason: 'limit',
-          limit: trigger.dailyRuns,
-          url: this.deps.pageUrl,
-        });
-      }
-      return id;
-    }
-    // Loop protection: an auto-reply ping-pong (or a flood from one sender) stops here. Collecting
-    // events for the AI's next check costs nothing, so it is not limited this way.
-    if (
-      action.kind !== 'check' &&
-      (await store.recentFrom(trigger.id, base.counterpartKey, new Date(Date.now() - LOOP_WINDOW_MS))) >=
-        LOOP_RUNS
-    ) {
-      return skip('loop');
-    }
-    let aiKeyId: string | undefined;
-    if (action.kind === 'ai') {
-      const key = trigger.aiKeyId
+    const aiKey =
+      action.kind === 'ai' && trigger.aiKeyId
         ? await this.deps.keys.get(trigger.workspaceId, trigger.aiKeyId).catch(() => undefined)
         : undefined;
-      if (!key) return skip('no_key');
-      if (key.dailyRuns !== null && key.runsToday >= key.dailyRuns) {
-        const first = await skip('ai_limit', key.id);
-        // Told once a day: the first skipped run of the day is the moment the limit was reached.
-        if (first && (await store.skippedToday(key.id)) === 1) {
-          await this.notify(trigger, {
-            kind: 'trigger_paused',
-            trigger: trigger.name,
-            reason: 'ai_limit',
-            limit: key.dailyRuns,
-            url: this.deps.pageUrl.replace(/\/triggers$/, '/ai'),
-          });
-        }
-        return first;
-      }
-      aiKeyId = key.id;
-    }
-    const event = await store.recordEvent({
-      ...base,
-      status: action.kind === 'check' ? 'new' : 'running',
+    const skip = (skipped: NonNullable<EventResult['skipped']>, aiKeyId?: string): EventVerdict => ({
+      status: 'skipped',
+      result: { skipped },
       ...(aiKeyId ? { aiKeyId } : {}),
     });
-    if (!event) return undefined;
+    // What the limits say is decided under the trigger's lock, counted with what was recorded a
+    // moment ago by a read running alongside (see `TriggerStore.recordGated`).
+    let tell: 'limit' | 'ai_limit' | undefined;
+    const event = await store.recordGated(base, async (counts) => {
+      // The user's daily limit: the trigger stops and the user is told once.
+      if (trigger.dailyRuns !== null && (await counts.runsToday()) >= trigger.dailyRuns) {
+        tell = 'limit';
+        return skip('limit');
+      }
+      // Loop protection: an auto-reply ping-pong (or a flood from one sender) stops here. Collecting
+      // events for the AI's next check costs nothing, so it is not limited this way.
+      if (
+        action.kind !== 'check' &&
+        (await counts.recentFrom(new Date(Date.now() - LOOP_WINDOW_MS))) >= LOOP_RUNS
+      )
+        return skip('loop');
+      if (action.kind === 'ai') {
+        if (!aiKey) return skip('no_key');
+        if (aiKey.dailyRuns !== null && (await counts.keyRunsToday(aiKey.id)) >= aiKey.dailyRuns) {
+          // Told once a day: the first skipped run of the day is the moment the limit was reached.
+          if ((await counts.keySkippedToday(aiKey.id)) === 0) tell = 'ai_limit';
+          return skip('ai_limit', aiKey.id);
+        }
+        return { status: 'running', aiKeyId: aiKey.id };
+      }
+      return { status: action.kind === 'check' ? 'new' : 'running' };
+    });
+    // A test run reports the limit; only real events stop the trigger.
+    if (tell === 'limit' && !options.test && (await store.pause(trigger.id, 'limit'))) {
+      await this.notify(trigger, {
+        kind: 'trigger_paused',
+        trigger: trigger.name,
+        reason: 'limit',
+        limit: trigger.dailyRuns ?? 0,
+        url: this.deps.pageUrl,
+      });
+    }
+    if (tell === 'ai_limit' && event && aiKey?.dailyRuns != null) {
+      await this.notify(trigger, {
+        kind: 'trigger_paused',
+        trigger: trigger.name,
+        reason: 'ai_limit',
+        limit: aiKey.dailyRuns,
+        url: this.aiPageUrl(),
+      });
+    }
+    if (!event || event.status === 'skipped') return event?.id;
     if (action.kind !== 'check') await this.dispatch(event.id, trigger.workspaceId);
     return event.id;
   }
@@ -653,7 +647,19 @@ export class TriggerEngine {
           } catch (error) {
             if (interrupted()) throw error;
             const message = error instanceof AiProviderError ? error.message : 'The AI could not be reached';
-            await this.deps.keys.recordUse(opened.row.id, message);
+            // A refused key (revoked, wrong) is the owner's to fix: told once a day, however many
+            // runs find it. Runs keep trying it, so a key that works again needs nothing from them.
+            if (error instanceof AiProviderError && error.keyProblem) {
+              if (await this.deps.keys.recordRejected(opened.row.id, message))
+                await this.notify(trigger, {
+                  kind: 'ai_key_rejected',
+                  provider: provider.name,
+                  key: opened.row.label,
+                  trigger: trigger.name,
+                  reason: message,
+                  url: this.aiPageUrl(),
+                });
+            } else await this.deps.keys.recordUse(opened.row.id, message);
             if (!(error instanceof AiProviderError)) throw error;
             await finish('failed', { error: message });
           }
@@ -786,6 +792,11 @@ export class TriggerEngine {
       credentialId: trigger.id,
       automation: { triggerId: trigger.id, eventId, tools, confirmRisky, ...(allow ? { allow } : {}) },
     };
+  }
+
+  /** Where the user manages AI keys, for notices about them. */
+  private aiPageUrl(): string {
+    return this.deps.pageUrl.replace(/\/triggers$/, '/ai');
   }
 
   private async notifyFired(trigger: Trigger, item: TriggerItem, summary: string | null) {

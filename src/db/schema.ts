@@ -1493,6 +1493,11 @@ export const aiKeys = pgTable(
     dailyRuns: integer(),
     lastUsedAt: timestamp({ withTimezone: true }),
     lastError: text(),
+    /**
+     * When the provider last refused the key (401/403: revoked, wrong, disabled); cleared by a run
+     * that works. The owner is told once a day while it lasts.
+     */
+    rejectedAt: timestamp({ withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
