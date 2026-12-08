@@ -130,6 +130,46 @@ describe('trigger event sources', () => {
     expect(garbage.items.map((i) => i.id).sort()).toEqual(['late', 'new']);
   });
 
+  it('leaves out what the hub itself sent: its notice email and its bot chat', async () => {
+    const s = hub.services;
+    const hubSenders = { mail: ['hello@hub.example'], chats: { fakechat: ['hub-bot'] } };
+    const ownMail = new MailSource({
+      accounts: s.accounts,
+      connectors: s.connectors,
+      logger: s.logger,
+      hubSenders,
+    });
+    folders.inbox = [
+      { id: 'notice', from: 'Manyplug <HELLO@hub.example>', date: minutesAgo(1) },
+      { id: 'plain', from: 'hello@hub.example', date: minutesAgo(1) },
+      { id: 'ann', from: 'Ann <ann@example.com>', date: minutesAgo(1) },
+    ];
+    expect((await ownMail.read(mailAccount, minutesAgo(5), signal())).items.map((i) => i.id)).toEqual([
+      'ann',
+    ]);
+
+    const ownChats = new MessageSource({
+      accounts: s.accounts,
+      connectors: s.connectors,
+      store: s.messaging.store,
+      hubSenders,
+    });
+    const cursor = await ownChats.start(chatAccount);
+    const message = (chat: string, id: string) => ({
+      chat: { externalId: chat, kind: 'bot' as const, title: chat },
+      externalId: id,
+      direction: 'in' as const,
+      sentAt: new Date(),
+      text: `from ${chat}`,
+    });
+    await s.messaging.store.ingest(chatAccount.id, [message('hub-bot', 'n1'), message('alice', 'a1')]);
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const { items } = await ownChats.read(chatAccount, cursor);
+    expect(items.map((i) => i.text)).toEqual(['from alice']);
+    // Without the hub's senders the same messages are both events.
+    expect((await messages.read(chatAccount, cursor)).items).toHaveLength(2);
+  });
+
   it('reads spam when asked, and still delivers the inbox of a mailbox without a spam folder', async () => {
     folders.inbox = [{ id: 'in', date: minutesAgo(1) }];
     folders.junk = [{ id: 'spam', date: minutesAgo(1) }];

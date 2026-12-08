@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
-import type { Db } from '../db/client.js';
+import type { Db, DbExecutor } from '../db/client.js';
 import {
   type TriggerEventStatus,
   type TriggerPause,
@@ -68,6 +68,34 @@ export interface TriggerEvent {
   tokens: number | null;
   createdAt: Date;
   finishedAt: Date | null;
+}
+
+/** A matched item about to be recorded as an event of a trigger. */
+export interface EventInput {
+  trigger: Trigger;
+  accountId: string;
+  item: TriggerItem;
+  eventKey: string;
+  counterpartKey: string;
+}
+
+/** What becomes of a matched item: run it, keep it for the AI's check, or skip it (and why). */
+export interface EventVerdict {
+  status: TriggerEventStatus;
+  result?: EventResult;
+  aiKeyId?: string | null;
+}
+
+/** The counts the limits look at, read under the gate's lock (see {@link TriggerStore.recordGated}). */
+export interface EventCounts {
+  /** Events of the trigger today that count against its daily limit. */
+  runsToday(): Promise<number>;
+  /** Events of the trigger from the item's other side since a moment (loop protection). */
+  recentFrom(since: Date): Promise<number>;
+  /** Runs on an AI key today (any trigger), against the key's limit. */
+  keyRunsToday(keyId: string): Promise<number>;
+  /** Runs on an AI key skipped today because it was at its limit. */
+  keySkippedToday(keyId: string): Promise<number>;
 }
 
 /** Statuses of events that ran (or were handed over): what the daily limit counts. */
@@ -278,20 +306,59 @@ export class TriggerStore {
   // --- Events ------------------------------------------------------------------
 
   /** Records a matched event; undefined when this item was already recorded for the trigger. */
-  async recordEvent(input: {
-    trigger: Trigger;
-    accountId: string;
-    item: TriggerItem;
-    eventKey: string;
-    counterpartKey: string;
-    status: TriggerEventStatus;
-    result?: EventResult;
-    aiKeyId?: string | null;
-  }): Promise<TriggerEvent | undefined> {
-    const id = newId('tev');
+  async recordEvent(input: EventInput & EventVerdict): Promise<TriggerEvent | undefined> {
     const cipher = await this.ciphers.forAccount(input.accountId);
+    return this.insertEvent(this.db, cipher, input);
+  }
+
+  /**
+   * Records a matched event with the status `decide` gives it, counting against the limits in the
+   * same transaction while holding a lock on the trigger (and on an AI key it asks about): matches
+   * that arrive together (several mailboxes read at once, several processes) are counted one after
+   * the other, so a daily limit, a key's limit or the loop guard is never overshot by a burst.
+   * Undefined when this item was already recorded for the trigger.
+   */
+  async recordGated(
+    input: EventInput,
+    decide: (counts: EventCounts) => Promise<EventVerdict>,
+  ): Promise<TriggerEvent | undefined> {
+    const cipher = await this.ciphers.forAccount(input.accountId);
+    const triggerId = input.trigger.id;
+    return this.db.transaction(async (tx) => {
+      // Everything below runs on this transaction's connection: a gate waiting for the lock never
+      // needs a second connection, so a burst cannot starve the pool into a standstill. Locks are
+      // taken trigger first, then key, so two triggers sharing a key never wait on each other.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`trigger-gate:${triggerId}`}))`);
+      const lockedKeys = new Set<string>();
+      const lockKey = async (keyId: string) => {
+        if (lockedKeys.has(keyId)) return;
+        lockedKeys.add(keyId);
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`ai-key-gate:${keyId}`}))`);
+      };
+      const verdict = await decide({
+        runsToday: () => this.countRunsToday(tx, triggerId),
+        recentFrom: (since) => this.countRecentFrom(tx, triggerId, input.counterpartKey, since),
+        keyRunsToday: async (keyId) => {
+          await lockKey(keyId);
+          return this.countKeyToday(tx, keyId, 'runs');
+        },
+        keySkippedToday: async (keyId) => {
+          await lockKey(keyId);
+          return this.countKeyToday(tx, keyId, 'skipped');
+        },
+      });
+      return this.insertEvent(tx, cipher, { ...input, ...verdict });
+    });
+  }
+
+  private async insertEvent(
+    db: DbExecutor,
+    cipher: Awaited<ReturnType<CipherSource['forAccount']>>,
+    input: EventInput & EventVerdict,
+  ): Promise<TriggerEvent | undefined> {
+    const id = newId('tev');
     const result = input.result ?? {};
-    const [row] = await this.db
+    const [row] = await db
       .insert(triggerEvents)
       .values({
         id,
@@ -308,7 +375,7 @@ export class TriggerStore {
       .onConflictDoNothing({ target: [triggerEvents.triggerId, triggerEvents.eventKey] })
       .returning();
     if (!row) return undefined;
-    await this.db.update(triggers).set({ lastEventAt: new Date() }).where(eq(triggers.id, input.trigger.id));
+    await db.update(triggers).set({ lastEventAt: new Date() }).where(eq(triggers.id, input.trigger.id));
     return { ...this.eventMeta(row), item: input.item, result };
   }
 
@@ -349,8 +416,12 @@ export class TriggerStore {
   }
 
   /** Events of the trigger that count against its daily limit (UTC day). */
-  async runsToday(triggerId: string): Promise<number> {
-    const [row] = await this.db
+  runsToday(triggerId: string): Promise<number> {
+    return this.countRunsToday(this.db, triggerId);
+  }
+
+  private async countRunsToday(db: DbExecutor, triggerId: string): Promise<number> {
+    const [row] = await db
       .select({ n: sql<number>`count(*)::int` })
       .from(triggerEvents)
       .where(
@@ -379,14 +450,19 @@ export class TriggerStore {
   }
 
   /** Runs of an AI key skipped today because it reached its limit. */
-  async skippedToday(aiKeyId: string): Promise<number> {
-    const [row] = await this.db
+  skippedToday(aiKeyId: string): Promise<number> {
+    return this.countKeyToday(this.db, aiKeyId, 'skipped');
+  }
+
+  /** Today's events of an AI key: the runs that count against its limit, or the skipped ones. */
+  private async countKeyToday(db: DbExecutor, aiKeyId: string, what: 'runs' | 'skipped'): Promise<number> {
+    const [row] = await db
       .select({ n: sql<number>`count(*)::int` })
       .from(triggerEvents)
       .where(
         and(
           eq(triggerEvents.aiKeyId, aiKeyId),
-          eq(triggerEvents.status, 'skipped'),
+          what === 'skipped' ? eq(triggerEvents.status, 'skipped') : ne(triggerEvents.status, 'skipped'),
           gte(triggerEvents.createdAt, utcDayStart()),
         ),
       );
@@ -394,8 +470,17 @@ export class TriggerStore {
   }
 
   /** Events of the trigger from one other side since a moment (loop protection). */
-  async recentFrom(triggerId: string, counterpartKey: string, since: Date): Promise<number> {
-    const [row] = await this.db
+  recentFrom(triggerId: string, counterpartKey: string, since: Date): Promise<number> {
+    return this.countRecentFrom(this.db, triggerId, counterpartKey, since);
+  }
+
+  private async countRecentFrom(
+    db: DbExecutor,
+    triggerId: string,
+    counterpartKey: string,
+    since: Date,
+  ): Promise<number> {
+    const [row] = await db
       .select({ n: sql<number>`count(*)::int` })
       .from(triggerEvents)
       .where(

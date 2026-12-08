@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { type AiProviderId, aiKeys, triggerEvents } from '../db/schema.js';
 import type { SecretBox } from '../lib/crypto.js';
@@ -24,6 +24,8 @@ export interface AiKeyView {
   tokensToday: number;
   lastUsedAt: Date | null;
   lastError: string | null;
+  /** The provider refused the key at its last use (revoked, wrong, disabled). */
+  rejected: boolean;
   createdAt: Date;
 }
 
@@ -142,11 +144,30 @@ export class AiKeyStore {
     return (await this.usageToday([id])).get(id)?.runs ?? 0;
   }
 
+  /** A run used the key: it worked (`error` null, which also ends a rejection) or failed with `error`. */
   async recordUse(id: string, error: string | null): Promise<void> {
     await this.db
       .update(aiKeys)
-      .set({ lastUsedAt: new Date(), lastError: error ? error.slice(0, 300) : null })
+      .set({
+        lastUsedAt: new Date(),
+        lastError: error ? error.slice(0, 300) : null,
+        ...(error ? {} : { rejectedAt: null }),
+      })
       .where(eq(aiKeys.id, id));
+  }
+
+  /**
+   * The provider refused the key (401/403). True the first time today, when the owner should be
+   * told: a burst of runs on a revoked key brings one notice, not one per run.
+   */
+  async recordRejected(id: string, error: string): Promise<boolean> {
+    await this.recordUse(id, error);
+    const rows = await this.db
+      .update(aiKeys)
+      .set({ rejectedAt: new Date() })
+      .where(and(eq(aiKeys.id, id), or(isNull(aiKeys.rejectedAt), lt(aiKeys.rejectedAt, utcDayStart()))))
+      .returning({ id: aiKeys.id });
+    return rows.length > 0;
   }
 
   private async row(workspaceId: string, id: string): Promise<AiKeyRow> {
@@ -194,6 +215,7 @@ export class AiKeyStore {
       tokensToday: usage?.tokens ?? 0,
       lastUsedAt: row.lastUsedAt,
       lastError: row.lastError,
+      rejected: row.rejectedAt !== null,
       createdAt: row.createdAt,
     };
   }

@@ -171,7 +171,10 @@ describe('trigger runs that do not go to plan', () => {
       await engine().run(id);
       expect(await event(id)).toMatchObject({
         status: 'failed',
-        result: { error: 'OpenAI answered 401: Incorrect API key provided' },
+        result: {
+          error:
+            'OpenAI rejected the key (401): Incorrect API key provided. Add a working key on the AI page.',
+        },
       });
       expect((await hub.services.triggers.keys.get(workspaceId, keyId)).lastError).toContain('401');
       await hub.services.triggers.keys.delete(workspaceId, keyId);

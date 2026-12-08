@@ -44,6 +44,8 @@ export interface AiRequest {
   tools: AiTool[];
   maxTokens: number;
   signal: AbortSignal;
+  /** Waits before each repeat of a request the provider could not take right now (default {@link RETRY_DELAYS_MS}). */
+  retryDelaysMs?: readonly number[];
 }
 
 export interface AiProvider {
@@ -71,7 +73,68 @@ export class AiProviderError extends Error {
   }
 }
 
+/**
+ * Waits before the repeats of a request the provider could not take right now: unreachable, busy
+ * (429) or failing on its side (5xx). A burst of triggers waking the AI at once hits the provider's
+ * rate limit first; a short wait usually gets through. Asking again is safe at any step: a request
+ * that failed did nothing, and tool calls already made are not repeated (the conversation is).
+ */
+export const RETRY_DELAYS_MS: readonly number[] = [1000, 3000];
+/** The longest wait a provider's Retry-After gets (a run has two minutes in all). */
+const MAX_RETRY_AFTER_MS = 10_000;
+
+const retryable = (status: number) => status === 429 || status === 408 || status >= 500;
+
 async function post(
+  fetch: FetchLike,
+  url: string,
+  headers: Record<string, string>,
+  body: unknown,
+  signal: AbortSignal,
+  provider: string,
+  delays: readonly number[] = RETRY_DELAYS_MS,
+): Promise<any> {
+  for (let attempt = 0; ; attempt++) {
+    const outcome = await postOnce(fetch, url, headers, body, signal, provider);
+    if (!(outcome instanceof Retry) || attempt >= delays.length) {
+      if (outcome instanceof Retry) throw outcome.error;
+      return outcome;
+    }
+    const wait = Math.min(outcome.afterMs ?? delays[attempt]!, MAX_RETRY_AFTER_MS);
+    await sleep(wait, signal);
+  }
+}
+
+/** A failure worth one more try, with how long the provider asked to wait. */
+class Retry {
+  constructor(
+    readonly error: AiProviderError,
+    readonly afterMs?: number,
+  ) {}
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/** Retry-After in seconds (dates are rare from these APIs and are left to the default wait). */
+function retryAfterMs(response: Response): number | undefined {
+  const value = Number(response.headers.get('retry-after'));
+  return Number.isFinite(value) && value >= 0 ? value * 1000 : undefined;
+}
+
+async function postOnce(
   fetch: FetchLike,
   url: string,
   headers: Record<string, string>,
@@ -91,7 +154,7 @@ async function post(
     // Stopped or out of time: the run decides what that means.
     if (signal.aborted) throw error;
     // The provider is down or unreachable: the user's to know, not a fault of the hub.
-    throw new AiProviderError(`${provider} could not be reached`);
+    return new Retry(new AiProviderError(`${provider} could not be reached`));
   }
   const text = await response.text();
   let json: any;
@@ -102,10 +165,15 @@ async function post(
   }
   if (!response.ok) {
     const detail = String(json?.error?.message ?? json?.message ?? '').slice(0, 300);
-    throw new AiProviderError(
-      `${provider} answered ${response.status}${detail ? `: ${detail}` : ''}`,
-      response.status === 401 || response.status === 403,
+    const keyProblem = response.status === 401 || response.status === 403;
+    const error = new AiProviderError(
+      keyProblem
+        ? `${provider} rejected the key (${response.status})${detail ? `: ${detail}` : ''}. Add a working key on the AI page.`
+        : `${provider} answered ${response.status}${detail ? `: ${detail}` : ''}`,
+      keyProblem,
     );
+    if (retryable(response.status)) return new Retry(error, retryAfterMs(response));
+    throw error;
   }
   return json;
 }
@@ -164,6 +232,7 @@ function chatCompletions(options: {
         },
         request.signal,
         options.name,
+        request.retryDelaysMs,
       );
       const message = json?.choices?.[0]?.message ?? {};
       const toolCalls: AiToolCall[] = (Array.isArray(message.tool_calls) ? message.tool_calls : [])
@@ -239,6 +308,7 @@ const anthropic: AiProvider = {
       },
       request.signal,
       'Anthropic',
+      request.retryDelaysMs,
     );
     const content: any[] = Array.isArray(json?.content) ? json.content : [];
     return {

@@ -104,6 +104,7 @@ import {
 import { StandingApprovals } from './security/standing-approvals.js';
 import { type BotUpdateHandler, chainUpdateHandlers, TelegramBot } from './security/telegram.js';
 import { createTriggers, type Triggers } from './triggers/index.js';
+import type { HubSenders } from './triggers/sources.js';
 import { VERSION } from './version.js';
 import { EmailLoginService } from './web/email-logins.js';
 import { translator } from './web/i18n.js';
@@ -645,6 +646,7 @@ export function createServices(
     mailPollMs: config.triggers.mailPollMs,
     scanSlots: poolShare(0.25),
     lease: (name, ttlMs) => leases.hold(name, ttlMs),
+    hubSenders: hubSendersOf(config),
   });
   const dataExport = new DataExportService({
     db,
@@ -909,5 +911,19 @@ export function createServices(
       await ops.close();
       await database.close();
     },
+  };
+}
+
+/**
+ * Who the hub writes as, so triggers do not fire on the hub's own notices: its Telegram bot (the
+ * bot's user id is the token's first part, and its chat in a personal Telegram has that id) and
+ * the address its email comes from.
+ */
+function hubSendersOf(config: AppConfig): HubSenders {
+  const botId = config.telegram.botToken?.split(':')[0];
+  const address = (/<([^>]+)>/.exec(config.mail.from)?.[1] ?? config.mail.from).trim();
+  return {
+    ...(botId && /^\d+$/.test(botId) ? { chats: { telegram: [botId] } } : {}),
+    ...(config.mail.provider && address ? { mail: [address] } : {}),
   };
 }

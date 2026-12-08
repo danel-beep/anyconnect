@@ -160,6 +160,24 @@ async function seed(): Promise<void> {
       dailyRuns: '200',
     },
   });
+  // A second key the provider refused, so the key list shows its error line too.
+  await owner.request('/app/ai', {
+    form: {
+      ...page,
+      provider: 'anthropic',
+      key: 'sk-ant-visual-0123456789abcdef',
+      label: 'Old Anthropic',
+      dailyRuns: '50',
+    },
+  });
+  const refused = await hub.services.db.query.aiKeys.findFirst({
+    where: (k, { eq }) => eq(k.label, 'Old Anthropic'),
+  });
+  if (refused)
+    await hub.services.triggers.keys.recordRejected(
+      refused.id,
+      'Anthropic rejected the key (401): invalid x-api-key. Add a working key on the AI page.',
+    );
   await owner.request('/app/triggers', {
     form: {
       ...page,

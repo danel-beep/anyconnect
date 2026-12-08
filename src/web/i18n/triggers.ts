@@ -197,6 +197,10 @@ export const triggersEn = {
   'notice.trigger.pausedWhy':
     'It stops so a loop cannot run up your usage. Raise the limit or turn it on again.',
   'notice.trigger.change': 'Change the limit',
+  'notice.aiKey.rejected': '{provider} rejected your AI key “{key}”',
+  'notice.aiKey.rejectedWhy':
+    'Trigger “{name}” could not wake the AI: the key was revoked, deleted or lost access. Triggers keep trying it, and you hear about it once a day. Add a working key and switch your triggers to it.',
+  'notice.aiKey.open': 'Open AI keys',
 };
 
 type TriggersKey = keyof typeof triggersEn;
@@ -396,4 +400,8 @@ export const triggersRu: Record<TriggersKey, string> = {
   'notice.trigger.pausedWhy':
     'Он остановился, чтобы зацикливание не израсходовало лимиты. Поднимите лимит или включите снова.',
   'notice.trigger.change': 'Изменить лимит',
+  'notice.aiKey.rejected': '{provider} отклонил ваш ключ ИИ «{key}»',
+  'notice.aiKey.rejectedWhy':
+    'Триггер «{name}» не смог запустить ИИ: ключ отозван, удалён или потерял доступ. Триггеры продолжают пробовать его, а это сообщение приходит раз в день. Добавьте рабочий ключ и переключите на него триггеры.',
+  'notice.aiKey.open': 'Открыть ключи ИИ',
 };

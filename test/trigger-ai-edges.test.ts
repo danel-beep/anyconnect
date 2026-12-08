@@ -29,6 +29,7 @@ const request: AiRequest = {
   tools: [],
   maxTokens: 100,
   signal: AbortSignal.timeout(5000),
+  retryDelaysMs: [],
 };
 
 /** A fetch that records the JSON body it was sent and answers with `answer`. */
@@ -128,7 +129,7 @@ describe('Chat Completions providers (OpenAI, OpenRouter)', () => {
           (e: unknown) => e as { message: string; keyProblem: boolean },
         );
     expect(await fail(403, JSON.stringify({ message: 'Key disabled' }))).toMatchObject({
-      message: 'OpenRouter answered 403: Key disabled',
+      message: 'OpenRouter rejected the key (403): Key disabled. Add a working key on the AI page.',
       keyProblem: true,
     });
     expect(await fail(429, JSON.stringify({ error: { message: 'Rate limited' } }))).toMatchObject({
@@ -139,6 +140,39 @@ describe('Chat Completions providers (OpenAI, OpenRouter)', () => {
       message: 'OpenRouter answered 502',
       keyProblem: false,
     });
+  });
+
+  it('asks again when the provider is busy or failing, but not after a refusal of the request', async () => {
+    let calls = 0;
+    const flaky: FetchLike = async () => {
+      calls++;
+      if (calls === 1) throw new TypeError('fetch failed');
+      if (calls === 2) return new Response('busy', { status: 503 });
+      return Response.json({ choices: [{ message: { content: 'ok' } }] });
+    };
+    const step = await AI_PROVIDERS.openai.step({ ...request, retryDelaysMs: [0, 0] }, flaky);
+    expect(step.text).toBe('ok');
+    expect(calls).toBe(3);
+
+    calls = 0;
+    const bad: FetchLike = async () => {
+      calls++;
+      return Response.json({ error: { message: 'Bad model' } }, { status: 400 });
+    };
+    await expect(AI_PROVIDERS.openai.step({ ...request, retryDelaysMs: [0, 0] }, bad)).rejects.toMatchObject({
+      message: 'OpenAI answered 400: Bad model',
+    });
+    expect(calls).toBe(1);
+
+    // A stop while it waits ends the wait.
+    const stop = new AbortController();
+    const busy: FetchLike = async () => {
+      setTimeout(() => stop.abort(new DOMException('The run took too long', 'TimeoutError')), 10);
+      return new Response('', { status: 429, headers: { 'retry-after': '5' } });
+    };
+    await expect(
+      AI_PROVIDERS.anthropic.step({ ...request, signal: stop.signal, retryDelaysMs: [0] }, busy),
+    ).rejects.toMatchObject({ name: 'TimeoutError' });
   });
 
   it('reports a provider it cannot reach as its own failure, but passes a stop through', async () => {

@@ -16,7 +16,7 @@ import type { AgentHub } from './ai/agent.js';
 import { AiKeyStore } from './ai-keys.js';
 import { RUN_TIMEOUT_MS, TriggerEngine } from './engine.js';
 import { TriggerService } from './service.js';
-import { CalendarSource, MailSource, MessageSource } from './sources.js';
+import { CalendarSource, type HubSenders, MailSource, MessageSource } from './sources.js';
 import { TriggerStore } from './store.js';
 
 /**
@@ -72,6 +72,8 @@ export function createTriggers(deps: {
    * `WorkLeases`); absent: this process always polls.
    */
   lease?: (name: string, ttlMs: number) => Promise<boolean>;
+  /** Who the hub writes as (its bot, its email): what arrives from them never fires a trigger. */
+  hubSenders?: HubSenders;
 }): Triggers {
   const store = new TriggerStore(deps.db, deps.secrets, deps.messaging.ciphers, deps.scanSlots);
   const keys = new AiKeyStore(deps.db, deps.secrets);
@@ -91,8 +93,14 @@ export function createTriggers(deps: {
         accounts: deps.accounts,
         connectors: deps.connectors,
         store: deps.messaging.store,
+        ...(deps.hubSenders ? { hubSenders: deps.hubSenders } : {}),
       }),
-      new MailSource({ accounts: deps.accounts, connectors: deps.connectors, logger }),
+      new MailSource({
+        accounts: deps.accounts,
+        connectors: deps.connectors,
+        logger,
+        ...(deps.hubSenders ? { hubSenders: deps.hubSenders } : {}),
+      }),
       new CalendarSource({ accounts: deps.accounts, connectors: deps.connectors, logger }),
     ],
     hub,

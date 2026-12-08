@@ -59,6 +59,11 @@ export const emailEn = {
   'email.paused.body':
     'It starts again tomorrow (UTC), or now if you raise the limit. Nothing is lost: new events wait in the log.',
   'email.paused.cta': 'Change the limit',
+  'email.aiKeyRejected.subject': '{provider} rejected your AI key “{key}”',
+  'email.aiKeyRejected.reason': '{reason}',
+  'email.aiKeyRejected.body':
+    'Trigger “{trigger}” could not wake the AI: the key was revoked, deleted or lost access. Triggers keep trying it, and you hear about it once a day. Add a working key and switch your triggers to it.',
+  'email.aiKeyRejected.cta': 'Open AI keys',
   'notice.security.subject': '{subject}',
   'notice.security.sign_in.title': 'New sign-in to your {brand} account',
   'notice.security.sign_in.fix':
@@ -156,6 +161,11 @@ export const emailRu: Record<EmailKey, string> = {
   'email.paused.body':
     'Он снова заработает завтра (по UTC) или сразу, если поднять лимит. Ничего не теряется: новые события ждут в журнале.',
   'email.paused.cta': 'Изменить лимит',
+  'email.aiKeyRejected.subject': '{provider} отклонил ваш ключ ИИ «{key}»',
+  'email.aiKeyRejected.reason': '{reason}',
+  'email.aiKeyRejected.body':
+    'Триггер «{trigger}» не смог запустить ИИ: ключ отозван, удалён или потерял доступ. Триггеры продолжают пробовать его, а это письмо приходит раз в день. Добавьте рабочий ключ и переключите на него триггеры.',
+  'email.aiKeyRejected.cta': 'Открыть ключи ИИ',
 
   'notice.security.subject': '{subject}',
   'notice.security.sign_in.title': 'Новый вход в ваш аккаунт {brand}',

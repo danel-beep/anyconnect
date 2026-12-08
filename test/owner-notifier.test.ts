@@ -131,5 +131,16 @@ describe('renderNotice', () => {
       url: 'u',
     });
     expect(limit.split('\n')[0]).not.toBe(ai.split('\n')[0]);
+    const rejected = renderNotice(t, {
+      kind: 'ai_key_rejected',
+      provider: 'OpenAI',
+      key: 'Work <key>',
+      trigger: 'T',
+      reason: 'OpenAI rejected the key (401)',
+      url: 'https://hub.example/app/ai',
+    });
+    expect(rejected).toContain('Work &lt;key&gt;');
+    expect(rejected).toContain('<i>OpenAI rejected the key (401)</i>');
+    expect(rejected).toContain('href="https://hub.example/app/ai"');
   });
 });
