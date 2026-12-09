@@ -326,6 +326,8 @@ export interface UsageView {
   }[];
   /** The plan's own actions limit, after the start. */
   planLimitActions?: number | null;
+  /** The start continues one this person began on an earlier account (no new trial). */
+  startCarried?: boolean;
 }
 
 export const AccountStatus: FC<{
@@ -2192,6 +2194,7 @@ const StartSchedule: FC<{ ctx: PageCtx; usage: UsageView }> = ({ ctx, usage }) =
           </li>
         ) : null}
       </ol>
+      {usage.startCarried ? <p class="hint">{t('app.billing.startCarried')}</p> : null}
       <p class="hint">{t('app.billing.startHint')}</p>
     </div>
   );

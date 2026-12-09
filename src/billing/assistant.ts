@@ -209,6 +209,11 @@ function planStatus(summary: UsageSummary): Record<string, unknown> {
               actions_per_month: limit(summary.plan.limits.actions),
               accounts: limit(summary.plan.limits.accounts),
             },
+            ...(summary.startCarried
+              ? {
+                  note: 'The free trial is once per person: this start continues one the user began on an earlier Manyplug account (same sign-in, mailbox or messenger account).',
+                }
+              : {}),
           },
         }
       : {}),

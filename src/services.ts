@@ -8,6 +8,7 @@ import type { BillingProvider } from './billing/provider.js';
 import { createBillingProvider, TestBillingProvider } from './billing/providers/index.js';
 import { ReferralService } from './billing/referrals.js';
 import { BillingService } from './billing/service.js';
+import { StartClaims } from './billing/start-claims.js';
 import type { AppConfig } from './config.js';
 import { NO_HUB_BOT, type TelegramHubBot } from './connectors/builtin/telegram-bot.js';
 import { describeFileArguments } from './connectors/file-input.js';
@@ -67,6 +68,7 @@ import { createLogger, type Logger } from './logger.js';
 import { createMailer, type Mailer } from './mail/mailer.js';
 import { createHubMcpHandler, createVisitorMcpHandler } from './mcp/handler.js';
 import { createMessaging, type Messaging } from './messaging/index.js';
+import { DataKeys } from './messaging/keys.js';
 import { TelegramAutomation } from './messaging/telegram-automation.js';
 import { BillingNotices } from './notices/billing-notices.js';
 import { NoticeService } from './notices/notices.js';
@@ -143,6 +145,8 @@ export interface Services {
   billingNotices: BillingNotices;
   /** Invite links and the month of Pro for a paying invitee. */
   referrals: ReferralService;
+  /** The free start once per person (sign-ins and connected mailboxes as keyed hashes). */
+  startClaims: StartClaims;
   accounts: AccountService;
   /** User vaults: sealed accounts (docs/VAULTS.md). */
   vaults: VaultService;
@@ -367,6 +371,12 @@ export function createServices(
   const emailOwnerNotifier = new EmailOwnerNotifier({ db, mailer, publicUrl: config.publicUrl, logger });
   const billingNotices = new BillingNotices({ db, notices, entitlements, publicUrl: config.publicUrl });
   const referrals = new ReferralService({ db, entitlements, notices, publicUrl: config.publicUrl });
+  const startClaimKey = new DataKeys(db, secrets);
+  const startClaims = new StartClaims({
+    db,
+    key: () => startClaimKey.get('start-claims'),
+    personalConnectors: () => builtin.all().flatMap((c) => (c.personalIdentity ? [c.id] : [])),
+  });
   entitlements.listen(billingNotices);
   billing.listen(billingNotices);
   billing.listen(referrals);
@@ -680,6 +690,7 @@ export function createServices(
       retention: entitlements,
       backups,
       billingNotices,
+      startClaims,
       analytics,
       files,
     }),
@@ -796,6 +807,7 @@ export function createServices(
     apiTokens,
     teams,
     billing,
+    startClaims,
     adminEmails: config.site.adminEmails,
     signups: config.site.signups,
   });
@@ -842,6 +854,7 @@ export function createServices(
     notices,
     billingNotices,
     referrals,
+    startClaims,
     accounts,
     vaults,
     vaultScopes,

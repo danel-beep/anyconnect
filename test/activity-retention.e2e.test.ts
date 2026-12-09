@@ -28,7 +28,10 @@ describe('activity log retention follows the plan', () => {
     const { user, workspace } = await createUser(hub.services.db, { email, name: email });
     await hub.services.db
       .update(workspaces)
-      .set({ createdAt: new Date(Date.now() - ageDays * DAY) })
+      .set({
+        createdAt: new Date(Date.now() - ageDays * DAY),
+        startedAt: new Date(Date.now() - ageDays * DAY),
+      })
       .where(eq(workspaces.id, workspace.id));
     return { user, workspaceId: workspace.id };
   }

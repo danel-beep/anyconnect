@@ -163,6 +163,11 @@ async function completeFirstFactor(
     // Where they came from: the visit of the same browser today or yesterday (docs/ANALYTICS.md).
     await s.analytics.attributeSignup(user.id, analyticsRequest(c));
   }
+  // The free start is once per person: a sign-in used before continues that start. Never blocks
+  // the sign-in itself; the next sign-in (or deleting the account) records it again.
+  await s.startClaims
+    .claimUser(user.id)
+    .catch((error) => s.ops.errors.capture(error, { source: 'start-claims' }));
   if (await s.secondFactors.hasAny(user.id)) {
     const pending = await s.pendingLogins.create(user.id, [via.method]);
     setSecureCookie(c, PENDING_LOGIN_COOKIE, pending, {

@@ -500,11 +500,12 @@ export type FaqKey =
   | 'delete'
   | 'reset'
   | 'upgrade'
+  | 'trial'
   | 'many'
   | 'jobs'
   | 'teams';
 
-const PRICING_FAQ: FaqKey[] = ['action', 'reset', 'limit', 'upgrade', 'teams', 'many', 'jobs'];
+const PRICING_FAQ: FaqKey[] = ['action', 'reset', 'limit', 'upgrade', 'trial', 'teams', 'many', 'jobs'];
 
 export const faqItems = (t: Translate, keys: FaqKey[]) =>
   keys.map((key) => ({ q: t(`faq.${key}.q`), a: t(`faq.${key}.a`) }));

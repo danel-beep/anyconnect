@@ -253,6 +253,7 @@ export default defineConnector({
   instructions:
     'gmail_search takes Gmail search syntax: from:, to:, subject:, is:unread, has:attachment, newer_than:7d, label:, in:anywhere.',
   oauth: { provider: 'google', scopes: ['https://www.googleapis.com/auth/gmail.modify'] },
+  personalIdentity: true,
   async test(ctx) {
     const { data } = await api(ctx).get<{ emailAddress: string; messagesTotal?: number }>('profile');
     return { ok: true, identity: data.emailAddress };

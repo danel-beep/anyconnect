@@ -38,6 +38,12 @@ export interface BillingListener {
     before: SubscriptionRow | undefined;
     after: SubscriptionRow;
   }): Promise<void>;
+  /**
+   * A payment of the workspace's subscription was refunded in full (the plan ends, see
+   * `endRefunded`). Told once per refund event, whether the plan was still running or not, so
+   * whatever the payment earned (an invite reward) can be taken back.
+   */
+  refunded?(change: { workspaceId: string; externalId: string }): Promise<void>;
 }
 
 const LIVE = LIVE_STATUSES;
@@ -310,13 +316,12 @@ export class BillingService {
         }
       }
       // A refund matters even when the state it carries is not news (an old event, the same state).
-      if (
-        change.refund === 'full' &&
-        workspaceId &&
-        (await this.endRefunded(providerId, workspaceId, change))
-      ) {
-        outcome = 'applied';
-        detail = 'refunded in full: plan ended';
+      if (change.refund === 'full' && workspaceId) {
+        if (await this.endRefunded(providerId, workspaceId, change)) {
+          outcome = 'applied';
+          detail = 'refunded in full: plan ended';
+        }
+        await this.refunded(providerId, workspaceId, change);
       }
     } catch (error) {
       outcome = 'failed';
@@ -386,6 +391,19 @@ export class BillingService {
     if (after) await this.notify({ workspaceId, before, after });
     this.deps.logger.info({ workspaceId, provider: providerId }, 'billing: refunded in full, plan ended');
     return true;
+  }
+
+  /** Tells listeners about a full refund of the workspace's own subscription (not an unrelated one). */
+  private async refunded(providerId: string, workspaceId: string, change: SubscriptionChange): Promise<void> {
+    const current = await this.deps.entitlements.subscription(workspaceId);
+    if (current?.provider !== providerId || current.externalId !== change.externalId) return;
+    for (const listener of this.listeners) {
+      try {
+        await listener.refunded?.({ workspaceId, externalId: change.externalId });
+      } catch (err) {
+        this.failed(err, { step: 'listener' }, 'billing: listener failed');
+      }
+    }
   }
 
   /** Listeners never fail the event: the plan change is already applied. */

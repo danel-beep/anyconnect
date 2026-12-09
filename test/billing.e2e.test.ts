@@ -236,10 +236,10 @@ describe('payments with the test provider', () => {
     const ent = async () => hub.services.entitlements.entitlements(workspaceId);
     const pool = hub.services.database.pool;
     const age = (days: number) =>
-      pool.query(`UPDATE workspaces SET created_at = now() - make_interval(days => $2) WHERE id = $1`, [
-        workspaceId,
-        days,
-      ]);
+      pool.query(
+        `UPDATE workspaces SET created_at = now() - make_interval(days => $2), started_at = now() - make_interval(days => $2) WHERE id = $1`,
+        [workspaceId, days],
+      );
     try {
       await age(2);
       expect((await ent()).phase?.kind).toBe('trial');

@@ -78,10 +78,14 @@ export async function seedScale(pool: pg.Pool, profile: ScaleProfile): Promise<v
        select 'u' || lpad(n::text, 5, '0'), 'user' || n || '@example.com', 'User ' || n,
               now() - (random() * interval '${span}'), now() - (random() * interval '7 days')
        from generate_series(1, ${p.users}) n`,
-    `insert into workspaces (id, name, slug, billing_user_id, created_at)
+    `insert into workspaces (id, name, slug, billing_user_id, created_at, started_at)
        select 'w' || lpad(n::text, 5, '0'), 'Workspace ' || n, 'ws-' || n, 'u' || lpad(n::text, 5, '0'),
-              now() - interval '${span}'
+              now() - interval '${span}', now() - interval '${span}'
        from generate_series(1, ${p.users}) n`,
+    // Free-start claims: a sign-in and a mailbox per person (keyed hashes, see StartClaims).
+    `insert into start_claims (key_hash, first_at)
+       select md5('claim:' || n || ':' || k), now() - interval '${span}'
+       from generate_series(1, ${p.users}) n, generate_series(1, 2) k`,
     `insert into workspace_members (workspace_id, user_id, role)
        select 'w' || lpad(n::text, 5, '0'), 'u' || lpad(n::text, 5, '0'), 'owner'
        from generate_series(1, ${p.users}) n`,

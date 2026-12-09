@@ -127,7 +127,7 @@ describe('team billing: a team runs on the plan of whoever pays for it', () => {
       if (key !== 'dana') {
         await db
           .update(workspaces)
-          .set({ createdAt: new Date(Date.now() - 90 * DAY) })
+          .set({ createdAt: new Date(Date.now() - 90 * DAY), startedAt: new Date(Date.now() - 90 * DAY) })
           .where(eq(workspaces.id, workspace.id));
       }
       expect((await people[key].browser.login(email, password)).status).toBe(303);

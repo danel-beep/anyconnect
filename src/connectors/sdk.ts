@@ -588,6 +588,13 @@ export interface ConnectorDefinition<TConfig = unknown, TCredentials = unknown> 
   rateLimit?: RateLimitSpec;
   /** Verify that an account works (called when it is added and on demand). */
   test?(ctx: AccountContext<TConfig, TCredentials>): Promise<TestResult>;
+  /**
+   * The account's identity (`TestResult.identity`) names one person: their mailbox address, their
+   * own messenger account. Not a shared workspace, a bot or an API host. The hub then counts it as
+   * that person's when it keeps the free trial once per person; a connector whose identity a whole
+   * company shares must leave this unset, or colleagues would lose their trials.
+   */
+  personalIdentity?: boolean;
   /** Present for chat services: how messages are delivered (see `messaging.ts`). */
   messenger?: MessengerSpec<TConfig, TCredentials>;
   /** A mailbox's change feed for the hub's own watching (triggers); see {@link MailFeedSpec}. */
@@ -677,6 +684,8 @@ export interface ConnectorSpec<TConfig extends AnyObjectSchema, TCredentials ext
     action: ActionFactory<z.output<TConfig>, z.output<TCredentials>>,
   ) => ActionDefinition<z.output<TConfig>, z.output<TCredentials>>[];
   test?(ctx: AccountContext<z.output<TConfig>, z.output<TCredentials>>): Promise<TestResult>;
+  /** See {@link ConnectorDefinition.personalIdentity}. */
+  personalIdentity?: boolean;
   messenger?: MessengerSpec<z.output<TConfig>, z.output<TCredentials>>;
   mailFeed?: MailFeedSpec<z.output<TConfig>, z.output<TCredentials>>;
   /** Website texts and form layout; field keys are checked against `config` and `credentials`. */
@@ -725,6 +734,7 @@ export function defineConnector<
     actions: spec.actions(factory),
     rateLimit: spec.rateLimit,
     test: spec.test,
+    ...(spec.personalIdentity ? { personalIdentity: true } : {}),
     messenger: spec.messenger,
     ...(spec.mailFeed ? { mailFeed: spec.mailFeed } : {}),
     ...(spec.ui ? { ui: spec.ui as ConnectorUi } : {}),

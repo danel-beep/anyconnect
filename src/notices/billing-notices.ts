@@ -41,8 +41,8 @@ export class BillingNotices implements EntitlementListener, BillingListener {
       .where(
         and(
           eq(workspaces.kind, 'personal'),
-          gt(workspaces.createdAt, new Date(now.getTime() - 14 * DAY)),
-          lte(workspaces.createdAt, new Date(now.getTime() - (14 - TRIAL_REMINDER_DAYS) * DAY)),
+          gt(workspaces.startedAt, new Date(now.getTime() - 14 * DAY)),
+          lte(workspaces.startedAt, new Date(now.getTime() - (14 - TRIAL_REMINDER_DAYS) * DAY)),
         ),
       )
       .limit(5000);

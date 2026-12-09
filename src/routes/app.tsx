@@ -98,6 +98,7 @@ export function appRoutes() {
         asPlan: p.asPlan,
       })),
       planLimitActions: summary.plan.limits.actions,
+      ...(summary.startCarried ? { startCarried: true } : {}),
     };
   };
 

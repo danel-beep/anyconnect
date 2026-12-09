@@ -114,6 +114,9 @@ export const siteEn = {
   'faq.reset.q': 'When do limits reset?',
   'faq.reset.a':
     'Monthly limits reset on the 1st day of each month (UTC). The account limit is not periodic.',
+  'faq.trial.q': 'Can I start the free trial again?',
+  'faq.trial.a':
+    'No, the trial and the steps after it are once per person. Signing up again, or connecting a mailbox or Telegram account that was already used on another Manyplug account, continues the earlier schedule. Only one-way fingerprints are kept for this, never the addresses.',
   'faq.upgrade.q': 'Can I change the plan later?',
   'faq.upgrade.a':
     'Yes, at any time. A bigger plan applies right away; when you go smaller, extra accounts are kept but you cannot add new ones.',
@@ -412,6 +415,9 @@ export const siteRu: Record<SiteKey, string> = {
   'faq.reset.q': 'Когда обнуляются лимиты?',
   'faq.reset.a':
     'Месячные лимиты обнуляются 1-го числа каждого месяца (по UTC). Лимит аккаунтов от месяца не зависит.',
+  'faq.trial.q': 'Можно получить пробный период ещё раз?',
+  'faq.trial.a':
+    'Нет, пробный период и шаги после него даются один раз на человека. Повторная регистрация или подключение почтового ящика либо аккаунта Telegram, который уже был в другом профиле Manyplug, продолжает прежний график. Для этого хранятся только необратимые отпечатки, а не сами адреса.',
   'faq.upgrade.q': 'Можно сменить тариф потом?',
   'faq.upgrade.a':
     'Да, в любой момент. Больший тариф действует сразу; при переходе на меньший лишние аккаунты остаются, но новые добавить не получится.',

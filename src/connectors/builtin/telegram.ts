@@ -35,6 +35,7 @@ export function createTelegramConnector(port: MessagingPort) {
       conversationInstructions('telegram'),
     config,
     credentials,
+    personalIdentity: true,
     messenger: {
       // The session lives in the gateway; personal accounts send at a person's pace (the hub's defaults).
       transport: () => ({ kind: 'session', files: TELEGRAM_USER_FILES }),

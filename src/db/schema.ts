@@ -144,20 +144,47 @@ export type MemberRole = 'owner' | 'admin' | 'member';
  */
 export type TeamBillingMode = 'payer' | 'each';
 
-export const workspaces = pgTable('workspaces', {
-  id: text().primaryKey(),
-  name: text().notNull(),
-  /** `personal`: one person's own space; `team`: several members, each with their own accounts. */
-  kind: text().$type<WorkspaceKind>().notNull().default('personal'),
-  /** Teams: the address part of the team's MCP URL (`/mcp/team/<slug>`); never changes. */
-  slug: text().unique(),
-  settings: jsonb().$type<WorkspaceSettings>().notNull().default({}),
-  /** Teams: the member whose plan pays for the team; null = its owner. */
-  billingUserId: text().references(() => users.id, { onDelete: 'set null' }),
-  /** Teams: see {@link TeamBillingMode}. */
-  billingMode: text().$type<TeamBillingMode>().notNull().default('payer'),
+export const workspaces = pgTable(
+  'workspaces',
+  {
+    id: text().primaryKey(),
+    name: text().notNull(),
+    /** `personal`: one person's own space; `team`: several members, each with their own accounts. */
+    kind: text().$type<WorkspaceKind>().notNull().default('personal'),
+    /** Teams: the address part of the team's MCP URL (`/mcp/team/<slug>`); never changes. */
+    slug: text().unique(),
+    settings: jsonb().$type<WorkspaceSettings>().notNull().default({}),
+    /** Teams: the member whose plan pays for the team; null = its owner. */
+    billingUserId: text().references(() => users.id, { onDelete: 'set null' }),
+    /** Teams: see {@link TeamBillingMode}. */
+    billingMode: text().$type<TeamBillingMode>().notNull().default('payer'),
+    /**
+     * Personal workspaces: the day the plan's start (trial, steps down) is counted from. The creation
+     * time, or earlier when the same person already started once (`StartClaims`, `start_claims`).
+     */
+    startedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    // Workspaces still in their start: trial reminders and the start-claims pass read only these.
+    index('workspaces_personal_started_idx').on(t.startedAt).where(sql`${t.kind} = 'personal'`),
+  ],
+);
+
+/**
+ * The free start (trial, steps down) is once per person (`src/billing/start-claims.ts`). One row
+ * per thing that marks a person: a sign-in (provider + subject), a mailbox address, a messenger
+ * account. Only a keyed hash is kept, never the address, and with it the earliest start it was seen
+ * with. Rows outlive the account on purpose (privacy policy, "Retention and deletion"): deleting
+ * and signing up again continues the earlier start instead of opening a new trial.
+ */
+export const startClaims = pgTable('start_claims', {
+  /** HMAC of the kind and the normalized value, with the hub's `start-claims` data key. */
+  keyHash: text().primaryKey(),
+  /** The earliest start this person had. */
+  firstAt: timestamp({ withTimezone: true }).notNull(),
   createdAt: createdAt(),
-  updatedAt: updatedAt(),
 });
 
 export const workspaceMembers = pgTable(
@@ -1704,7 +1731,8 @@ export const sentNotices = pgTable(
   (t) => [primaryKey({ columns: [t.workspaceId, t.kind, t.key] })],
 );
 
-export type ReferralStatus = 'signed_up' | 'rewarded' | 'no_reward';
+/** `refunded`: the payment that earned the reward was refunded in full, and the reward taken back. */
+export type ReferralStatus = 'signed_up' | 'rewarded' | 'no_reward' | 'refunded';
 
 /**
  * Who invited whom (one row per invited user). The inviter gets a month of Pro once the invited

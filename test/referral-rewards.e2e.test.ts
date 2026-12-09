@@ -113,6 +113,44 @@ describe('invite rewards', () => {
     ).toHaveLength(1);
   });
 
+  it('takes the reward back when the paying friend gets the money back', async () => {
+    const provider = () => s().billing.provider as TestBillingProvider;
+    const refund = async (friend: { workspace: { id: string } }) => {
+      const sub = (await s().entitlements.subscription(friend.workspace.id))!;
+      await provider().simulate(sub.externalId!, 'refund');
+    };
+
+    // A Free inviter: two paying friends give two months; one refund leaves one.
+    const inviter = await person();
+    const first = await invitePaying(inviter.user);
+    const second = await invitePaying(inviter.user);
+    const twoMonths = (await s().entitlements.subscription(inviter.workspace.id))!.currentPeriodEnd!;
+    await refund(first);
+    expect(await referralOf(first.user.id)).toMatchObject({ status: 'refunded' });
+    const oneMonth = (await s().entitlements.subscription(inviter.workspace.id))!;
+    expect(oneMonth).toMatchObject({ planId: 'pro', provider: REFERRAL_PROVIDER });
+    expect(twoMonths.getTime() - oneMonth.currentPeriodEnd!.getTime()).toBe(30 * DAY);
+    // The last one goes too: the gift ends now and the inviter is back on Free.
+    await refund(second);
+    expect((await s().entitlements.entitlements(inviter.workspace.id)).plan.id).toBe('free');
+    expect(await s().referrals.stats(inviter.user.id)).toMatchObject({ invited: 2, rewarded: 0 });
+
+    // A redelivered refund takes nothing more; paying again earns the reward again.
+    await refund(second);
+    await buy(second.user, second.workspace.id);
+    expect(await referralOf(second.user.id)).toMatchObject({ status: 'rewarded' });
+    expect((await s().entitlements.entitlements(inviter.workspace.id)).plan.id).toBe('pro');
+
+    // A paying inviter: the Pro limits on top are revoked, their own plan stays.
+    const payer = await person();
+    await buy(payer.user, payer.workspace.id, 'personal');
+    const friend = await invitePaying(payer.user);
+    expect(await s().entitlements.grants(payer.workspace.id, { activeOnly: true })).not.toEqual([]);
+    await refund(friend);
+    expect(await s().entitlements.grants(payer.workspace.id, { activeOnly: true })).toEqual([]);
+    expect((await s().entitlements.entitlements(payer.workspace.id)).plan.id).toBe('personal');
+  });
+
   it('ignores malformed codes and inviters who are no longer active', async () => {
     const inviter = await person();
     const friend = await person();

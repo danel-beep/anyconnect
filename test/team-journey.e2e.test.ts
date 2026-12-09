@@ -132,7 +132,7 @@ describe('team journey: invitations, rules, confirmations, limits, leaving and i
       // Past the trial and its steps: everyone is on Free, 150 actions and 3 accounts a month.
       await db
         .update(workspaces)
-        .set({ createdAt: new Date(Date.now() - 90 * DAY) })
+        .set({ createdAt: new Date(Date.now() - 90 * DAY), startedAt: new Date(Date.now() - 90 * DAY) })
         .where(eq(workspaces.id, workspace.id));
       expect((await people[key].browser.login(email, password)).status).toBe(303);
     }

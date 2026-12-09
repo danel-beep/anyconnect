@@ -1,4 +1,5 @@
 import type { Analytics } from '../analytics/index.js';
+import type { StartClaims } from '../billing/start-claims.js';
 import type { AccountAlerts } from '../core/account-alerts.js';
 import type { ActivityRetention, ActivityService } from '../core/activity.js';
 import type { CustomServiceManager } from '../core/custom-services.js';
@@ -16,6 +17,8 @@ export function builtinJobs(deps: {
   alerts: AccountAlerts;
   customServices: CustomServiceManager;
   billingNotices: BillingNotices;
+  /** The free start once per person: claims the mailboxes and messenger accounts people connect. */
+  startClaims: Pick<StartClaims, 'sweep'>;
   status: StatusService;
   /** Tells the hub's admins about its own problems. */
   opsAlerts: OpsAlerts;
@@ -139,6 +142,17 @@ export function builtinJobs(deps: {
       timeoutMs: 30 * 60_000,
       run: async (_data, ctx) => {
         await deps.customServices.refreshAll(ctx.signal);
+      },
+    },
+    {
+      name: 'billing.start_claims',
+      description: 'Continue an earlier free start when someone connects a mailbox already used for one',
+      cron: '*/10 * * * *',
+      expectEveryMs: 40 * 60_000,
+      timeoutMs: 8 * 60_000,
+      run: async (_data, ctx) => {
+        const { moved } = await deps.startClaims.sweep(ctx.signal);
+        if (moved) ctx.logger.info({ moved }, 'free starts continued from an earlier one');
       },
     },
     {
