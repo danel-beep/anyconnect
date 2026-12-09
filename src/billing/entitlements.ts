@@ -68,6 +68,11 @@ export interface Entitlements {
   phase: StartPhase | undefined;
   /** The whole published start of this workspace (empty when the plan has none). */
   schedule: StartPhase[];
+  /**
+   * The start continues an earlier one of the same person (`StartClaims`): it is counted from
+   * before this workspace was created, so there is no new trial.
+   */
+  startCarried?: boolean;
   grants: LimitGrantRow[];
   period: Period;
   /**
@@ -272,7 +277,7 @@ export class EntitlementService implements QuotaGate, AccountLimits, ActivityRet
   private async planOf(workspaceId: string): Promise<Entitlements> {
     const now = this.now();
     const [workspace] = await this.deps.db
-      .select({ createdAt: workspaces.createdAt, kind: workspaces.kind })
+      .select({ createdAt: workspaces.createdAt, startedAt: workspaces.startedAt, kind: workspaces.kind })
       .from(workspaces)
       .where(eq(workspaces.id, workspaceId))
       .limit(1);
@@ -282,9 +287,13 @@ export class EntitlementService implements QuotaGate, AccountLimits, ActivityRet
       this.grants(workspaceId, { activeOnly: true }),
     ]);
     const plan = this.planFor(subscription, now);
-    // The start (trial, steps) is a person's, once: a team never gets one of its own.
-    const { phase, schedule, trialEnd } =
-      workspace.kind === 'personal' ? startNow(plan, workspace.createdAt, now) : { schedule: [] };
+    // The start (trial, steps) is a person's, once: a team never gets one of its own, and a person
+    // who started before continues that start (`StartClaims`).
+    const personal = workspace.kind === 'personal';
+    const { phase, schedule, trialEnd } = personal
+      ? startNow(plan, workspace.startedAt, now)
+      : { schedule: [] };
+    const startCarried = personal && workspace.startedAt.getTime() < workspace.createdAt.getTime();
     const limits = { ...(phase?.limits ?? plan.limits) };
     for (const grant of grants) {
       if (isMetric(grant.metric)) limits[grant.metric] = addLimit(limits[grant.metric], grant.amount);
@@ -294,7 +303,18 @@ export class EntitlementService implements QuotaGate, AccountLimits, ActivityRet
       trialEnd && trialEnd.getTime() <= now.getTime() ? trialEnd.toISOString().slice(0, 10) : '';
     // Trial usage does not eat into the first post-trial month (ISO days compare as strings).
     const countFrom = [period.start, trialEndDay].sort().at(-1) ?? period.start;
-    return { plan, subscription, payerId: workspaceId, limits, phase, schedule, grants, period, countFrom };
+    return {
+      plan,
+      subscription,
+      payerId: workspaceId,
+      limits,
+      phase,
+      schedule,
+      ...(startCarried && schedule.length ? { startCarried } : {}),
+      grants,
+      period,
+      countFrom,
+    };
   }
 
   /** Actions charged to a payer's plan since `from` (`YYYY-MM-DD`, see `Entitlements.countFrom`). */

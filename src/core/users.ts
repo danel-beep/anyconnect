@@ -75,6 +75,8 @@ export class UserService {
       teams?: { forgetUser(userId: string): Promise<void> };
       /** Paid plans: a deleted workspace's subscription stops renewing (see `BillingService`). */
       billing?: { cancelForDeletion(workspaceId: string): Promise<void> };
+      /** The free start is once per person: what they signed in with is recorded before they go. */
+      startClaims?: { claimUser(userId: string): Promise<void> };
       /** Lower-cased emails that are promoted to admin when they sign in. */
       adminEmails: string[];
       signups: 'open' | 'closed';
@@ -308,8 +310,9 @@ export class UserService {
       if (!members.some((m) => m.userId !== userId)) doomed.push(workspace);
     }
     // First, before anything is gone: a paid plan nobody could cancel any more must stop renewing,
-    // and if that fails nothing is deleted.
+    // and if that fails nothing is deleted. Signing up again later continues this person's start.
     for (const workspace of doomed) await this.deps.billing?.cancelForDeletion(workspace.id);
+    await this.deps.startClaims?.claimUser(userId);
     await this.deps.teams?.forgetUser(userId);
     for (const workspace of doomed) {
       for (const account of await this.deps.accounts.list(workspace.id)) {

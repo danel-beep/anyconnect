@@ -19,7 +19,7 @@ describe('monetization', () => {
   const s = () => hub.services;
   const age = (workspaceId: string, days: number) =>
     s().database.pool.query(
-      `UPDATE workspaces SET created_at = now() - make_interval(days => $2) WHERE id = $1`,
+      `UPDATE workspaces SET created_at = now() - make_interval(days => $2), started_at = now() - make_interval(days => $2) WHERE id = $1`,
       [workspaceId, days],
     );
   /** Uses up n more actions as the meter would: counted for a personal workspace and charged to its plan. */

@@ -403,13 +403,14 @@ type FaqKey =
   | 'action'
   | 'limit'
   | 'reset'
-  | 'upgrade';
+  | 'upgrade'
+  | 'trial';
 
 export const FAQ_GROUPS: { id: 'basics' | 'setup' | 'security' | 'pricing'; keys: FaqKey[] }[] = [
   { id: 'basics', keys: ['what', 'mcp', 'why', 'clients', 'plans', 'services'] },
   { id: 'setup', keys: ['install', 'chat', 'many', 'custom'] },
   { id: 'security', keys: ['secrets', 'injection', 'revoke', 'delete'] },
-  { id: 'pricing', keys: ['action', 'limit', 'reset', 'upgrade'] },
+  { id: 'pricing', keys: ['action', 'limit', 'reset', 'upgrade', 'trial'] },
 ];
 
 /** The FAQ texts in the reader's language, with the catalogue filled in. */

@@ -632,6 +632,8 @@ export const appEn = {
   'app.billing.startNow': 'now',
   'app.billing.startDates': '{from} – {until}',
   'app.billing.startAfter': 'from {date}',
+  'app.billing.startCarried':
+    'The free trial is once per person. This sign-in or a connected mailbox was already used on Manyplug, so your start continues from then instead of starting over.',
   'app.billing.startHint':
     'This schedule is fixed and the same for everyone; it never changes for you without notice. Upgrade any time to keep more.',
   'app.billing.switch': 'Switch to {plan}',
@@ -1350,6 +1352,8 @@ export const appRu: Record<AppKey, string> = {
   'app.billing.startNow': 'сейчас',
   'app.billing.startDates': '{from} – {until}',
   'app.billing.startAfter': 'с {date}',
+  'app.billing.startCarried':
+    'Пробный период даётся один раз на человека. Этот вход или подключённый ящик уже использовался в Manyplug, поэтому график продолжается с того времени, а не начинается заново.',
   'app.billing.startHint':
     'График одинаковый для всех и без предупреждения не меняется. Перейти на платный тариф можно в любой момент.',
   'app.billing.switch': 'Перейти на «{plan}»',

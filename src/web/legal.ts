@@ -31,7 +31,7 @@ export function backupDays(configured: number | undefined): number {
 
 const REFUNDS_UPDATED = { ru: 'Редакция от 12 ноября 2026 года', en: 'Last updated November 12, 2026' };
 const CURRENT = { ru: 'Редакция от 12 ноября 2026 года', en: 'Last updated November 12, 2026' };
-const PRIVACY_UPDATED = { ru: 'Редакция от 4 декабря 2026 года', en: 'Last updated December 4, 2026' };
+const PRIVACY_UPDATED = { ru: 'Редакция от 9 декабря 2026 года', en: 'Last updated December 9, 2026' };
 
 export function legalDoc(kind: LegalKind, lang: Locale, facts: Facts): LegalDoc {
   const contact =
@@ -136,6 +136,7 @@ const privacy: Record<Locale, Builder> = {
           'Файлы, которые инструменты передают друг другу (например, фото, пересланное из одного чата в другой), хранятся зашифрованными 24 часа и затем удаляются.',
           'Если вы подключали Telegram через «Автоматизацию чатов», уберите бота и там (Настройки → Telegram для бизнеса → Чат-боты): пока он подключён, Telegram сообщает нам об этом подключении, и мы храним его зашифрованную отметку без сообщений.',
           'Разрешение вести разговор заканчивается само по сроку (не больше 72 часов) или когда вы его отзываете. Подтверждения, на которые вы ответили, удаляются через сутки.',
+          'Бесплатный пробный период даётся один раз на человека. Чтобы его нельзя было получать заново, удаляя профиль или заводя новые, мы храним необратимые отпечатки (хеш с секретным ключом) того, чем вы входите (аккаунт Google, адрес почты), и подключённых почтовых ящиков и аккаунтов мессенджеров, с датой начала вашего пробного периода. Сам адрес из отпечатка восстановить нельзя; отпечатки только сравниваются с новыми регистрациями и остаются после удаления профиля.',
           `Удалённые данные ещё до ${backups} дней могут оставаться в зашифрованных резервных копиях базы, пока эти копии не удалятся.`,
         ],
       },
@@ -249,6 +250,7 @@ const privacy: Record<Locale, Builder> = {
           'Files that tools pass to each other (for example a photo forwarded from one chat to another) are kept encrypted for 24 hours and then deleted.',
           'If you connected Telegram through Chat Automation, remove the bot there too (Settings → Telegram Business → Chatbots): while it is connected, Telegram tells us about the connection and we keep an encrypted note of it, without any messages.',
           'A permission to carry on a conversation ends on its own when its time runs out (72 hours at most) or when you revoke it. Answered confirmations are deleted a day later.',
+          'The free trial is once per person. So that it cannot be claimed again by deleting the account or opening new ones, we keep one-way fingerprints (a hash with a secret key) of what you sign in with (the Google account, the email address) and of connected mailboxes and messenger accounts, with the date your trial started. The address cannot be recovered from a fingerprint; fingerprints are only compared with new sign-ups and stay after the account is deleted.',
           `Deleted data can stay in encrypted database backups for up to ${backups} more days, until those backups are deleted.`,
         ],
       },

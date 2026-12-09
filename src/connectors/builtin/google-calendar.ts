@@ -452,4 +452,5 @@ const ui: ConnectorUi = {
   },
 };
 
-export default withUi(manifest, ui);
+// The calendar of one Google account (its id is the address); see `personalIdentity`.
+export default { ...withUi(manifest, ui), personalIdentity: true };

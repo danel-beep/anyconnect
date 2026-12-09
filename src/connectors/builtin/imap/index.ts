@@ -224,6 +224,7 @@ export default defineConnector({
     'Message ids look like "INBOX:4521" (folder:uid). imap_search returns newest first with a short snippet; call imap_read only for messages you need in full. Folders accept roles: inbox, sent, drafts, trash, junk, archive, all. To delete, move to "trash".',
   config: Config,
   credentials: Credentials,
+  personalIdentity: true,
   async test(ctx) {
     const status = await withImap(ctx, async (client) => client.status('INBOX', { messages: true }));
     const count = status ? (status.messages ?? 0) : 0;

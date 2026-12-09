@@ -22,8 +22,59 @@ export interface NetworkPolicy extends NetworkAccess {
   close(): Promise<void>;
 }
 
-export function createNetworkPolicy(options: { allowPrivateNetwork: boolean }): NetworkPolicy {
+/**
+ * The most a connector may read from one response (64 MB). Above any real answer (a 25 MB Gmail
+ * attachment is about 34 MB as base64 JSON; hub files hold 20 MB), so it only stops a huge or
+ * endless body from filling the hub's memory or turning it into a free download proxy.
+ */
+export const MAX_RESPONSE_BYTES = 64 * 1_048_576;
+
+/** Statuses whose responses never carry a body (a `Response` with one cannot be built). */
+const NO_BODY = new Set([101, 103, 204, 205, 304]);
+
+const tooLarge = (maxBytes: number) =>
+  new ConnectorError(
+    'invalid_input',
+    `The service answered with more than ${Math.round(maxBytes / 1_048_576)} MB; ask for less (a filter, a smaller page, one file at a time).`,
+  );
+
+/** The response with its body cut off by an error past `maxBytes` (declared or counted as it streams). */
+export function capResponse(response: Response, maxBytes: number): Response {
+  if (!response.body || NO_BODY.has(response.status)) return response;
+  if (Number(response.headers.get('content-length') ?? 0) > maxBytes) {
+    void response.body.cancel().catch(() => {});
+    throw tooLarge(maxBytes);
+  }
+  let seen = 0;
+  const body = response.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        seen += chunk.byteLength;
+        if (seen > maxBytes) controller.error(tooLarge(maxBytes));
+        else controller.enqueue(chunk);
+      },
+    }),
+  );
+  const capped = new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+  // A built Response has no URL of its own; keep where the answer came from (after redirects).
+  Object.defineProperties(capped, {
+    url: { value: response.url },
+    redirected: { value: response.redirected },
+  });
+  return capped;
+}
+
+export function createNetworkPolicy(options: {
+  allowPrivateNetwork: boolean;
+  /** Largest response body a connector may read (default {@link MAX_RESPONSE_BYTES}). */
+  maxResponseBytes?: number;
+}): NetworkPolicy {
   const allowPrivate = options.allowPrivateNetwork;
+  const maxResponseBytes = options.maxResponseBytes ?? MAX_RESPONSE_BYTES;
   const lookup: LookupFunction = allowPrivate
     ? (hostname, lookupOptions, callback) => dns.lookup(hostname, lookupOptions, callback as never)
     : (guardedLookup as unknown as LookupFunction);
@@ -82,7 +133,7 @@ export function createNetworkPolicy(options: { allowPrivateNetwork: boolean }): 
       requestInit = { ...requestInit, headers, body: new Uint8Array(await encoded.arrayBuffer()) };
     }
     const response = await undiciFetch(url, { ...requestInit, dispatcher: agent } as never);
-    return response as unknown as Response;
+    return capResponse(response as unknown as Response, maxResponseBytes);
   };
   return { lookup, assertHostAllowed, fetch, close: () => agent.close() };
 }

@@ -22,7 +22,7 @@ describe('entitlement edges', () => {
   const freeWorkspace = async () => {
     const { user, workspace } = await createUser(s().db, { email: `free${++seq}@example.com` });
     await s().database.pool.query(
-      `UPDATE workspaces SET created_at = now() - interval '90 days' WHERE id = $1`,
+      `UPDATE workspaces SET created_at = now() - interval '90 days', started_at = now() - interval '90 days' WHERE id = $1`,
       [workspace.id],
     );
     await s().entitlements.setPlan(workspace.id, 'free');

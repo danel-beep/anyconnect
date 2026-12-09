@@ -109,6 +109,7 @@ export default defineConnector({
   instructions:
     'gdrive_read exports Google Docs and Slides to text and Sheets to CSV (first sheet). Folders are files of type "folder".',
   oauth: { provider: 'google', scopes: ['https://www.googleapis.com/auth/drive'] },
+  personalIdentity: true,
   async test(ctx) {
     const { data } = await api(ctx).get<{ user?: { emailAddress?: string } }>('about', {
       fields: 'user(emailAddress)',

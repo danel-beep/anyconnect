@@ -11,6 +11,34 @@ export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
+/** Domains where dots in the local part are ignored (Gmail), mapped to the one they deliver to. */
+const DOTLESS_DOMAINS: Readonly<Record<string, string>> = {
+  'gmail.com': 'gmail.com',
+  'googlemail.com': 'gmail.com',
+};
+
+/**
+ * The mailbox an address delivers to, for telling people apart (never for sending): lowercase,
+ * without a `+tag` (Gmail, Outlook, iCloud, Fastmail and most others ignore it), and for Gmail
+ * without dots. So `Ann.Lee+promo@googlemail.com` and `annlee@gmail.com` are one person. Undefined
+ * for something that is not an address.
+ */
+export function canonicalMailbox(address: string): string | undefined {
+  const email = normalizeEmail(address);
+  const at = email.lastIndexOf('@');
+  if (at <= 0 || at === email.length - 1) return undefined;
+  let local = email.slice(0, at);
+  let domain = email.slice(at + 1);
+  if (!domain.includes('.') || /\s/.test(email)) return undefined;
+  local = local.split('+')[0]!;
+  const dotless = DOTLESS_DOMAINS[domain];
+  if (dotless) {
+    domain = dotless;
+    local = local.replaceAll('.', '');
+  }
+  return local ? `${local}@${domain}` : undefined;
+}
+
 export async function findUserByEmail(db: DbExecutor, email: string): Promise<User | undefined> {
   const [user] = await db
     .select()

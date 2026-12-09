@@ -53,7 +53,7 @@ interface Facts {
   backupRetentionDays?: number | undefined;
 }
 
-const UPDATED = { en: 'Last updated December 4, 2026', ru: 'Редакция от 4 декабря 2026 года' };
+const UPDATED = { en: 'Last updated December 9, 2026', ru: 'Редакция от 9 декабря 2026 года' };
 
 const history = (id: 'free' | 'personal' | 'pro') => getPlan(id).limits.historyDays;
 
@@ -239,6 +239,7 @@ function en({ supportEmail, merchant, backupRetentionDays }: Facts): TrustDoc {
       after: [
         `The activity log already deletes itself: entries older than your plan’s period (${history('free')}, ${history('personal')} or ${history('pro')} days) are removed every day.`,
         `Deleted data can stay in encrypted database backups for up to ${backups} days, until those backups expire.`,
+        'To keep the free trial once per person, one-way fingerprints of your sign-in and of connected mailboxes and messenger accounts stay, with the date your trial started. The addresses cannot be read back from them.',
         `${merchant?.name ?? 'Our payment provider'} keeps records of payments as tax law requires, under its own policy.`,
         `Want a copy of your data, or something deleted that you cannot reach? ${ask}. We answer within 30 days.`,
       ],
@@ -444,6 +445,7 @@ function ru({ supportEmail, merchant, backupRetentionDays }: Facts): TrustDoc {
       after: [
         `Журнал действий чистится сам: записи старше срока вашего тарифа (${history('free')}, ${history('personal')} или ${history('pro')} дней) удаляются каждый день.`,
         `Удалённые данные могут оставаться в зашифрованных бэкапах базы до ${backups} дней, пока эти бэкапы не удалятся.`,
+        'Чтобы пробный период оставался один на человека, остаются необратимые отпечатки вашего входа, подключённых почтовых ящиков и аккаунтов мессенджеров с датой начала пробного периода. Сами адреса из них не прочитать.',
         `${merchant?.name ?? 'Платёжный провайдер'} хранит записи о платежах столько, сколько требует налоговое право, по своей политике.`,
         `Нужна копия данных или удалить то, до чего не дотянуться? ${ask}. Отвечаем в течение 30 дней.`,
       ],

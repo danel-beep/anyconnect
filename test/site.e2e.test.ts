@@ -224,7 +224,7 @@ describe('website: Google sign-in, dashboard, limits and the admin panel', () =>
     const ws = await workspaceOf(user.id);
     // Past the 14-day Pro trial, in the first step down (500 actions, Free accounts).
     await hub.services.database.pool.query(
-      `UPDATE workspaces SET created_at = now() - interval '20 days' WHERE id = $1`,
+      `UPDATE workspaces SET created_at = now() - interval '20 days', started_at = now() - interval '20 days' WHERE id = $1`,
       [ws.id],
     );
     const { token } = await hub.services.apiTokens.create({

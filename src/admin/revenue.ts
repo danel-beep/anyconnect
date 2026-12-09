@@ -92,7 +92,7 @@ export class RevenueReport {
           .where(
             and(
               personal,
-              gt(workspaces.createdAt, trialStart),
+              gt(workspaces.startedAt, trialStart),
               sql`(${subscriptions.workspaceId} is null or ${subscriptions.planId} = ${DEFAULT_PLAN_ID})`,
             ),
           ),
@@ -113,7 +113,10 @@ export class RevenueReport {
           .select({
             invited: count(),
             rewarded: sql<number>`count(*) filter (where ${referrals.status} = 'rewarded')`.mapWith(Number),
-            paying: sql<number>`count(*) filter (where ${referrals.status} <> 'signed_up')`.mapWith(Number),
+            paying:
+              sql<number>`count(*) filter (where ${referrals.status} not in ('signed_up', 'refunded'))`.mapWith(
+                Number,
+              ),
           })
           .from(referrals),
         db

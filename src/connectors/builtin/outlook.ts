@@ -325,6 +325,7 @@ export default defineConnector({
     provider: 'microsoft',
     scopes: ['Mail.ReadWrite', 'Mail.Send', 'Calendars.ReadWrite', 'MailboxSettings.Read'],
   },
+  personalIdentity: true,
   async test(ctx) {
     const { data } = await api(ctx).get<{ mail?: string; userPrincipalName?: string }>('me', {
       $select: 'mail,userPrincipalName',
