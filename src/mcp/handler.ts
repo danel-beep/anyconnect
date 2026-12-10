@@ -76,6 +76,41 @@ export function toMcpResult(result: ToolCallResult) {
   });
 }
 
+/**
+ * While a tool call runs, a client that sent a `progressToken` hears every `intervalMs` that the
+ * work goes on (MCP progress: the value only grows, no total since the hub cannot know one). This
+ * lets clients that reset their timeout on progress wait for long calls (`wait_for_reply`, slow
+ * services), and on 2026-07-28 it switches the response to a stream whose keepalive frames hold
+ * idle proxies open. Nothing is sent after the call ends or the client goes away.
+ */
+export async function withProgress<T>(
+  mcpReq: Pick<ServerContext['mcpReq'], '_meta' | 'signal' | 'notify'>,
+  intervalMs: number,
+  run: () => Promise<T>,
+): Promise<T> {
+  const token = (mcpReq._meta as { progressToken?: unknown } | undefined)?.progressToken;
+  if ((typeof token !== 'string' && typeof token !== 'number') || intervalMs <= 0) return run();
+  const started = Date.now();
+  let progress = 0;
+  const timer = setInterval(() => {
+    if (mcpReq.signal.aborted) return;
+    progress += 1;
+    const seconds = Math.round((Date.now() - started) / 1000);
+    mcpReq
+      .notify({
+        method: 'notifications/progress',
+        params: { progressToken: token, progress, message: `Still working (${seconds} s)` },
+      })
+      .catch(() => {});
+  }, intervalMs);
+  timer.unref();
+  try {
+    return await run();
+  } finally {
+    clearInterval(timer);
+  }
+}
+
 type ToolCaller = (
   tool: CatalogTool,
   args: Record<string, unknown>,
@@ -100,7 +135,12 @@ function serverInfo(version: string, publicUrl: string) {
 interface ServerIdentity {
   version: string;
   publicUrl: string;
+  /** How often a long call reports progress to a client that asked; 0 never. */
+  progressIntervalMs?: number;
 }
+
+/** Default for {@link ServerIdentity.progressIntervalMs}: well under the usual 60 s client timeout. */
+export const PROGRESS_INTERVAL_MS = 10_000;
 
 /** One MCP server for one request: the given tools, each answered by `call`. */
 function buildServer(
@@ -120,7 +160,12 @@ function buildServer(
         inputSchema: inputValidator(tool.inputSchema),
         annotations: tool.annotations,
       },
-      async (args, ctx) => toMcpResult(await call(tool, args ?? {}, ctx.mcpReq)),
+      async (args, ctx) =>
+        toMcpResult(
+          await withProgress(ctx.mcpReq, identity.progressIntervalMs ?? PROGRESS_INTERVAL_MS, () =>
+            call(tool, args ?? {}, ctx.mcpReq),
+          ),
+        ),
     );
   }
   return server;
@@ -144,6 +189,7 @@ export function createHubMcpHandler(deps: {
   logger: Logger;
   version: string;
   publicUrl: string;
+  progressIntervalMs?: number;
 }): McpHttpHandler {
   return createMcpHandler(async ({ authInfo }) => {
     const principal = principalFromAuthInfo(authInfo);

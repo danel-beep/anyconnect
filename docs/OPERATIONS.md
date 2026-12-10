@@ -485,6 +485,7 @@ UptimeRobot или Better Stack на `/readyz`. В публичном репоз
 | `SENTRY_DSN` | — | Дополнительно отправлять ошибки в Sentry-совместимый сервис. |
 | `SENTRY_ENVIRONMENT` | `NODE_ENV` | Окружение в Sentry. |
 | `TOOL_TIMEOUT_SECONDS` | `120` | Предельное время одного вызова инструмента вместе с повторами. |
+| `MCP_PROGRESS_SECONDS` | `10` | Как часто долгий MCP-вызов сообщает о ходе работы ИИ-приложению, которое прислало `progressToken`. |
 | `DATABASE_QUERY_TIMEOUT_SECONDS` | `60` | Запрос к базе без ответа дольше этого завершается ошибкой, соединение выбрасывается (`0` — без предела). |
 | `ERROR_RETENTION_DAYS` | `30` | Сколько дней хранить группу ошибок после последнего появления. |
 | `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | — | Бакет для резервных копий базы (задаются вместе). |

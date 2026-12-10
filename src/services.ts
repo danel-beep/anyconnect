@@ -824,7 +824,13 @@ export function createServices(
     new RecoveryCodeService(db),
     new PasskeyService(db, { id: config.auth.rpId, name: config.auth.rpName, origin: config.auth.origin }),
   );
-  const mcp = createHubMcpHandler({ hub, logger, version: VERSION, publicUrl: config.publicUrl });
+  const mcp = createHubMcpHandler({
+    hub,
+    logger,
+    version: VERSION,
+    publicUrl: config.publicUrl,
+    progressIntervalMs: config.mcpProgressMs,
+  });
   const visitorMcp = config.anonymousMcp.enabled
     ? createVisitorMcpHandler({
         admin,

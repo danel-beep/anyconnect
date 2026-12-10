@@ -167,3 +167,17 @@ describe('connector registry', () => {
     );
   });
 });
+
+describe('discovery listing order', () => {
+  it('keeps a deterministic tools/list order however call counts change', () => {
+    const accounts = [account({ name: 'work' }), account({ name: 'home' })];
+    const build = (usage: Record<string, number>) =>
+      buildCatalog({ connectors: [demo], accounts, listing: 'discovery', usage }).listed.map((t) => t.name);
+    // The same tools are chosen whichever was used more: their order must not follow the counts.
+    const echoFirst = build({ demo_echo: 9, demo_account_info: 1 });
+    const infoFirst = build({ demo_echo: 1, demo_account_info: 9 });
+    expect(infoFirst).toEqual(echoFirst);
+    // Usage only decides membership: a used tool is in the list.
+    expect(echoFirst).toEqual(expect.arrayContaining(['demo_echo', 'demo_account_info']));
+  });
+});

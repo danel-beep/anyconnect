@@ -98,6 +98,13 @@ export function chooseListing(input: {
   }
   // Setup tools last: rarer than everyday tasks, and the server instructions name them.
   withSetup(listed, false);
+  // Usage decides which tools make the list, not where they stand in it: MCP asks for a
+  // deterministic `tools/list` order (client caches, LLM prompt caching), and call counts change
+  // with every call. Listed tools keep the catalog's own order.
+  const position = new Map(
+    [...input.builtins, ...input.unified, ...input.serviceTools, ...setupTools].map((t, i) => [t, i]),
+  );
+  listed.sort((a, b) => position.get(a)! - position.get(b)!);
   return {
     listing: 'discovery',
     listed,
