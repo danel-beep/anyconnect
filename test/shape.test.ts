@@ -111,6 +111,20 @@ describe('result size budget (hub)', () => {
     expect(tokens).toBeLessThan(130);
     expect(estimateTokens('привет')).toBe(3);
   });
+
+  it('counts a tool list like its serialized text, measuring each tool once', () => {
+    const tools = [
+      { name: 'mail_search', description: 'Ищет письма', inputSchema: { type: 'object' }, title: 'Hidden' },
+      { name: 'b', inputSchema: { type: 'object', properties: { q: { type: 'string' } } } },
+      { name: 'c', description: 'x'.repeat(7), inputSchema: {} },
+    ];
+    const serialized = (list: typeof tools) =>
+      estimateTokens(list.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })));
+    for (let n = 0; n <= tools.length; n++) {
+      expect(toolListTokens(tools.slice(0, n))).toBe(serialized(tools.slice(0, n)));
+    }
+    expect(toolListTokens([tools[2]!, tools[0]!])).toBe(serialized([tools[2]!, tools[0]!]));
+  });
 });
 
 describe('invisible characters (marketing preview padding)', () => {

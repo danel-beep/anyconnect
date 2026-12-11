@@ -135,6 +135,48 @@ export class PlanLimitError extends AppError {
 
 const CACHE_MS = 10_000;
 
+interface UsageEntry {
+  at: number;
+  /** Where counting starts (a month or the end of the trial); another one is another count. */
+  period: string;
+  actions: number;
+}
+
+/**
+ * Actions used per payer (or per AI account), read from the database at most every `CACHE_MS` and
+ * counted up locally as calls are let through. Callers arriving together share one read and then
+ * check and count on the same entry, so a burst cannot all see the same "N left".
+ */
+class UsageCounts {
+  private readonly entries = new Map<string, UsageEntry>();
+  private readonly loading = new Map<string, Promise<UsageEntry>>();
+
+  async entry(key: string, period: string, load: () => Promise<number>): Promise<UsageEntry> {
+    const hit = this.entries.get(key);
+    if (hit && hit.period === period && Date.now() - hit.at < CACHE_MS) return hit;
+    const flight = `${key}\n${period}`;
+    let pending = this.loading.get(flight);
+    if (!pending) {
+      pending = (async () => {
+        try {
+          const entry = { at: Date.now(), period, actions: await load() };
+          this.entries.set(key, entry);
+          if (this.entries.size > 10_000) this.entries.delete(this.entries.keys().next().value!);
+          return entry;
+        } finally {
+          this.loading.delete(flight);
+        }
+      })();
+      this.loading.set(flight, pending);
+    }
+    return pending;
+  }
+
+  forget(key: string): void {
+    this.entries.delete(key);
+  }
+}
+
 /** Shares of the monthly action limit at which the AI is told, once, that the limit is getting close. */
 const NEAR_LIMIT_LEVELS = [0.8, 0.95] as const;
 
@@ -174,8 +216,8 @@ export const billingError = {
  */
 export class EntitlementService implements QuotaGate, AccountLimits, ActivityRetention {
   /** Short-lived snapshot of usage per payer, bumped locally between refreshes. */
-  private readonly usageCache = new Map<string, { at: number; period: string; actions: number }>();
-  private readonly callerCache = new Map<string, { at: number; period: string; actions: number }>();
+  private readonly usageCache = new UsageCounts();
+  private readonly callerCache = new UsageCounts();
   /** `payer:countFrom:level` already hinted to the AI or notified (per process; notices dedupe in the DB). */
   private readonly told = new Set<string>();
   private readonly listeners: EntitlementListener[] = [];
@@ -406,24 +448,28 @@ export class EntitlementService implements QuotaGate, AccountLimits, ActivityRet
     const limit = ent.limits.actions;
     if (limit === null) return { allowed: true };
     const payer = ent.payerId;
-    const used = await this.cachedUsage(this.usageCache, payer, ent.countFrom, () =>
-      this.actionsUsed(payer, ent.countFrom),
-    );
+    // The free allowance belongs to the person at the AI provider, not to a sign-up: several hub
+    // accounts used from one ChatGPT account share it.
+    const caller = ent.plan.priceMonthly === 0 && principal.aiSubject ? usageCaller(principal) : undefined;
+    const [usage, byCaller] = await Promise.all([
+      this.usageCache.entry(payer, ent.countFrom, () => this.actionsUsed(payer, ent.countFrom)),
+      caller
+        ? this.callerCache.entry(caller, ent.countFrom, () =>
+            this.deps.usage.callerTotal(caller, ent.countFrom),
+          )
+        : undefined,
+    ]);
+    // Nothing awaits from here on: checking and counting the call are one step (see UsageCounts).
+    const used = usage.actions;
     if (used >= limit) {
       this.limitReached(payer, ent, limit);
       return { allowed: false, message: this.actionsMessage(ent, limit) };
     }
-    // The free allowance belongs to the person at the AI provider, not to a sign-up: several hub
-    // accounts used from one ChatGPT account share it.
-    if (ent.plan.priceMonthly === 0 && principal.aiSubject) {
-      const caller = usageCaller(principal);
-      const byCaller = await this.cachedUsage(this.callerCache, caller, ent.countFrom, () =>
-        this.deps.usage.callerTotal(caller, ent.countFrom),
-      );
-      if (byCaller >= limit) return { allowed: false, message: this.actionsMessage(ent, limit) };
-      this.bump(this.callerCache, caller);
+    if (byCaller && byCaller.actions >= limit) {
+      return { allowed: false, message: this.actionsMessage(ent, limit) };
     }
-    this.bump(this.usageCache, payer);
+    usage.actions += 1;
+    if (byCaller) byCaller.actions += 1;
     const notice = this.nearLimitNotice(ent, limit, used + 1);
     return notice ? { allowed: true, notice } : { allowed: true };
   }
@@ -500,27 +546,6 @@ export class EntitlementService implements QuotaGate, AccountLimits, ActivityRet
       `The Manyplug plan limit is reached: ${limit} actions this month on ${this.whose(ent)} ` +
       `(resets on ${reset}). Tell the user; ${this.upgradeHint(ent)}. Do not retry.`
     );
-  }
-
-  private async cachedUsage(
-    cache: Map<string, { at: number; period: string; actions: number }>,
-    key: string,
-    /** Where counting starts; a new month or the end of the trial starts a new count. */
-    from: string,
-    load: () => Promise<number>,
-  ): Promise<number> {
-    const now = Date.now();
-    const hit = cache.get(key);
-    if (hit && hit.period === from && now - hit.at < CACHE_MS) return hit.actions;
-    const actions = await load();
-    cache.set(key, { at: now, period: from, actions });
-    if (cache.size > 10_000) cache.delete(cache.keys().next().value!);
-    return actions;
-  }
-
-  private bump(cache: Map<string, { at: number; period: string; actions: number }>, key: string): void {
-    const hit = cache.get(key);
-    if (hit) hit.actions += 1;
   }
 
   /**
@@ -652,7 +677,7 @@ export class EntitlementService implements QuotaGate, AccountLimits, ActivityRet
       })
       .returning();
     if (!row) return undefined;
-    this.usageCache.delete(workspaceId);
+    this.usageCache.forget(workspaceId);
     await this.closeRequests(workspaceId);
     return row;
   }

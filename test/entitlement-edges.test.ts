@@ -84,6 +84,32 @@ describe('entitlement edges', () => {
     expect((await ent.grants(workspace.id)).map((g) => g.id).sort()).toEqual([extra.id, lifted.id].sort());
   });
 
+  it('lets no more calls through than the plan has left when they come at once', async () => {
+    const { user, workspace } = await freeWorkspace();
+    const limit = (await s().entitlements.entitlements(workspace.id)).limits.actions!;
+    await s().database.pool.query(
+      `INSERT INTO billing_usage (payer_id, day, workspace_id, calls) VALUES ($1, $2, $1, $3)`,
+      [workspace.id, day(), limit - 3],
+    );
+    const principal = (aiSubject?: string): Principal => ({
+      kind: 'oauth',
+      userId: user.id,
+      workspaceId: workspace.id,
+      scopes: ['mcp'],
+      credentialId: `grt_${workspace.id}`,
+      ...(aiSubject ? { aiSubject } : {}),
+    });
+    const burst = async (n: number, aiSubject?: string) => {
+      const decisions = await Promise.all(
+        Array.from({ length: n }, () => s().entitlements.checkAction(principal(aiSubject))),
+      );
+      return decisions.filter((d) => d.allowed).length;
+    };
+    // Nothing cached yet: every call of the burst would load the count, see 3 left and go.
+    expect(await burst(20, 'openai:burst')).toBe(3);
+    expect(await burst(5)).toBe(0);
+  });
+
   it('shares the free allowance of one AI account across hub sign-ups', async () => {
     const first = await freeWorkspace();
     const second = await freeWorkspace();

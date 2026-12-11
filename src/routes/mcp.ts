@@ -34,17 +34,8 @@ export function mcpRoutes() {
     if (!authorization && path === undefined && s.visitorMcp) {
       const ip = clientRateKey(c, s.config.trustProxy);
       const limit = s.rateLimiter.consume(`mcp:anon:${ip}`, s.config.anonymousMcp.perMinute, 60_000);
-      if (!limit.allowed) {
-        return c.json(
-          {
-            jsonrpc: '2.0',
-            id: null,
-            error: { code: -32000, message: 'Too many requests; sign in to continue.' },
-          },
-          429,
-          { 'Retry-After': String(limit.retryAfterSeconds) },
-        );
-      }
+      if (!limit.allowed)
+        return tooManyRequests(c, limit.retryAfterSeconds, 'Too many requests; sign in to continue.');
       if (!(await needsSignIn(c.req.raw))) return s.visitorMcp.fetch(c.req.raw);
     }
 
@@ -81,10 +72,14 @@ export function mcpRoutes() {
           )
         : bearerAuthChallengeResponse(error, { requiredScopes, resourceMetadataUrl });
     }
+    const principal = principalFromAuthInfo(authInfo);
+    if (s.config.mcpPerMinute > 0) {
+      // Per person, not per token: several apps or tokens of one user share the allowance.
+      const limit = s.rateLimiter.consume(`mcp:user:${principal.userId}`, s.config.mcpPerMinute, 60_000);
+      if (!limit.allowed) return tooManyRequests(c, limit.retryAfterSeconds, 'Too many requests; slow down.');
+    }
     // The caller's vault opens (lazily) with the token it presented: sealed accounts work only here.
-    const secret = authInfo.token
-      ? bearerVaultSecret(principalFromAuthInfo(authInfo), authInfo.token)
-      : undefined;
+    const secret = authInfo.token ? bearerVaultSecret(principal, authInfo.token) : undefined;
     return s.vaultScopes.run(secret, () => s.mcp.fetch(c.req.raw, { authInfo }));
   };
 
@@ -93,6 +88,13 @@ export function mcpRoutes() {
   app.all('/mcp/team/:team', (c) => handle(c, `team/${c.req.param('team')}`));
   app.all('/mcp/:persona', (c) => handle(c, c.req.param('persona')));
   return app;
+}
+
+/** A JSON-RPC error with HTTP 429: the app waits `Retry-After` seconds before its next request. */
+function tooManyRequests(c: AppContext, retryAfterSeconds: number, message: string) {
+  return c.json({ jsonrpc: '2.0', id: null, error: { code: -32000, message } }, 429, {
+    'Retry-After': String(retryAfterSeconds),
+  });
 }
 
 /** Whether a JSON-RPC message (or batch) calls a tool a visitor may not call. */

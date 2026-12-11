@@ -108,6 +108,11 @@ const EnvSchema = z.object({
   BING_SITE_VERIFICATION: optionalString,
   /** Requests per minute one IP address may make to /mcp without signing in. */
   MCP_ANONYMOUS_RATE_LIMIT: z.coerce.number().int().min(1).default(30),
+  /**
+   * Requests per minute one signed-in person may make to the MCP endpoints, all their AI apps
+   * together: a runaway agent loop cannot take the hub from everyone else (0: no limit).
+   */
+  MCP_RATE_LIMIT: z.coerce.number().int().min(0).default(600),
   /** Default size budget of one tool result, in tokens (larger results are trimmed with a note). */
   TOOL_RESULT_MAX_TOKENS: z.coerce.number().int().min(200).default(2000),
   /** How long a successful write is remembered to suppress accidental duplicates (0 disables). */
@@ -262,6 +267,8 @@ export interface AppConfig {
   };
   /** /mcp before signing in (see MCP_ANONYMOUS). */
   anonymousMcp: { enabled: boolean; perMinute: number };
+  /** Requests per minute per signed-in person on the MCP endpoints (0: no limit). */
+  mcpPerMinute: number;
   /**
    * Hub-wide OAuth apps of service providers, by provider id, from
    * `OAUTH_APP_<PROVIDER>_CLIENT_ID` / `OAUTH_APP_<PROVIDER>_CLIENT_SECRET`
@@ -562,6 +569,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     maxRequestBodyBytes: Math.round(env.MAX_REQUEST_BODY_MB * 1024 * 1024),
     allowPrivateNetwork: env.ALLOW_PRIVATE_NETWORK,
     anonymousMcp: { enabled: env.MCP_ANONYMOUS, perMinute: env.MCP_ANONYMOUS_RATE_LIMIT },
+    mcpPerMinute: env.MCP_RATE_LIMIT,
     site: {
       signups: env.SIGNUPS,
       adminEmails: [
