@@ -942,7 +942,7 @@ export class Hub {
           .finally(() => signal.removeEventListener('abort', onAbort));
       });
       if (account && row) {
-        await this.deps.accounts.touch(account.id).catch(() => {});
+        await this.deps.accounts.touch(account.id, row.lastUsedAt).catch(() => {});
         if (row.status !== 'active')
           await this.deps.accounts.markStatus(account.id, 'active', null).catch(() => {});
       }

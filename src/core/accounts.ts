@@ -90,6 +90,9 @@ export const MESSAGE_RETENTION_DAYS = [30, 90, 365] as const;
 /** What a newly connected messenger account starts with. */
 export const DEFAULT_MESSAGE_RETENTION_DAYS = 90;
 
+/** How fresh "last used" is kept (see `AccountService.touch`). */
+export const TOUCH_RESOLUTION_MS = 60_000;
+
 const AccountSettingsInput = z.object({
   disabledActions: z.array(z.string()).optional(),
   /** Messengers only. Null: keep the messages while the account stays connected. */
@@ -855,12 +858,25 @@ export class AccountService {
     await this.db.update(accounts).set({ status, statusMessage: message }).where(eq(accounts.id, accountId));
   }
 
-  async touch(accountId: string): Promise<void> {
+  /**
+   * Notes that the account was just used. At most once per {@link TOUCH_RESOLUTION_MS}: every tool
+   * call ends here, and rewriting the account row (credentials included) on each one costs a dead
+   * row version and WAL for a value shown as "used 3 minutes ago". `lastUsedAt` is what the caller's
+   * row says; the statement checks again in case another request touched it since.
+   */
+  async touch(accountId: string, lastUsedAt?: Date | null): Promise<void> {
+    if (lastUsedAt && Date.now() - lastUsedAt.getTime() < TOUCH_RESOLUTION_MS) return;
+    const recent = new Date(Date.now() - TOUCH_RESOLUTION_MS).toISOString();
     // Keep updated_at unchanged: using an account is not modifying it.
     await this.db
       .update(accounts)
       .set({ lastUsedAt: new Date(), updatedAt: sql`${accounts.updatedAt}` })
-      .where(eq(accounts.id, accountId));
+      .where(
+        and(
+          eq(accounts.id, accountId),
+          sql`(${accounts.lastUsedAt} is null or ${accounts.lastUsedAt} < ${recent}::timestamptz)`,
+        ),
+      );
   }
 }
 

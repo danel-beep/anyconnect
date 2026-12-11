@@ -832,9 +832,26 @@ export function actionIdempotent(action: Pick<ActionDefinition, 'risk' | 'hints'
   return actionRisk(action) === 'read' || action.hints?.idempotent === true;
 }
 
-/** JSON Schema for a zod schema, in the shape MCP clients expect for tool inputs. */
+const jsonSchemas = new WeakMap<z.ZodType, JsonSchema>();
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) deepFreeze(child);
+  }
+  return value;
+}
+
+/**
+ * JSON Schema for a zod schema, in the shape MCP clients expect for tool inputs. Zod schemas never
+ * change once built, and the hub converts the same ones on every MCP request (each catalog build),
+ * so the result is kept per schema and frozen: copy it (`{ ...schema }`) to change it.
+ */
 export function toJsonSchema(schema: z.ZodType): JsonSchema {
+  const cached = jsonSchemas.get(schema);
+  if (cached) return cached;
   const json = z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }) as JsonSchema;
   delete json.$schema;
+  jsonSchemas.set(schema, deepFreeze(json));
   return json;
 }

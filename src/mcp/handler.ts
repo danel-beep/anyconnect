@@ -183,6 +183,10 @@ const handlerOptions = (logger: Logger) => ({
  *
  * Serves the current protocol revision (2026-07-28) and falls back to stateless serving for
  * 2025-era clients (today's Claude and ChatGPT).
+ *
+ * Building the catalog is most of the cost of a request, so a POST that only carries notifications
+ * (`notifications/initialized` after every 2025-era `initialize`, `notifications/cancelled`) or
+ * `ping` is answered by a server without one: nothing in those messages reads it.
  */
 export function createHubMcpHandler(deps: {
   hub: Hub;
@@ -191,7 +195,7 @@ export function createHubMcpHandler(deps: {
   publicUrl: string;
   progressIntervalMs?: number;
 }): McpHttpHandler {
-  return createMcpHandler(async ({ authInfo }) => {
+  const full = createMcpHandler(async ({ authInfo }) => {
     const principal = principalFromAuthInfo(authInfo);
     const catalog = await deps.hub.getCatalog(principal);
     const view = { instructions: catalog.instructions, tools: catalog.listed };
@@ -204,6 +208,50 @@ export function createHubMcpHandler(deps: {
       });
     });
   }, handlerOptions(deps.logger));
+  const bare = createMcpHandler(() => {
+    return buildServer(deps, { instructions: '', tools: [] }, () => {
+      throw new Error('A server without a catalog has no tools');
+    });
+  }, handlerOptions(deps.logger));
+  return {
+    ...full,
+    async fetch(request, options) {
+      const parsed = await jsonBody(request);
+      if (parsed !== undefined && !needsCatalog(parsed.body)) {
+        return bare.fetch(request, { ...options, parsedBody: parsed.body });
+      }
+      return full.fetch(request, { ...options, ...(parsed ? { parsedBody: parsed.body } : {}) });
+    },
+    async close() {
+      await Promise.all([full.close(), bare.close()]);
+    },
+  };
+}
+
+/** The JSON body of a POST; undefined for other methods and bodies that do not parse (the SDK answers those). */
+async function jsonBody(request: Request): Promise<{ body: unknown } | undefined> {
+  if (request.method !== 'POST') return undefined;
+  try {
+    return { body: await request.clone().json() };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Methods answered without reading the catalog. */
+const CATALOG_FREE = new Set(['ping']);
+
+/** Whether a JSON-RPC message (or batch) has a request that reads the catalog. */
+export function needsCatalog(body: unknown): boolean {
+  const messages = Array.isArray(body) ? body : [body];
+  if (messages.length === 0) return true;
+  return messages.some((message) => {
+    if (typeof message !== 'object' || message === null) return true;
+    const { id, method } = message as { id?: unknown; method?: unknown };
+    if (typeof method !== 'string') return true; // a response or something malformed: the full path judges it
+    if (id === undefined) return false; // a notification
+    return !CATALOG_FREE.has(method);
+  });
 }
 
 /**

@@ -42,6 +42,9 @@ develop further. In practice:
   `test/perf/` fails on N+1 (statements per page grow with accounts), on a statement that reads a
   whole large table (pages, API, every background job) and on an unindexed foreign key; a new table
   that grows with use goes into `test/perf/scale-data.ts` (docs/TESTING.md, «Нагрузка на базу»)
+- `npm run load:mcp -- <url of a scratch db>` — hundreds of AI apps on /mcp at once (OAuth, fake
+  internet): p50/p99, Postgres pool, memory; `test/perf/mcp-load.test.ts` is its small guard
+  (docs/TESTING.md, «Нагрузка на MCP»)
 - `npm run cli -- help` — admin CLI
 
 ## Working on a token budget
