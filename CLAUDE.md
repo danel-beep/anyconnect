@@ -20,6 +20,8 @@ develop further. In practice:
   cases in the hub or routes.
 - Keep layers separate (`routes → mcp/oauth → hub → core → connectors`, see `docs/ARCHITECTURE.md`).
 - Schema changes go through migrations; new behavior comes with tests; docs stay current (Russian).
+  A migration must work with the previous release still running (deploys overlap): add now, drop or
+  rename in a later release (`test/migrations-deploy-safe.test.ts`, docs/OPERATIONS.md «Деплой без простоя»).
 - No quick hacks that will need rework later; if a shortcut is truly needed, say so in the PR.
 
 ## Commands

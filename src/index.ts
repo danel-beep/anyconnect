@@ -4,8 +4,12 @@ import { bootstrap } from './bootstrap.js';
 import { ConfigError, loadConfig } from './config.js';
 import { scheduleMaintenance } from './core/maintenance.js';
 import { type EmbeddedGateway, planEmbeddedGateway, startEmbeddedGateway } from './gateway/embedded.js';
+import { HttpDrain, runShutdown } from './ops/lifecycle.js';
 import { installProcessHandlers } from './ops/process.js';
 import { createServices } from './services.js';
+
+/** Part of the shutdown budget kept for background work after the HTTP drain. */
+const BACKGROUND_STOP_MS = 10_000;
 
 async function main() {
   let config: ReturnType<typeof loadConfig>;
@@ -51,18 +55,37 @@ async function main() {
     );
   });
 
+  const drain = new HttpDrain(server);
+
+  // A deploy starts the new instance, moves traffic to it once /healthz answers, then sends
+  // SIGTERM here: answer what is in flight, then stop background work and release what other
+  // instances wait for (leases, messenger sessions), then close the pool. docs/OPERATIONS.md,
+  // «Деплой без простоя».
   let shuttingDown = false;
   const shutdown = async (signal: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
-    logger.info({ signal }, 'shutting down');
+    const budgetMs = config.ops.shutdownTimeoutMs;
+    logger.info({ signal, inFlight: drain.inFlight, budgetMs }, 'shutting down');
+    services.ops.lifecycle.beginShutdown();
     stopMaintenance();
-    const force = setTimeout(() => process.exit(1), 10_000);
-    force.unref();
-    server.close();
-    await gateway?.stop().catch((err) => logger.error({ err }, 'error stopping the embedded gateway'));
-    await services.close().catch((err) => logger.error({ err }, 'error during shutdown'));
-    process.exit(0);
+    await runShutdown({
+      budgetMs,
+      onStepError: (step, err) => logger.error({ err, step }, 'error during shutdown'),
+      steps: [
+        {
+          name: 'http',
+          // Background work below needs a few seconds of the budget (a job's graceful stop is 8 s).
+          run: async (remainingMs) => {
+            const result = await drain.close(Math.max(1_000, remainingMs - BACKGROUND_STOP_MS));
+            if (!result.drained)
+              logger.warn({ cut: result.left }, 'requests still running at shutdown were cut');
+          },
+        },
+        { name: 'gateway', run: async () => gateway?.stop() },
+        { name: 'services', run: () => services.close() },
+      ],
+    });
   };
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));

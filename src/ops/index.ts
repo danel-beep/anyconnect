@@ -14,6 +14,7 @@ import {
 import { HealthRegistry } from './checks.js';
 import { PgErrorStore } from './error-store.js';
 import { ErrorReporter } from './errors.js';
+import { Lifecycle } from './lifecycle.js';
 import { SentrySink } from './sentry.js';
 import { StatusService } from './status.js';
 
@@ -28,6 +29,8 @@ export interface Ops {
   jobRuns: JobRunStore;
   /** The public status page (samples every minute, uptime history, incidents). */
   status: StatusService;
+  /** Serving or shutting down (health probes, long waits; docs/OPERATIONS.md «Деплой без простоя»). */
+  lifecycle: Lifecycle;
   close(): Promise<void>;
 }
 
@@ -93,6 +96,7 @@ export function createOps(deps: {
     health,
     jobRuns,
     status,
+    lifecycle: new Lifecycle(),
     async close() {
       loop.stop();
       await errors.flush();

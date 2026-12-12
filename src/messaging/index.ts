@@ -70,6 +70,8 @@ export function createMessaging(deps: {
   logger: Logger;
   /** Overrides the HTTP gateway client (tests). */
   gateway?: GatewayApi;
+  /** Aborted when the process starts shutting down: waits for replies answer at once. */
+  shutdown?: AbortSignal;
 }): Messaging {
   const { db, secrets, logger } = deps;
   const keys = new MessengerKeys(new DataKeys(db, secrets));
@@ -101,6 +103,7 @@ export function createMessaging(deps: {
     publicUrl: deps.publicUrl,
     logger,
     inbound,
+    ...(deps.shutdown ? { shutdown: deps.shutdown } : {}),
     onEnqueued: () => {
       // The account may be new to the executor's cached list.
       directExecutor?.invalidate();

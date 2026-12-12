@@ -6,6 +6,7 @@ import { serve } from '@hono/node-server';
 import { ConfigError } from '../config.js';
 import { runMigrations } from '../db/migrate.js';
 import { createLogger } from '../logger.js';
+import { HttpDrain, runShutdown } from '../ops/lifecycle.js';
 import { VERSION } from '../version.js';
 import { gatewayApi } from './api.js';
 import { loadGatewayConfig } from './config.js';
@@ -52,16 +53,22 @@ async function main() {
     );
   });
 
+  const drain = new HttpDrain(server);
   let shuttingDown = false;
   const shutdown = async (signal: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
     logger.info({ signal }, 'shutting down: releasing sessions');
-    const force = setTimeout(() => process.exit(1), 25_000);
-    force.unref();
-    server.close();
-    await runtime.stop().catch((err) => logger.error({ err }, 'error during shutdown'));
-    process.exit(0);
+    // Calls from the hub in flight (a send, a QR login step) finish first; then the outbox
+    // delivers what it took and the sessions end, so the next gateway takes them over at once.
+    await runShutdown({
+      budgetMs: config.shutdownTimeoutMs,
+      onStepError: (step, err) => logger.error({ err, step }, 'error during shutdown'),
+      steps: [
+        { name: 'http', run: (remainingMs) => drain.close(Math.min(5_000, remainingMs)) },
+        { name: 'sessions', run: () => runtime.stop() },
+      ],
+    });
   };
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));

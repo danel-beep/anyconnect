@@ -87,9 +87,15 @@ export function createApp(services: Services) {
 
   // Liveness: the process answers. Cheap on purpose (the platform restarts the instance when it
   // fails, which does not help when the database is down).
-  app.get('/healthz', (c) => c.json({ status: 'ok', version: services.ops.release }));
-  // Readiness: this instance can serve traffic (database reachable, schema current).
+  // A shutting-down instance says so, so a load balancer stops sending it requests.
+  app.get('/healthz', (c) =>
+    services.ops.lifecycle.draining
+      ? c.json({ status: 'draining', version: services.ops.release }, 503)
+      : c.json({ status: 'ok', version: services.ops.release }),
+  );
+  // Readiness: this instance can serve traffic (database reachable, schema current, not leaving).
   app.get('/readyz', async (c) => {
+    if (services.ops.lifecycle.draining) return c.json({ status: 'draining', checks: {} }, 503);
     const report = await services.ops.health.run({ criticalOnly: true, cacheMs: 2000 });
     return c.json(
       {
