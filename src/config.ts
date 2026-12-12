@@ -148,6 +148,8 @@ const EnvSchema = z.object({
   SENTRY_ENVIRONMENT: optionalString,
   /** Days an error group is kept after it was last seen. */
   ERROR_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
+  /** Time to finish in-flight work after SIGTERM; keep under the platform's kill delay (Render: 30 s). */
+  SHUTDOWN_TIMEOUT_SECONDS: z.coerce.number().int().min(1).max(300).default(25),
   /**
    * Database backups to S3-compatible storage (Cloudflare R2, Backblaze B2, AWS S3, MinIO): set
    * the endpoint, bucket and keys together. See docs/OPERATIONS.md.
@@ -296,6 +298,8 @@ export interface AppConfig {
     commit: string | undefined;
     /** Instance name for logs and Sentry (several instances behind one service). */
     instance: string | undefined;
+    /** Budget for a graceful shutdown (SIGTERM → exit), see `src/ops/lifecycle.ts`. */
+    shutdownTimeoutMs: number;
   };
   /** Listing in AI app directories (see `docs/DIRECTORIES.md`). */
   directories: {
@@ -625,6 +629,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
       errorRetentionDays: env.ERROR_RETENTION_DAYS,
       commit: env.RENDER_GIT_COMMIT?.slice(0, 7),
       instance: env.RENDER_INSTANCE_ID,
+      shutdownTimeoutMs: env.SHUTDOWN_TIMEOUT_SECONDS * 1000,
     },
     directories: {
       clientPolicies: clientPolicies(env.CLIENT_POLICIES),

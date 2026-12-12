@@ -1,5 +1,6 @@
 import { bootstrap } from './bootstrap.js';
 import { ConfigError, loadConfig } from './config.js';
+import { runShutdown } from './ops/lifecycle.js';
 import { installProcessHandlers } from './ops/process.js';
 import { createServices } from './services.js';
 
@@ -29,10 +30,12 @@ async function main() {
     if (shuttingDown) return;
     shuttingDown = true;
     services.logger.info({ signal }, 'shutting down');
-    const force = setTimeout(() => process.exit(1), 10_000);
-    force.unref();
-    await services.close().catch((err) => services.logger.error({ err }, 'error during shutdown'));
-    process.exit(0);
+    services.ops.lifecycle.beginShutdown();
+    await runShutdown({
+      budgetMs: config.ops.shutdownTimeoutMs,
+      onStepError: (step, err) => services.logger.error({ err, step }, 'error during shutdown'),
+      steps: [{ name: 'services', run: () => services.close() }],
+    });
   };
   process.on('SIGTERM', () => void shutdown('SIGTERM'));
   process.on('SIGINT', () => void shutdown('SIGINT'));

@@ -44,7 +44,8 @@ export interface Triggers {
    * mailboxes every `mailPollMs` and calendars once a minute (no push without paid infrastructure).
    */
   start(): void;
-  stop(): void;
+  /** Ends the poll loops: a pass in progress is told to wrap up (its signal) and awaited. */
+  stop(): Promise<void>;
 }
 
 export function createTriggers(deps: {
@@ -132,6 +133,9 @@ export function createTriggers(deps: {
   });
   let unlisten: (() => void) | undefined;
   const loops: DueLoop[] = [];
+  // Aborted by stop(): a mail or calendar pass in progress wraps up instead of running into a
+  // closed database pool at shutdown.
+  let stopping = new AbortController();
   const poll = (source: (typeof POLLED)[number], timeoutMs = 90_000, stop?: AbortSignal) =>
     engine.scanAll(source, {
       background: true,
@@ -193,6 +197,8 @@ export function createTriggers(deps: {
     start: () => {
       const mailEvery = deps.mailPollMs ?? 0;
       if (mailEvery > 0 && !loops.length) {
+        if (stopping.signal.aborted) stopping = new AbortController();
+        const stop = stopping.signal;
         for (const source of POLLED) {
           // A calendar trigger fires minutes ahead of an event: a look a minute is often enough.
           const every = source === 'calendar' ? Math.max(mailEvery, CALENDAR_POLL_MS) : mailEvery;
@@ -202,7 +208,7 @@ export function createTriggers(deps: {
               // The lease outlives a full pass and the wait after it, so it changes hands only
               // when its holder is gone.
               if (!deps.lease || (await deps.lease(`triggers.poll.${source}`, passMs + every + 30_000)))
-                await poll(source, passMs);
+                await poll(source, passMs, stop);
               return new Date(Date.now() + every);
             },
             idleMs: () => every,
@@ -220,10 +226,11 @@ export function createTriggers(deps: {
         () => void engine.scanAll('message', { background: true }).catch(() => {}),
       );
     },
-    stop: () => {
+    stop: async () => {
       unlisten?.();
       unlisten = undefined;
-      for (const loop of loops.splice(0)) void loop.stop();
+      stopping.abort();
+      await Promise.all(loops.splice(0).map((loop) => loop.stop()));
     },
   };
 }

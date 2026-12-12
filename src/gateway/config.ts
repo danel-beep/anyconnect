@@ -30,11 +30,15 @@ const EnvSchema = z.object({
     .string()
     .optional()
     .transform((v) => ['1', 'true', 'yes', 'on'].includes((v ?? '').trim().toLowerCase())),
+  /** Time to end sessions after SIGTERM; keep under the platform's kill delay (Render: 30 s). */
+  SHUTDOWN_TIMEOUT_SECONDS: z.coerce.number().int().min(1).max(300).default(25),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 
 export interface GatewayConfig {
   isProduction: boolean;
+  /** Budget for a graceful shutdown (SIGTERM → exit). */
+  shutdownTimeoutMs: number;
   host: string;
   port: number;
   database: { url: string; poolMax: number; queryTimeoutMs: number };
@@ -68,6 +72,7 @@ export function loadGatewayConfig(source: NodeJS.ProcessEnv = process.env): Gate
   if (isProduction && !env.ENCRYPTION_KEY) throw new ConfigError('ENCRYPTION_KEY is required in production');
   return {
     isProduction,
+    shutdownTimeoutMs: env.SHUTDOWN_TIMEOUT_SECONDS * 1000,
     host: env.HOST,
     port: env.PORT,
     database: {

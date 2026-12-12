@@ -71,6 +71,11 @@ export class MessagingService implements MessagingPort {
       inbound?: InboundSignal;
       /** Wakes the in-process dispatcher for direct transports. */
       onEnqueued?: (accountId: string) => void;
+      /**
+       * Aborted when the process shuts down (a deploy): waits for replies end early with their
+       * usual "nothing yet" answer and cursor, and the AI app's next call reaches the new instance.
+       */
+      shutdown?: AbortSignal;
     },
   ) {}
 
@@ -392,6 +397,8 @@ export class MessagingService implements MessagingPort {
     const { store, inbound } = this.deps;
     const started = Date.now();
     const deadline = started + query.timeoutMs;
+    const signals = [query.signal, this.deps.shutdown].filter((x): x is AbortSignal => x !== undefined);
+    const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
     let cursor = query.cursor ?? (await store.replyCursor(accountId, query.chatId));
     const read = () =>
       store.whatsNew([accountId], {
@@ -412,10 +419,10 @@ export class MessagingService implements MessagingPort {
         return { ...page, waitedMs, offline: session };
       }
       const remaining = deadline - Date.now();
-      if (remaining <= 0 || query.signal?.aborted) return { ...page, waitedMs };
-      if (inbound) await inbound.wait(accountId, remaining, query.signal);
+      if (remaining <= 0 || signal?.aborted) return { ...page, waitedMs };
+      if (inbound) await inbound.wait(accountId, remaining, signal);
       else await new Promise((resolve) => setTimeout(resolve, Math.min(remaining, 2_000)));
-      if (query.signal?.aborted) return { ...(await read()), waitedMs: Date.now() - started };
+      if (signal?.aborted) return { ...(await read()), waitedMs: Date.now() - started };
       // Freshly stored messages become visible to the cursor a moment later.
       await new Promise((resolve) =>
         setTimeout(resolve, Math.min(READ_AFTER_WAKE_MS, Math.max(0, deadline - Date.now()))),

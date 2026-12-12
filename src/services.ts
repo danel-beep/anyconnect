@@ -457,6 +457,7 @@ export function createServices(
     builtin,
     files,
     logger,
+    shutdown: ops.lifecycle.signal,
   });
   watchJobs(ops, jobs);
   for (const check of messaging.checks) ops.health.register(check);
@@ -916,7 +917,7 @@ export function createServices(
     ...(visitorMcp ? { visitorMcp } : {}),
     async close() {
       await analytics.close();
-      triggers.stop();
+      await triggers.stop();
       // Another instance can take over the polling at once instead of waiting for the lease to end.
       await leases.release().catch(() => {});
       await messaging?.stop();
