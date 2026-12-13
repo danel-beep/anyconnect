@@ -1,9 +1,8 @@
-import { randomBytes } from 'node:crypto';
 import { BRAND } from '../../brand.js';
 import type { FetchLike } from '../../connectors/sdk.js';
 import type { Principal } from '../../core/principal.js';
 import type { Catalog } from '../../hub/catalog.js';
-import type { ToolCallResult } from '../../hub/result.js';
+import { clipFenced, fenceUntrusted, type ToolCallResult } from '../../hub/result.js';
 import { clip } from '../match.js';
 import type { TriggerItem } from '../spec.js';
 import type { AiMessage, AiProvider, AiTool } from './providers.js';
@@ -84,7 +83,6 @@ const EVENT_NAMES: Record<TriggerItem['source'], string> = {
 };
 
 function eventMessage(item: TriggerItem, trigger: string): string {
-  const id = randomBytes(4).toString('hex');
   const fields = {
     trigger,
     service: item.service,
@@ -101,11 +99,12 @@ function eventMessage(item: TriggerItem, trigger: string): string {
   ]
     .filter(Boolean)
     .join('\n');
-  return `${EVENT_NAMES[item.source]}: ${JSON.stringify(fields)}\n⟦untrusted ${id} source="event"⟧\n${content.replace(/[⟦⟧]/g, ' ')}\n⟦/untrusted ${id}⟧`;
+  return `${EVENT_NAMES[item.source]}: ${JSON.stringify(fields)}\n${fenceUntrusted(content, 'event')}`;
 }
 
+// Results are fenced by the hub; the cut keeps a block's end (a forged one inside is defused).
 const resultText = (result: ToolCallResult): string =>
-  clip(
+  clipFenced(
     result.content
       .map((block) => (block.type === 'text' ? block.text : `[${block.type}]`))
       .join('\n')

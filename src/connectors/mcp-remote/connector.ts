@@ -239,6 +239,7 @@ async function withClient<T>(
       const message = error instanceof Error ? error.message : String(error);
       throw new ConnectorError('upstream', `The MCP server failed: ${message.slice(0, 300)}`, {
         cause: error,
+        fromService: true,
       });
     } finally {
       await client.close().catch(() => {});

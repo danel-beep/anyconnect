@@ -280,7 +280,15 @@ export class ConnectorError extends Error {
   constructor(
     readonly kind: ErrorKind,
     message: string,
-    readonly options: { retryAfterSeconds?: number; cause?: unknown } = {},
+    readonly options: {
+      retryAfterSeconds?: number;
+      cause?: unknown;
+      /**
+       * The message is the service's own text (an error body, a remote server's answer), not the
+       * connector's: the hub hands it to the AI marked as untrusted, since services echo input.
+       */
+      fromService?: boolean;
+    } = {},
   ) {
     super(message, { cause: options.cause });
     this.name = 'ConnectorError';

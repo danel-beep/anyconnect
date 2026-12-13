@@ -34,7 +34,11 @@ export type ExecErrorKind = ErrorKind | 'timeout' | 'cancelled' | 'internal' | '
 export interface ExecResult extends ToolCallResult {
   /** The action's value (JSON-serializable), when it returned one; `shape` works on it. */
   data?: unknown;
-  error?: { kind: ExecErrorKind; retryAfterSeconds?: number };
+  /**
+   * `fromService`: the message is the service's own text (an API's error body, a remote MCP
+   * server's answer), so it reaches the model marked as untrusted like any other third-party text.
+   */
+  error?: { kind: ExecErrorKind; retryAfterSeconds?: number; fromService?: boolean };
   /** Notes added with {@link withNotice}, kept apart for results merged into another (batches). */
   notices?: string[];
 }
@@ -118,30 +122,64 @@ export function isUntrusted(result: ToolCallResult): boolean {
   return (result._meta as Record<string, unknown> | undefined)?.[UNTRUSTED_META] === true;
 }
 
+/** Marker brackets and their lookalikes, which a block's own text must not contain. */
+const MARKER_OPEN = /[⟦〚]/g;
+const MARKER_CLOSE = /[⟧〛]/g;
+/**
+ * Unicode tag characters (U+E0000–E007F): invisible in mail clients and chat apps, yet models read
+ * them as text, so they carry instructions the user never sees ("ASCII smuggling"). No language
+ * needs them in content (their one legitimate use, emoji subdivision flags, is decorative).
+ */
+const INVISIBLE_TAGS = /[\u{E0000}-\u{E007F}]/gu;
+
+/**
+ * Third-party text made safe to put between markers: it can neither open nor close a block (marker
+ * brackets and lookalikes become plain brackets) nor hide text from the user (tag characters go).
+ */
+export function defuseUntrusted(text: string): string {
+  return text.replace(INVISIBLE_TAGS, '').replace(MARKER_OPEN, '[').replace(MARKER_CLOSE, ']');
+}
+
+/** Puts third-party text between markers with a fresh random id (see {@link markUntrusted}). */
+export function fenceUntrusted(text: string, source: string): string {
+  const id = randomBytes(4).toString('hex');
+  const label = defuseUntrusted(source).replace(/["\n]/g, ' ');
+  return `⟦untrusted ${id} source="${label}"⟧\n${defuseUntrusted(text)}\n⟦/untrusted ${id}⟧`;
+}
+
+const OPENING = /⟦untrusted ([0-9a-f]{8}) /g;
+
+/**
+ * Cuts text to `max` characters without losing a block's end: a block opened in the kept part and
+ * closed in the cut one is closed again, so nothing after the cut reads as being outside it.
+ */
+export function clipFenced(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const kept = `${text.slice(0, Math.max(0, max - 1))}…`;
+  const unclosed = [...kept.matchAll(OPENING)]
+    .map((m) => m[1]!)
+    .filter((id) => !kept.includes(`⟦/untrusted ${id}⟧`));
+  return unclosed.length ? `${kept}\n${unclosed.map((id) => `⟦/untrusted ${id}⟧`).join('\n')}` : kept;
+}
+
 /**
  * Wraps text that came from third parties (anything an open-world action returns: emails,
- * messages, web pages) in markers with a random id, so a prompt injection inside the content cannot
- * fake the end of the block. The hub's instructions tell the model to treat marked text as data.
- * `data` stays untouched: it is the value other hub steps (merging, shaping) work on.
+ * messages, web pages, and the service's own error text) in markers with a random id. The text
+ * inside is defused ({@link defuseUntrusted}), so a prompt injection cannot fake the end of the
+ * block, not even with the right id. The hub's instructions tell the model to treat marked text as
+ * data. `data` stays untouched: it is the value other hub steps (merging, shaping) work on.
  *
  * `structuredContent` is dropped: clients that support it (Claude among them) show the model the
  * structured value instead of the text, which would bypass the markers. Hub tools declare no
  * `outputSchema`, so the marked text is the complete result (MCP: the JSON goes in a text block).
  */
 export function markUntrusted<T extends ToolCallResult>(result: T, source: string): T {
-  if (result.isError || result.content.length === 0) return result;
-  const id = randomBytes(4).toString('hex');
-  const label = source.replace(/[⟦⟧\n]/g, ' ');
+  if (result.content.length === 0) return result;
   const { structuredContent: _structured, ...rest } = result;
   return {
     ...(rest as T),
     content: result.content.map((block) =>
-      block.type === 'text'
-        ? {
-            type: 'text' as const,
-            text: `⟦untrusted ${id} source="${label}"⟧\n${block.text}\n⟦/untrusted ${id}⟧`,
-          }
-        : block,
+      block.type === 'text' ? { type: 'text' as const, text: fenceUntrusted(block.text, source) } : block,
     ),
     _meta: { ...((result._meta as Record<string, unknown> | undefined) ?? {}), [UNTRUSTED_META]: true },
   };

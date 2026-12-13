@@ -305,6 +305,7 @@ class ManifestRuntime {
         throw new ConnectorError(
           'auth',
           `${this.manifest.name} did not accept the client id and secret: ${error.message}`,
+          { ...(error.options.fromService ? { fromService: true } : {}) },
         );
       }
       throw error;

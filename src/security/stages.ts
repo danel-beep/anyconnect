@@ -439,10 +439,16 @@ export function approvalsStage(approvals: StandingApprovals): Middleware {
 // Untrusted content
 // ---------------------------------------------------------------------------
 
-/** Marks every open-world action result as third-party content (see `markUntrusted`). */
+/**
+ * Marks every open-world action result as third-party content (see `markUntrusted`). A failure is
+ * marked when its text is the service's own: a raw error result (a remote MCP server's answer) or a
+ * connector error flagged `fromService` (an API's error body, which often echoes what it was sent).
+ * The hub's own errors stay unmarked: they are instructions to the AI (reconnect, retry later).
+ */
 export const untrustedStage: Middleware = async (call, next) => {
   const result = await next();
   if (call.action.hints?.openWorld === false) return result;
+  if (result.isError && result.error && !result.error.fromService) return result;
   const source = call.account ? `${call.connector.name} · ${call.account.name}` : call.connector.name;
   return markUntrusted(result, source);
 };

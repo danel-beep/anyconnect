@@ -343,7 +343,7 @@ describe('runAgent', () => {
     expect(seen[0]!.tools.map((t) => t.name)).toEqual(['demo_echo', 'demo_send']);
     const event = (seen[0]!.messages[0] as { text: string }).text;
     expect(event).toMatch(/^Calendar event about to start: /);
-    expect(event).toContain('Event: Standup  untrusted fake ');
+    expect(event).toContain('Event: Standup [untrusted fake]');
     expect(event).not.toContain('"chat"');
     const results = seen[1]!.messages[2] as Extract<AiRequest['messages'][number], { role: 'tool' }>;
     expect(results.results.map((r) => [r.content, r.isError])).toEqual([
