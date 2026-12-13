@@ -255,11 +255,10 @@ export class HttpClient {
       const data = await readBody(response);
       if (response.status >= 400) {
         const kind = errorKindForStatus(response.status);
-        const message =
-          errorMessage(data, this.options.errorMessagePaths ?? DEFAULT_ERROR_PATHS) ??
-          `The service answered HTTP ${response.status}`;
-        throw new ConnectorError(kind, message, {
+        const told = errorMessage(data, this.options.errorMessagePaths ?? DEFAULT_ERROR_PATHS);
+        throw new ConnectorError(kind, told ?? `The service answered HTTP ${response.status}`, {
           ...(wait !== undefined ? { retryAfterSeconds: Math.ceil(wait / 1000) } : {}),
+          ...(told !== undefined ? { fromService: true } : {}),
         });
       }
       return {

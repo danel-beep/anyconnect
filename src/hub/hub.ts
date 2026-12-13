@@ -965,8 +965,13 @@ export class Hub {
       // Flag the account so the user sees in the panel (and gets told) that it must be reconnected.
       await this.deps.accounts.markStatus(account.id, 'needs_reauth', error.message).catch(() => {});
       const fix = await this.reconnectHint(call.principal, connector.id, account.id);
+      // The hub's instructions stay outside any marker, so the service's own words stay out of them
+      // (they are in the account's status, shown to the user in the panel).
+      const why = error.options.fromService
+        ? 'the service refused the account’s sign-in'
+        : error.message.replace(/\.+$/, '');
       return errorResult(
-        `Sign-in to ${connector.name} for account "${account.name}" stopped working: ${error.message.replace(/\.+$/, '')}. ` +
+        `Sign-in to ${connector.name} for account "${account.name}" stopped working: ${why}. ` +
           `This will not fix itself: ${fix}. Tell the user, and do not retry this account until it is signed in again.`,
         'auth',
       );
@@ -997,7 +1002,10 @@ export class Hub {
       const retry = error.options.retryAfterSeconds
         ? ` Retry after ${error.options.retryAfterSeconds} s.`
         : '';
-      return errorResult(`${error.message}${retry}`, error.kind, error.options.retryAfterSeconds);
+      const result = errorResult(`${error.message}${retry}`, error.kind, error.options.retryAfterSeconds);
+      return error.options.fromService
+        ? { ...result, error: { ...result.error!, fromService: true } }
+        : result;
     }
     if (error instanceof AppError) return errorResult(appErrorText(error));
     let ref: string;
