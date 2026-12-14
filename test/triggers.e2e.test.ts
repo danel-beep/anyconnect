@@ -909,6 +909,99 @@ describe('triggers', () => {
     }
   });
 
+  it('edits a trigger from the dashboard with the same form and rules as creating one', async () => {
+    const trigger = await create({
+      name: 'Forward',
+      when: 'message',
+      account: 'fakechat:main',
+      filter: { from: 'TYPE_SENDER' },
+      do: 'tool',
+      tool: 'demo_echo',
+      args: { message: '{{text}}' },
+      dailyLimit: 50,
+    });
+    const browser = new TestBrowser(hub.baseUrl);
+    await browser.login();
+    const list = await (await browser.request('/app/triggers')).text();
+    expect(list).toContain(`href="/app/triggers/${trigger.id}"`);
+
+    const page = await browser.request(`/app/triggers/${trigger.id}`);
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    const csrf = /name="csrf" value="([^"]+)"/.exec(html)![1]!;
+    // Filled in with what the trigger is set to.
+    expect(html).toContain('value="TYPE_SENDER"');
+    expect(html).toContain('value="demo_echo"');
+    expect(html).toMatch(/<option value="message:fakechat:main" selected/);
+    expect(html).toMatch(/name="do" value="tool" checked/);
+    expect(html).toContain('{{text}}');
+    const form = {
+      csrf,
+      enabled: 'on',
+      name: 'Forward to Steve',
+      account: 'message:fakechat:main',
+      from: 'Steve',
+      not_text: 'spam, ads',
+      do: 'tool',
+      tool: 'demo_echo',
+      args: '{"message": "Steve: {{text}}"}',
+      dailyLimit: '50',
+    };
+
+    // A broken JSON is refused and changes nothing.
+    const bad = await browser.request(`/app/triggers/${trigger.id}`, { form: { ...form, args: '{nope' } });
+    expect(bad.status).toBe(303);
+    expect(bad.headers.get('location')).toBe(`/app/triggers/${trigger.id}`);
+    expect((await hub.services.triggers.service.settings(workspaceId, trigger.id)).filter).toEqual({
+      from: 'TYPE_SENDER',
+    });
+
+    const saved = await browser.request(`/app/triggers/${trigger.id}`, { form });
+    expect(saved.status).toBe(303);
+    expect(saved.headers.get('location')).toBe(`/app/triggers#trigger-${trigger.id}`);
+    const after = await hub.services.triggers.service.settings(workspaceId, trigger.id);
+    expect(after).toMatchObject({
+      name: 'Forward to Steve',
+      enabled: true,
+      account: 'fakechat:main',
+      filter: { from: 'Steve', not_text: 'spam, ads' },
+      action: { kind: 'tool', tool: 'demo_echo', args: { message: 'Steve: {{text}}' } },
+      dailyLimit: 50,
+    });
+
+    // The editor acts: a message from Steve runs the edited action.
+    await inbound('hello there', 'Steve', 'chat-steve');
+    const [run] = await settled(trigger.id, 1);
+    expect(run!.status).toBe('done');
+    await inbound('cheap ads here', 'Steve', 'chat-steve');
+    expect(await hub.services.triggers.service.events(workspaceId, { triggerId: trigger.id })).toHaveLength(
+      1,
+    );
+
+    // Off, every account, a notification instead, no daily limit.
+    await browser.request(`/app/triggers/${trigger.id}`, {
+      form: {
+        csrf,
+        name: 'Forward to Steve',
+        account: 'message:',
+        from: 'Steve',
+        do: 'notify',
+        noLimit: 'on',
+      },
+    });
+    expect(await hub.services.triggers.service.settings(workspaceId, trigger.id)).toMatchObject({
+      enabled: false,
+      account: '',
+      filter: { from: 'Steve' },
+      action: { kind: 'notify' },
+      dailyLimit: null,
+    });
+    // Another workspace's trigger is not found.
+    const foreign = await browser.request('/app/triggers/trg_unknown');
+    expect(foreign.status).toBe(404);
+    await hub.services.db.delete(triggerEvents);
+  });
+
   it('shows the triggers and AI API pages and creates a trigger from the form', async () => {
     const browser = new TestBrowser(hub.baseUrl);
     await browser.login();

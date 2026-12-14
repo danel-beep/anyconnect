@@ -35,6 +35,22 @@ const CHECK_SCAN_MS = 20_000;
 /** How long a test waits for its run before answering (it goes on; `manyplug_trigger_runs` shows it). */
 const TEST_WAIT_MS = 45_000;
 
+/** A trigger in full, as the dashboard's edit form fills in (see `TriggerService.settings`). */
+export interface TriggerSettings {
+  id: string;
+  name: string;
+  enabled: boolean;
+  paused: string | null;
+  when: TriggerSource;
+  account: string | null;
+  /** What it watches, as the trigger list shows it. */
+  accountLabel: string;
+  filter: TriggerFilter;
+  action: TriggerAction;
+  aiKeyId: string | null;
+  dailyLimit: number | null;
+}
+
 /**
  * The workspace-facing side of triggers: create and change them from the chat tools and the
  * dashboard (one set of rules for both), and hand matches to the AI app that checks.
@@ -109,6 +125,35 @@ export class TriggerService implements WorkspaceTriggers {
   async find(workspaceId: string, ref: string): Promise<TriggerInfo> {
     const trigger = await this.deps.store.find(workspaceId, ref);
     return this.describe(trigger);
+  }
+
+  /**
+   * Everything a trigger is set to, for the dashboard's edit form (the chat tools see the shorter
+   * {@link TriggerInfo}). `account` is the picker's value: "", "service" or "service:name"; null
+   * when the watched account was removed (the form then keeps the scope as it is).
+   */
+  async settings(workspaceId: string, ref: string): Promise<TriggerSettings> {
+    const trigger = await this.deps.store.find(workspaceId, ref);
+    const accounts = await this.deps.accounts.list(workspaceId);
+    const action = trigger.spec.action;
+    let account: string | null = '';
+    if (trigger.accountIds.length) {
+      const row = accounts.find((a) => a.id === trigger.accountIds[0]);
+      account = row ? `${row.connectorId}:${row.name}` : null;
+    } else if (trigger.connectorId) account = trigger.connectorId;
+    return {
+      id: trigger.id,
+      name: trigger.name,
+      enabled: trigger.enabled,
+      paused: trigger.pausedReason,
+      when: trigger.source,
+      account,
+      accountLabel: accountsLabel(trigger, accounts),
+      filter: trigger.spec.filter,
+      action,
+      aiKeyId: trigger.aiKeyId,
+      dailyLimit: trigger.dailyRuns,
+    };
   }
 
   async create(

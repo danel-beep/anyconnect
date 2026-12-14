@@ -1,6 +1,11 @@
 import type { FC } from 'hono/jsx';
 import type { AiProviderId, TriggerEventStatus, TriggerSource } from '../db/schema.js';
-import { DEFAULT_MINUTES_BEFORE, MAX_MINUTES_BEFORE } from '../triggers/spec.js';
+import {
+  DEFAULT_DAILY_RUNS,
+  DEFAULT_MINUTES_BEFORE,
+  MAX_DAILY_RUNS,
+  MAX_MINUTES_BEFORE,
+} from '../triggers/spec.js';
 import { AppShell, Flash, PageHead, type SetupStep, SetupSteps, type ShellInfo } from './app.js';
 import type { Key } from './i18n.js';
 import type { PageCtx } from './page-context.js';
@@ -96,7 +101,7 @@ const TriggerList: FC<{ ctx: PageCtx; view: TriggersView }> = ({ ctx, view }) =>
         {view.triggers.map((tr) => {
           const on = tr.enabled && !tr.paused;
           return (
-            <li class="trigger-row">
+            <li class="trigger-row" id={`trigger-${tr.id}`}>
               <span class="grow">
                 <strong>{tr.name}</strong>{' '}
                 {on ? (
@@ -132,6 +137,13 @@ const TriggerList: FC<{ ctx: PageCtx; view: TriggersView }> = ({ ctx, view }) =>
                 ))}
               </span>
               <span class="trigger-actions">
+                <a
+                  class="btn sm"
+                  href={`/app/triggers/${encodeURIComponent(tr.id)}`}
+                  aria-label={t('triggers.edit', { name: tr.name })}
+                >
+                  <Icon name="pen" /> {t('triggers.editShort')}
+                </a>
                 <form method="post" action={`/app/triggers/${encodeURIComponent(tr.id)}/toggle`}>
                   <Hidden values={{ csrf: ctx.csrf, enabled: on ? '0' : '1' }} />
                   <button type="submit" class="sm">
@@ -195,41 +207,130 @@ const EventFeed: FC<{ ctx: PageCtx; view: TriggersView }> = ({ ctx, view }) => {
 
 const KINDS: TriggerKind[] = ['check', 'notify', 'tool', 'ai'];
 
-const NewTrigger: FC<{ ctx: PageCtx; view: TriggersView }> = ({ ctx, view }) => {
+/** Filter words the form asks for: "only when" in the open, "skip when" folded. */
+const ONLY_FIELDS = ['from', 'text', 'chat', 'subject'] as const;
+const SKIP_FIELDS = ['not_from', 'not_text', 'not_chat', 'not_subject'] as const;
+
+/**
+ * A trigger as the form shows it: a new one starts from {@link NEW_TRIGGER}, an existing one from
+ * its settings. `account` is the picker's value, `when:` plus "", "service" or "service:name".
+ */
+export interface TriggerFormValues {
+  name: string;
+  account: string;
+  /** Shown when `account` is not among the pickable accounts (removed, or cannot be read now). */
+  accountLabel?: string | undefined;
+  filter: Partial<Record<(typeof ONLY_FIELDS)[number] | (typeof SKIP_FIELDS)[number], string>> & {
+    skip_bulk?: boolean | undefined;
+    spam?: boolean | undefined;
+    minutes_before?: number | undefined;
+  };
+  do: TriggerKind;
+  task?: string | undefined;
+  tool?: string | undefined;
+  /** JSON text. */
+  args?: string | undefined;
+  aiKey?: string | null | undefined;
+  instructions?: string | undefined;
+  /** Comma-separated. */
+  tools?: string | undefined;
+  /** JSON text of the argument limits (do=ai). */
+  allow?: string | undefined;
+  askBeforeRisky: boolean;
+  notify: boolean;
+  dailyLimit: number | null;
+}
+
+const NEW_TRIGGER: TriggerFormValues = {
+  name: '',
+  account: 'message:',
+  filter: {},
+  do: 'check',
+  askBeforeRisky: true,
+  notify: true,
+  dailyLimit: DEFAULT_DAILY_RUNS,
+};
+
+/**
+ * The fields of a trigger, shared by "Create one by hand" and the edit page, so both set the same
+ * things the chat tools do (`manyplug_create_trigger` / `manyplug_update_trigger`).
+ */
+const TriggerFields: FC<{ ctx: PageCtx; view: TriggerFormContext; value: TriggerFormValues }> = ({
+  ctx,
+  view,
+  value: v,
+}) => {
   const { t } = ctx;
+  const sources = [
+    { value: 'message:', label: t('triggers.allMessages') },
+    { value: 'mail:', label: t('triggers.allMail') },
+    { value: 'calendar:', label: t('triggers.allCalendars') },
+    ...view.accounts.map((a) => ({ value: `${a.when}:${a.value}`, label: a.label })),
+  ];
+  if (!sources.some((s) => s.value === v.account))
+    sources.unshift({ value: v.account, label: v.accountLabel ?? v.account });
+  const skipOpen = SKIP_FIELDS.some((f) => v.filter[f]) || Boolean(v.filter.skip_bulk || v.filter.spam);
   return (
-    <Fold id="new" icon="pen" title={t('triggers.manual')} sub={t('triggers.manualSub')}>
-      <form method="post" action="/app/triggers" class="trigger-form">
-        <Hidden values={{ csrf: ctx.csrf }} />
+    <>
+      <div class="grid-2 tight">
+        <div>
+          <label for="tr-name">{t('triggers.name')}</label>
+          <input
+            id="tr-name"
+            type="text"
+            name="name"
+            required
+            maxlength={80}
+            value={v.name}
+            placeholder={t('triggers.namePlaceholder')}
+          />
+        </div>
+        <div>
+          <label for="tr-account">{t('triggers.source')}</label>
+          <select id="tr-account" name="account">
+            {sources.map((s) => (
+              <option value={s.value} selected={s.value === v.account}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <fieldset class="trigger-filter">
+        <legend>{t('triggers.filter')}</legend>
+        <p class="hint">{t('triggers.filterHint')}</p>
         <div class="grid-2 tight">
+          {ONLY_FIELDS.map((field) => (
+            <div>
+              <label for={`tr-${field}`}>{t(`triggers.filter.${field}` as Key)}</label>
+              <input
+                id={`tr-${field}`}
+                type="text"
+                name={field}
+                maxlength={300}
+                value={v.filter[field] ?? ''}
+                placeholder={t(`triggers.filter.${field}Placeholder` as Key)}
+              />
+            </div>
+          ))}
           <div>
-            <label for="tr-name">{t('triggers.name')}</label>
+            <label for="tr-before">{t('triggers.filter.minutes_before')}</label>
             <input
-              id="tr-name"
-              type="text"
-              name="name"
-              required
-              maxlength={80}
-              placeholder={t('triggers.namePlaceholder')}
+              id="tr-before"
+              type="number"
+              name="minutesBefore"
+              min={0}
+              max={MAX_MINUTES_BEFORE}
+              value={v.filter.minutes_before === undefined ? '' : String(v.filter.minutes_before)}
+              placeholder={t('triggers.filter.minutes_beforePlaceholder', { n: DEFAULT_MINUTES_BEFORE })}
             />
           </div>
-          <div>
-            <label for="tr-account">{t('triggers.source')}</label>
-            <select id="tr-account" name="account">
-              <option value="message:">{t('triggers.allMessages')}</option>
-              <option value="mail:">{t('triggers.allMail')}</option>
-              <option value="calendar:">{t('triggers.allCalendars')}</option>
-              {view.accounts.map((a) => (
-                <option value={`${a.when}:${a.value}`}>{a.label}</option>
-              ))}
-            </select>
-          </div>
         </div>
-        <fieldset class="trigger-filter">
-          <legend>{t('triggers.filter')}</legend>
-          <p class="hint">{t('triggers.filterHint')}</p>
+        <details class="trigger-skip" open={skipOpen}>
+          <summary>{t('triggers.skip')}</summary>
+          <p class="hint">{t('triggers.skipHint')}</p>
           <div class="grid-2 tight">
-            {(['from', 'text', 'chat', 'subject'] as const).map((field) => (
+            {SKIP_FIELDS.map((field) => (
               <div>
                 <label for={`tr-${field}`}>{t(`triggers.filter.${field}` as Key)}</label>
                 <input
@@ -237,121 +338,163 @@ const NewTrigger: FC<{ ctx: PageCtx; view: TriggersView }> = ({ ctx, view }) => 
                   type="text"
                   name={field}
                   maxlength={300}
-                  placeholder={t(`triggers.filter.${field}Placeholder` as Key)}
+                  value={v.filter[field] ?? ''}
                 />
               </div>
             ))}
-            <div>
-              <label for="tr-before">{t('triggers.filter.minutes_before')}</label>
-              <input
-                id="tr-before"
-                type="number"
-                name="minutesBefore"
-                min={0}
-                max={MAX_MINUTES_BEFORE}
-                placeholder={t('triggers.filter.minutes_beforePlaceholder', { n: DEFAULT_MINUTES_BEFORE })}
-              />
-            </div>
           </div>
-        </fieldset>
-        <fieldset class="choice-list">
-          <legend>{t('triggers.action')}</legend>
-          {KINDS.map((kind) => (
-            <label class="choice">
-              <input type="radio" name="do" value={kind} checked={kind === 'check'} />
-              <span>
-                <strong>{t(`triggers.do.${kind}` as Key)}</strong>
-                <span class="small muted">{t(`triggers.do.${kind}Hint` as Key)}</span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-        <div class="trigger-more for-check">
-          <label for="tr-task">{t('triggers.task')}</label>
-          <input
-            id="tr-task"
-            type="text"
-            name="task"
-            maxlength={1000}
-            placeholder={t('triggers.taskPlaceholder')}
-          />
-          <p class="hint">{t('triggers.taskHint')}</p>
-        </div>
-        <div class="trigger-more for-notify">
-          <p class="hint">{view.hasTelegram ? t('triggers.notifyReady') : t('triggers.notifyNoTelegram')}</p>
-        </div>
-        <div class="trigger-more for-tool">
-          <label for="tr-tool">{t('triggers.tool')}</label>
-          <input
-            id="tr-tool"
-            type="text"
-            name="tool"
-            maxlength={100}
-            placeholder="telegram_send"
-            spellcheck={false}
-          />
-          <label for="tr-args">{t('triggers.args')}</label>
-          <textarea
-            id="tr-args"
-            name="args"
-            maxlength={4000}
-            spellcheck={false}
-            placeholder={'{"chat": "@me", "text": "{{from}}: {{text}}"}'}
-          />
-          <p class="hint">{t('triggers.argsHint')}</p>
-        </div>
-        <div class="trigger-more for-ai">
-          {view.keys.length ? (
-            <>
-              <label for="tr-key">{t('triggers.key')}</label>
-              <select id="tr-key" name="aiKey">
-                {view.keys.map((k) => (
-                  <option value={k.id}>{k.label}</option>
-                ))}
-              </select>
-            </>
-          ) : (
-            <div class="notice">
-              {t('triggers.noKey')}{' '}
-              <a href="/app/ai">
-                <strong>{t('triggers.addKey')}</strong>
-              </a>
-            </div>
-          )}
-          <label for="tr-instructions">{t('triggers.instructions')}</label>
-          <textarea
-            id="tr-instructions"
-            name="instructions"
-            maxlength={4000}
-            placeholder={t('triggers.instructionsPlaceholder')}
-          />
-          <label for="tr-tools">{t('triggers.tools')}</label>
-          <input
-            id="tr-tools"
-            type="text"
-            name="tools"
-            maxlength={1000}
-            spellcheck={false}
-            placeholder="telegram_read_chat, telegram_send"
-          />
-          <p class="hint">{t('triggers.toolsHint')}</p>
-          <label class="check-label" for="tr-ask">
-            <input id="tr-ask" type="checkbox" name="askBeforeRisky" checked /> {t('triggers.askBeforeRisky')}
+          <label class="check-label" for="tr-skip-bulk">
+            <input id="tr-skip-bulk" type="checkbox" name="skip_bulk" checked={Boolean(v.filter.skip_bulk)} />{' '}
+            {t('triggers.filter.skip_bulk')} <span class="muted">{t('triggers.mailOnly')}</span>
           </label>
-          <label class="check-label" for="tr-notify">
-            <input id="tr-notify" type="checkbox" name="notify" checked /> {t('triggers.notifySummary')}
+          <label class="check-label" for="tr-spam">
+            <input id="tr-spam" type="checkbox" name="spam" checked={Boolean(v.filter.spam)} />{' '}
+            {t('triggers.filter.spam')} <span class="muted">{t('triggers.mailOnly')}</span>
           </label>
-        </div>
-        <div class="grid-2 tight">
-          <div>
-            <label for="tr-limit">{t('triggers.limit')}</label>
-            <input id="tr-limit" type="number" name="dailyLimit" min={1} max={100000} value="200" />
+        </details>
+      </fieldset>
+      <fieldset class="choice-list">
+        <legend>{t('triggers.action')}</legend>
+        {KINDS.map((kind) => (
+          <label class="choice">
+            <input type="radio" name="do" value={kind} checked={kind === v.do} />
+            <span>
+              <strong>{t(`triggers.do.${kind}` as Key)}</strong>
+              <span class="small muted">{t(`triggers.do.${kind}Hint` as Key)}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <div class="trigger-more for-check">
+        <label for="tr-task">{t('triggers.task')}</label>
+        <input
+          id="tr-task"
+          type="text"
+          name="task"
+          maxlength={1000}
+          value={v.task ?? ''}
+          placeholder={t('triggers.taskPlaceholder')}
+        />
+        <p class="hint">{t('triggers.taskHint')}</p>
+      </div>
+      <div class="trigger-more for-notify">
+        <p class="hint">{view.hasTelegram ? t('triggers.notifyReady') : t('triggers.notifyNoTelegram')}</p>
+      </div>
+      <div class="trigger-more for-tool">
+        <label for="tr-tool">{t('triggers.tool')}</label>
+        <input
+          id="tr-tool"
+          type="text"
+          name="tool"
+          maxlength={100}
+          value={v.tool ?? ''}
+          placeholder="telegram_send"
+          spellcheck={false}
+        />
+        <label for="tr-args">{t('triggers.args')}</label>
+        <textarea
+          id="tr-args"
+          name="args"
+          maxlength={4000}
+          spellcheck={false}
+          placeholder={'{"chat": "@me", "text": "{{from}}: {{text}}"}'}
+        >
+          {v.args ?? ''}
+        </textarea>
+        <p class="hint">{t('triggers.argsHint')}</p>
+      </div>
+      <div class="trigger-more for-ai">
+        {view.keys.length ? (
+          <>
+            <label for="tr-key">{t('triggers.key')}</label>
+            <select id="tr-key" name="aiKey">
+              {view.keys.map((k) => (
+                <option value={k.id} selected={k.id === v.aiKey}>
+                  {k.label}
+                </option>
+              ))}
+            </select>
+          </>
+        ) : (
+          <div class="notice">
+            {t('triggers.noKey')}{' '}
+            <a href="/app/ai">
+              <strong>{t('triggers.addKey')}</strong>
+            </a>
           </div>
-          <label class="check-label trigger-nolimit" for="tr-nolimit">
-            <input id="tr-nolimit" type="checkbox" name="noLimit" /> {t('triggers.noLimit')}
-          </label>
+        )}
+        <label for="tr-instructions">{t('triggers.instructions')}</label>
+        <textarea
+          id="tr-instructions"
+          name="instructions"
+          maxlength={4000}
+          placeholder={t('triggers.instructionsPlaceholder')}
+        >
+          {v.instructions ?? ''}
+        </textarea>
+        <label for="tr-tools">{t('triggers.tools')}</label>
+        <input
+          id="tr-tools"
+          type="text"
+          name="tools"
+          maxlength={1000}
+          value={v.tools ?? ''}
+          spellcheck={false}
+          placeholder="telegram_read_chat, telegram_send"
+        />
+        <p class="hint">{t('triggers.toolsHint')}</p>
+        <label for="tr-allow">{t('triggers.allow')}</label>
+        <textarea
+          id="tr-allow"
+          name="allow"
+          maxlength={4000}
+          spellcheck={false}
+          placeholder={'{"telegram_send": {"chat": ["@me"]}}'}
+        >
+          {v.allow ?? ''}
+        </textarea>
+        <p class="hint">{t('triggers.allowHint')}</p>
+        <label class="check-label" for="tr-ask">
+          <input id="tr-ask" type="checkbox" name="askBeforeRisky" checked={v.askBeforeRisky} />{' '}
+          {t('triggers.askBeforeRisky')}
+        </label>
+        <label class="check-label" for="tr-notify">
+          <input id="tr-notify" type="checkbox" name="notify" checked={v.notify} />{' '}
+          {t('triggers.notifySummary')}
+        </label>
+      </div>
+      <div class="grid-2 tight">
+        <div>
+          <label for="tr-limit">{t('triggers.limit')}</label>
+          <input
+            id="tr-limit"
+            type="number"
+            name="dailyLimit"
+            min={1}
+            max={MAX_DAILY_RUNS}
+            value={String(v.dailyLimit ?? DEFAULT_DAILY_RUNS)}
+          />
         </div>
-        <p class="hint">{t('triggers.limitHint')}</p>
+        <label class="check-label trigger-nolimit" for="tr-nolimit">
+          <input id="tr-nolimit" type="checkbox" name="noLimit" checked={v.dailyLimit === null} />{' '}
+          {t('triggers.noLimit')}
+        </label>
+      </div>
+      <p class="hint">{t('triggers.limitHint')}</p>
+    </>
+  );
+};
+
+/** What the trigger form offers to pick from. */
+type TriggerFormContext = Pick<TriggersView, 'accounts' | 'keys' | 'hasTelegram'>;
+
+const NewTrigger: FC<{ ctx: PageCtx; view: TriggersView }> = ({ ctx, view }) => {
+  const { t } = ctx;
+  return (
+    <Fold id="new" icon="pen" title={t('triggers.manual')} sub={t('triggers.manualSub')}>
+      <form method="post" action="/app/triggers" class="trigger-form">
+        <Hidden values={{ csrf: ctx.csrf }} />
+        <TriggerFields ctx={ctx} view={view} value={NEW_TRIGGER} />
         <div class="actions start">
           <button type="submit" class="primary">
             <Icon name="plus" /> {t('triggers.create')}
@@ -359,6 +502,58 @@ const NewTrigger: FC<{ ctx: PageCtx; view: TriggersView }> = ({ ctx, view }) => 
         </div>
       </form>
     </Fold>
+  );
+};
+
+export interface TriggerEditView extends TriggerFormContext {
+  id: string;
+  value: TriggerFormValues;
+  /** On and not paused: the "On" box starts ticked. */
+  on: boolean;
+  paused: boolean;
+  flash?: { kind: 'ok' | 'bad'; text: string } | undefined;
+}
+
+/** `/app/triggers/:id`: the same form as "Create one by hand", filled in with the trigger. */
+export const TriggerEditPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: TriggerEditView }> = ({
+  ctx,
+  shell,
+  view,
+}) => {
+  const { t } = ctx;
+  const base = `/app/triggers/${encodeURIComponent(view.id)}`;
+  return (
+    <AppShell ctx={ctx} shell={shell} section="triggers" title={view.value.name}>
+      <PageHead
+        crumbs={
+          <>
+            <a href="/app/triggers">{t('triggers.title')}</a> / {view.value.name}
+          </>
+        }
+        title={t('triggers.editTitle')}
+        sub={t('triggers.editSub')}
+      />
+      <Flash flash={view.flash} />
+      <section class="card">
+        <form method="post" action={base} class="trigger-form" id="trigger-edit">
+          <Hidden values={{ csrf: ctx.csrf }} />
+          <label class="check-label trigger-enabled" for="tr-enabled">
+            <input id="tr-enabled" type="checkbox" name="enabled" checked={view.on} />{' '}
+            <strong>{t('triggers.enabled')}</strong>
+            {view.paused ? <span class="small muted"> · {t('triggers.pausedWhy')}</span> : null}
+          </label>
+          <TriggerFields ctx={ctx} view={view} value={view.value} />
+          <div class="actions start">
+            <button type="submit" class="primary">
+              <Icon name="check" /> {t('triggers.save')}
+            </button>
+            <a class="btn" href="/app/triggers">
+              {t('triggers.cancel')}
+            </a>
+          </div>
+        </form>
+      </section>
+    </AppShell>
   );
 };
 
