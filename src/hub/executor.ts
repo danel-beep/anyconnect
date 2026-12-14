@@ -17,7 +17,7 @@ import type { ExecResult } from './result.js';
  * account) through the same ordered chain of stages:
  *
  *   audit → meter → quota → policy → risk → exposure → automation → confirm → approvals → limits → circuit →
- *   identity → idempotency → untrusted → shape → invoke
+ *   backoff → identity → idempotency → untrusted → shape → invoke
  *
  * Each stage is a middleware `(call, next) => result`: it may inspect the call, short-circuit with
  * its own result (a policy denial), call `next()` more than once (a retry) or post-process the
@@ -46,6 +46,8 @@ export const STAGE_ORDER = [
   'limits',
   /** Fails fast while a service keeps failing for an account (circuit breaker). */
   'circuit',
+  /** Waits out a service's "slow down" (429 + Retry-After) instead of calling it again meanwhile. */
+  'backoff',
   /** Fills in a missing account identity (mailbox address) after a successful call. */
   'identity',
   /** Suppresses accidental duplicates of non-idempotent writes. */

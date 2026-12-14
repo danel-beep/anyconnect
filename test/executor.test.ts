@@ -13,6 +13,7 @@ import { type CallContext, Executor, type Middleware, STAGE_ORDER } from '../src
 import { MemoryIdempotencyStore } from '../src/hub/idempotency.js';
 import { dataResult, type ExecResult, errorResult } from '../src/hub/result.js';
 import { automationStage } from '../src/hub/stages/automation.js';
+import { backoffStage } from '../src/hub/stages/backoff.js';
 import { circuitStage } from '../src/hub/stages/circuit.js';
 import { idempotencyStage } from '../src/hub/stages/idempotency.js';
 import { limitsStage } from '../src/hub/stages/limits.js';
@@ -20,6 +21,7 @@ import { riskStage } from '../src/hub/stages/risk.js';
 import { shapeStage } from '../src/hub/stages/shape.js';
 import { CircuitBreaker } from '../src/lib/circuit-breaker.js';
 import { RateLimiter } from '../src/lib/rate-limit.js';
+import { ServiceBackoff } from '../src/lib/service-backoff.js';
 
 const svc = defineConnector({
   id: 'svc',
@@ -408,6 +410,91 @@ describe('circuit breaker', () => {
     expect(calls).toBe(2);
     expect(first.audit.outcome).toBe('circuit_open');
     expect(result.isError).toBe(true);
+    limiter.close();
+  });
+});
+
+describe('service backoff', () => {
+  it('pauses as long as the service asked, else a guess that doubles, and forgets after a success', () => {
+    let now = 0;
+    const backoff = new ServiceBackoff({
+      baseMs: 1_000,
+      maxGuessMs: 4_000,
+      maxPauseMs: 60_000,
+      now: () => now,
+    });
+    expect(backoff.remainingMs('a')).toBe(0);
+    expect(backoff.slowDown('a', 30_000)).toBe(30_000);
+    expect(backoff.remainingMs('a')).toBe(30_000);
+    expect(backoff.remainingMs('b')).toBe(0); // other accounts are not affected
+    // A daily quota's "tomorrow" is kept to the longest pause.
+    expect(backoff.slowDown('a', 86_400_000)).toBe(60_000);
+    backoff.clear('a');
+    expect([1, 2, 3, 4].map(() => backoff.slowDown('a'))).toEqual([1_000, 2_000, 4_000, 4_000]);
+    now = 4_000;
+    expect(backoff.remainingMs('a')).toBe(0);
+    backoff.clear('a');
+    expect(backoff.slowDown('a')).toBe(1_000);
+  });
+
+  it('keeps calls away from an account until the wait is over, and waits out a short one', async () => {
+    const backoff = new ServiceBackoff();
+    let calls = 0;
+    let answer: ExecResult = errorResult('Too many requests', 'rate_limited', 30);
+    const executor = new Executor({ backoff: backoffStage(backoff, { maxWaitMs: 200 }) }, async () => {
+      calls++;
+      return answer;
+    });
+    expect((await executor.execute(call('read'))).error).toMatchObject({ kind: 'rate_limited' });
+    const held = call('read');
+    const result = await executor.execute(held);
+    expect(calls).toBe(1);
+    expect(held.audit.outcome).toBe('rate_limited');
+    expect(result.error).toEqual({ kind: 'rate_limited', retryAfterSeconds: 30 });
+    expect(JSON.stringify(result.content)).toMatch(
+      /Svc asked .* to wait .*account \\"main\\".*Retry after 30 s/,
+    );
+    // Another account of the same service still goes through.
+    answer = dataResult('ok');
+    const other = call(
+      'read',
+      {},
+      { account: { id: 'acc_2', name: 'b', label: 'B', description: null, identity: null } },
+    );
+    expect((await executor.execute(other)).isError).toBeFalsy();
+
+    // A short pause (a 503 that says "in a moment") is waited out, then the call goes through.
+    backoff.clear('acct:acc_1');
+    answer = errorResult('Busy', 'upstream', 0.1);
+    await executor.execute(call('read'));
+    answer = dataResult('ok');
+    const started = Date.now();
+    expect((await executor.execute(call('read'))).isError).toBeFalsy();
+    expect(Date.now() - started).toBeGreaterThanOrEqual(90);
+    expect(backoff.remainingMs('acct:acc_1')).toBe(0);
+  });
+
+  it('asks a service that said "slow down" again once, and only when it said how long', async () => {
+    const limiter = new RateLimiter();
+    let calls = 0;
+    let answer: ExecResult = errorResult('Too many requests', 'rate_limited');
+    const executor = new Executor(
+      {
+        limits: limitsStage({ rateLimiter: limiter, backoffMs: 1 }),
+        backoff: backoffStage(new ServiceBackoff({ baseMs: 1 })),
+      },
+      async () => {
+        calls++;
+        return answer;
+      },
+    );
+    await executor.execute(call('read'));
+    expect(calls).toBe(1);
+    calls = 0;
+    answer = errorResult('Too many requests', 'rate_limited', 0.05);
+    const account = { id: 'acc_3', name: 'c', label: 'C', description: null, identity: null };
+    await executor.execute(call('read', {}, { account }));
+    expect(calls).toBe(2);
     limiter.close();
   });
 });

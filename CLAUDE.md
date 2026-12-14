@@ -101,7 +101,7 @@ executor, call resolution · `core/` users, accounts, auth, teams, vaults · `co
 - `src/hub/catalog.ts` decides what the AI sees; keep it a pure function and covered by tests.
 - `src/hub/hub.ts` resolves calls; every connector call runs through the stage chain in
   `src/hub/executor.ts` (audit → meter → quota → policy → risk → exposure → automation → confirm → approvals → limits → circuit →
-  identity → idempotency → untrusted → shape → invoke). New cross-cutting rules are new stages, not code in `hub.ts`.
+  backoff → identity → idempotency → untrusted → shape → invoke). New cross-cutting rules are new stages, not code in `hub.ts`.
   Connectors throw `ConnectorError` for user-safe errors.
 - Unexpected errors go through `services.ops.errors.capture()` (scrubbed, grouped, shown in the admin
   panel, optionally Sentry), never a bare `logger.error`; see `docs/OPERATIONS.md`.

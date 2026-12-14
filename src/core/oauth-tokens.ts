@@ -25,6 +25,21 @@ import { VaultLockedError } from './vaults.js';
 
 /** Refresh this long before expiry so a token never expires in the middle of a call. */
 const REFRESH_MARGIN_MS = 2 * 60_000;
+/**
+ * How long one refresh may take. It runs on its own clock, not on the call that started it: the
+ * provider may rotate the refresh token the moment it gets the request, so a refresh cut short by a
+ * cancelled call would lose the only refresh token that still works.
+ */
+const REFRESH_TIMEOUT_MS = 20_000;
+/** An access token that still works this long is used as it is when the provider cannot refresh it. */
+const STILL_VALID_MS = 10_000;
+/**
+ * After a refresh failed for a passing reason (provider down, rate-limited, slow) the next attempt
+ * waits: what the provider asked for (Retry-After, at most `COOLDOWN_MAX_MS`), else 5 s doubling
+ * with each failure in a row. Calls meanwhile get the same answer at once instead of all asking.
+ */
+const COOLDOWN_BASE_MS = 5_000;
+const COOLDOWN_MAX_MS = 15 * 60_000;
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
@@ -39,6 +54,8 @@ export const IDLE_AFTER_MS = 7 * 86_400_000;
 
 export class TokenManager {
   private readonly inflight = new Map<string, Promise<TokenSet>>();
+  /** Accounts whose last refresh failed for a passing reason, and until when they wait. */
+  private readonly cooldowns = new Map<string, Cooldown>();
 
   constructor(
     private readonly deps: {
@@ -80,6 +97,7 @@ export class TokenManager {
       .insert(accountOauth)
       .values({ accountId, ...values })
       .onConflictDoUpdate({ target: accountOauth.accountId, set: values });
+    this.cooldowns.delete(accountId);
   }
 
   async load(
@@ -136,8 +154,16 @@ export class TokenManager {
     if (!stored) return undefined;
     const provider = resolveProvider(connector.oauth);
     let tokens = stored.tokens;
-    if (tokens.expiresAt !== undefined && tokens.expiresAt - Date.now() < REFRESH_MARGIN_MS) {
-      tokens = await this.refresh(account, provider, tokens.accessToken, signal, connector);
+    const expiresAt = tokens.expiresAt;
+    if (expiresAt !== undefined && expiresAt - Date.now() < REFRESH_MARGIN_MS) {
+      try {
+        tokens = await this.refresh(account, provider, tokens.accessToken, signal, connector);
+      } catch (error) {
+        // The provider cannot refresh right now (down, rate-limited), but the token in hand works
+        // for a while yet: the call goes ahead with it rather than failing a refresh it did not need.
+        const passing = error instanceof ConnectorError && error.kind !== 'auth';
+        if (!passing || signal.aborted || expiresAt - Date.now() < STILL_VALID_MS) throw error;
+      }
     }
     const manager = this;
     return {
@@ -176,16 +202,59 @@ export class TokenManager {
     signal: AbortSignal,
     connector: ConnectorDefinition,
   ): Promise<TokenSet> {
-    const running = this.inflight.get(account.id);
-    if (running) return running;
+    let running = this.inflight.get(account.id);
+    if (!running) {
+      const cooldown = this.cooldowns.get(account.id);
+      running =
+        cooldown && cooldown.until > Date.now()
+          ? this.duringCooldown(account.id, staleAccessToken, cooldown)
+          : this.startRefresh(account, provider, staleAccessToken, connector);
+    }
+    // The caller stops waiting when its call ends; the refresh itself carries on (see REFRESH_TIMEOUT_MS).
+    return untilAborted(running, signal);
+  }
+
+  /** Waits for the refreshes in flight, so what a provider already rotated is stored (shutdown). */
+  async settle(): Promise<void> {
+    await Promise.allSettled([...this.inflight.values()]);
+  }
+
+  private startRefresh(
+    account: { id: string; workspaceId: string },
+    provider: OAuthProviderSpec,
+    staleAccessToken: string | undefined,
+    connector: ConnectorDefinition,
+  ): Promise<TokenSet> {
     // A refresh keeps a database connection (the row lock) while it waits for the provider. When
     // many accounts need one in the same moment, or a provider answers slowly, they take turns
     // here instead of taking every connection of the pool.
     const slots = this.deps.refreshSlots;
+    const signal = AbortSignal.timeout(REFRESH_TIMEOUT_MS);
     const locked = () => this.refreshLocked(account, provider, staleAccessToken, signal, connector);
     const promise = (slots ? slots.run(locked) : locked()).finally(() => this.inflight.delete(account.id));
+    // Every caller may have stopped waiting by the time it fails: that is not an unhandled error.
+    promise.catch(() => {});
     this.inflight.set(account.id, promise);
     return promise;
+  }
+
+  /**
+   * The provider asked to wait (or failed a moment ago): no request now. Another instance may have
+   * refreshed meanwhile, so the stored tokens are used when they are newer and fresh.
+   */
+  private async duringCooldown(accountId: string, staleAccessToken: string | undefined, cooldown: Cooldown) {
+    const stored = await this.load(accountId);
+    const current = stored?.tokens;
+    if (
+      current &&
+      staleAccessToken !== undefined &&
+      current.accessToken !== staleAccessToken &&
+      (current.expiresAt === undefined || current.expiresAt - Date.now() > REFRESH_MARGIN_MS)
+    )
+      return current;
+    throw new ConnectorError(cooldown.kind, cooldown.message, {
+      retryAfterSeconds: Math.max(1, Math.ceil((cooldown.until - Date.now()) / 1000)),
+    });
   }
 
   private async refreshLocked(
@@ -241,25 +310,28 @@ export class TokenManager {
           code: protocol?.code ?? (error as Error).name,
           ...(protocol?.status ? { status: protocol.status } : {}),
         };
-        failure = protocol?.grantInvalid
-          ? {
-              error: new ConnectorError(
-                'auth',
-                `${provider.name} no longer accepts this connection: ${message}`,
-              ),
-              grantInvalid: true,
-              message,
-              ...detail,
-            }
-          : {
-              error: new ConnectorError(
-                'upstream',
-                `Could not refresh the ${provider.name} token: ${message}`,
-              ),
-              grantInvalid: false,
-              message,
-              ...detail,
-            };
+        if (protocol?.grantInvalid) {
+          failure = {
+            error: new ConnectorError(
+              'auth',
+              `${provider.name} no longer accepts this connection: ${message}`,
+            ),
+            grantInvalid: true,
+            message,
+            ...detail,
+          };
+          return undefined;
+        }
+        // A passing failure: wait before the next attempt, as long as the provider asked if it did.
+        const kind = protocol?.status === 429 ? 'rate_limited' : 'upstream';
+        const text = `Could not refresh the ${provider.name} token: ${message}`;
+        const waitMs = this.coolDown(account.id, kind, text, protocol?.retryAfterMs);
+        failure = {
+          error: new ConnectorError(kind, text, { retryAfterSeconds: Math.ceil(waitMs / 1000) }),
+          grantInvalid: false,
+          message,
+          ...detail,
+        };
         return undefined;
       }
     });
@@ -289,6 +361,27 @@ export class TokenManager {
       'OAuth token refresh failed',
     );
     throw error;
+  }
+
+  /** Remembers a passing refresh failure; returns how long the account waits before the next try. */
+  private coolDown(
+    accountId: string,
+    kind: Cooldown['kind'],
+    message: string,
+    retryAfterMs?: number,
+  ): number {
+    const now = Date.now();
+    const failures = (this.cooldowns.get(accountId)?.failures ?? 0) + 1;
+    const waitMs = Math.min(
+      retryAfterMs !== undefined ? Math.max(retryAfterMs, 1_000) : COOLDOWN_BASE_MS * 2 ** (failures - 1),
+      COOLDOWN_MAX_MS,
+    );
+    // Accounts that were never retried (removed, idle) are forgotten once their wait is over.
+    if (this.cooldowns.size >= 1_000) {
+      for (const [id, entry] of this.cooldowns) if (entry.until <= now) this.cooldowns.delete(id);
+    }
+    this.cooldowns.set(accountId, { until: now + waitMs, failures, kind, message });
+    return waitMs;
   }
 
   /**
@@ -383,4 +476,22 @@ export class TokenManager {
       signal: AbortSignal.timeout(5000),
     });
   }
+}
+
+interface Cooldown {
+  until: number;
+  /** Failed refreshes in a row; the wait doubles with each. */
+  failures: number;
+  kind: 'rate_limited' | 'upstream';
+  message: string;
+}
+
+/** `promise`, or the signal's reason as soon as it aborts (the work behind the promise goes on). */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
 }

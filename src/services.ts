@@ -64,6 +64,7 @@ import { createNetworkPolicy, type NetworkPolicy } from './lib/network.js';
 import { RateLimiter } from './lib/rate-limit.js';
 import { S3Client } from './lib/s3.js';
 import type { safeFetch } from './lib/safe-fetch.js';
+import { ServiceBackoff } from './lib/service-backoff.js';
 import { createLogger, type Logger } from './logger.js';
 import { createMailer, type Mailer } from './mail/mailer.js';
 import { createHubMcpHandler, createVisitorMcpHandler } from './mcp/handler.js';
@@ -233,6 +234,8 @@ export interface Services {
   /** In Postgres: attempts on secrets, sign-ups and limits counted over hours (shared, restart-proof). */
   sharedLimiter: SharedRateLimiter;
   circuitBreaker: CircuitBreaker;
+  /** Per-process, in memory: a service's "slow down" (429 + Retry-After) per account. */
+  serviceBackoff: ServiceBackoff;
   idempotency: IdempotencyStore;
   mcp: McpHttpHandler;
   messaging: Messaging;
@@ -476,6 +479,7 @@ export function createServices(
   const sharedLimiter = new SharedRateLimiter(db);
   const leases = new WorkLeases(db);
   const circuitBreaker = new CircuitBreaker();
+  const serviceBackoff = new ServiceBackoff();
   const idempotency = new MemoryIdempotencyStore();
 
   // Security layer: who may do what, confirmations, undo windows.
@@ -741,6 +745,7 @@ export function createServices(
     },
     rateLimiter,
     circuitBreaker,
+    serviceBackoff,
     idempotency,
     errors: ops.errors,
     toolTimeoutMs: config.toolTimeoutMs,
@@ -910,6 +915,7 @@ export function createServices(
     rateLimiter,
     sharedLimiter,
     circuitBreaker,
+    serviceBackoff,
     idempotency,
     mcp,
     messaging,
@@ -927,6 +933,8 @@ export function createServices(
       await jobs.stop();
       await mcp.close();
       await visitorMcp?.close();
+      // A refresh the provider already answered is stored before the pool closes (rotated tokens).
+      await tokens.settle();
       await network.close();
       await ops.close();
       await database.close();

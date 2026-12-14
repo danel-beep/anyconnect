@@ -55,8 +55,35 @@ export class FakeInternet {
       this.unrouted.push(`${request.method} ${url.origin}${url.pathname}`);
       throw new TypeError(`fetch failed: ${url.host} is not served by the fake internet`);
     }
-    return handler(request);
+    // Like a real fetch: an abort rejects at once, while the service carries on with what it was
+    // sent (a token endpoint that already rotated the refresh token, a send that went out).
+    const { signal } = request;
+    signal.throwIfAborted();
+    const answer = Promise.resolve(handler(request));
+    return new Promise<Response>((resolve, reject) => {
+      const onAbort = () => reject(signal.reason);
+      signal.addEventListener('abort', onAbort, { once: true });
+      answer.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+    });
   };
+
+  /**
+   * Puts `wrap` in front of what serves `host`: it gets each request and the service itself
+   * (`forward`), so a test can delay, fail or rate-limit some requests and pass the rest on.
+   * Returns a function that takes it away again.
+   */
+  intercept(
+    host: string,
+    wrap: (request: Request, forward: Handler) => Response | Promise<Response>,
+  ): () => void {
+    const key = host.toLowerCase();
+    const service = this.hosts.get(key);
+    if (!service) throw new Error(`${host} is not served by the fake internet`);
+    this.hosts.set(key, (request) => wrap(request, service));
+    return () => {
+      this.hosts.set(key, service);
+    };
+  }
 
   /** A drop-in for the hub's `NetworkPolicy` (one per hub: closing a hub closes its sockets). */
   network(): NetworkPolicy {

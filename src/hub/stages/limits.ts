@@ -75,6 +75,10 @@ export function limitsStage(options: LimitsOptions): Middleware {
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       const kind = result.error?.kind;
       if (!result.isError || !kind || !TRANSIENT.has(kind) || !call.meta.idempotent) break;
+      // A service that said "slow down" is asked again once, and only when it said how long to
+      // wait: the connector's client already retried a short 429, and guessing more only adds load
+      // to a service that asked for less (the `backoff` stage keeps the next calls away).
+      if (kind === 'rate_limited' && (attempt > 1 || !result.error?.retryAfterSeconds)) break;
       const delay = result.error?.retryAfterSeconds
         ? result.error.retryAfterSeconds * 1000
         : backoffMs * 2 ** (attempt - 1);

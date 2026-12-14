@@ -281,6 +281,48 @@ describe('HTTP manifest connectors', () => {
     });
   });
 
+  it('tells a 403 that means "too many requests" from one that means "not allowed"', async () => {
+    const statuses: Response[] = [
+      // Google: a usage-limit reason under a 403.
+      json(
+        {
+          error: {
+            code: 403,
+            message: 'User Rate Limit Exceeded',
+            errors: [{ domain: 'usageLimits', reason: 'userRateLimitExceeded' }],
+          },
+        },
+        { status: 403 },
+      ),
+      // GitHub: the hourly quota is spent; it comes back at x-ratelimit-reset.
+      json(
+        { message: 'API rate limit exceeded' },
+        {
+          status: 403,
+          headers: {
+            'x-ratelimit-remaining': '0',
+            'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 600),
+          },
+        },
+      ),
+      // GitHub's secondary limit: a 403 with Retry-After.
+      json(
+        { message: 'You have exceeded a secondary rate limit' },
+        { status: 403, headers: { 'retry-after': '60' } },
+      ),
+      json({ error: { detail: 'Not your project' } }, { status: 403 }),
+    ];
+    const { fetch } = fakeFetch(() => statuses.shift()!);
+    const ctx = context(fetch, { credentials: { apiKey: 'k' } });
+    const attempt = () => run(connector, 'list_tasks', { project_id: 'p1' }, ctx).catch((e) => e);
+    expect(await attempt()).toMatchObject({ kind: 'rate_limited' });
+    const quota = await attempt();
+    expect(quota).toMatchObject({ kind: 'rate_limited' });
+    expect(quota.options.retryAfterSeconds).toBeGreaterThan(590);
+    expect(await attempt()).toMatchObject({ kind: 'rate_limited', options: { retryAfterSeconds: 60 } });
+    expect(await attempt()).toMatchObject({ kind: 'permission', message: 'Not your project' });
+  });
+
   it('retries idempotent requests once on 503 and short 429s', async () => {
     const answers = [
       new Response('busy', { status: 503, headers: { 'retry-after': '0' } }),
