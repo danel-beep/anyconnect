@@ -1,6 +1,7 @@
 import type { Db } from '../../db/client.js';
 import type { CircuitBreaker } from '../../lib/circuit-breaker.js';
 import type { RateLimiter } from '../../lib/rate-limit.js';
+import type { ServiceBackoff } from '../../lib/service-backoff.js';
 import type { Logger } from '../../logger.js';
 import type { StageMap } from '../executor.js';
 import type { IdempotencyStore } from '../idempotency.js';
@@ -8,6 +9,7 @@ import type { QuotaGate } from '../quota.js';
 import type { UsageMeter } from '../usage.js';
 import { auditStage } from './audit.js';
 import { automationStage } from './automation.js';
+import { backoffStage } from './backoff.js';
 import { circuitStage } from './circuit.js';
 import { confirmFloorStage } from './confirm-floor.js';
 import { exposureStage } from './exposure.js';
@@ -31,6 +33,8 @@ export function defaultStages(deps: {
   logger: Logger;
   rateLimiter: RateLimiter;
   circuitBreaker?: CircuitBreaker;
+  /** A service's "slow down" per account (stage `backoff`); off without it. */
+  serviceBackoff?: ServiceBackoff;
   idempotency: IdempotencyStore;
   idempotencyWindowMs: number;
   maxResultTokens: number;
@@ -61,6 +65,7 @@ export function defaultStages(deps: {
     confirm: confirmFloorStage,
     limits: limitsStage({ rateLimiter: deps.rateLimiter }),
     ...(deps.circuitBreaker ? { circuit: circuitStage(deps.circuitBreaker) } : {}),
+    ...(deps.serviceBackoff ? { backoff: backoffStage(deps.serviceBackoff) } : {}),
     ...(deps.setIdentity ? { identity: identityStage({ setIdentity: deps.setIdentity }) } : {}),
     idempotency: idempotencyStage({ store: deps.idempotency, windowMs: deps.idempotencyWindowMs }),
     shape: shapeStage(deps),

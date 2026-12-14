@@ -16,6 +16,7 @@ import { riskStage } from '../src/hub/stages/risk.js';
 import type { UsageMeter } from '../src/hub/usage.js';
 import { CircuitBreaker } from '../src/lib/circuit-breaker.js';
 import { RateLimiter } from '../src/lib/rate-limit.js';
+import { ServiceBackoff } from '../src/lib/service-backoff.js';
 
 /**
  * Stage branches that executor.test.ts does not reach: the confirmation floor, risk checks that
@@ -349,11 +350,12 @@ describe('defaultStages', () => {
       meter: { record: async () => {} } as unknown as UsageMeter,
       quota: { checkAction: async () => ({ allowed: true }) as never, payerOf: async () => 'p' },
       circuitBreaker: new CircuitBreaker(),
+      serviceBackoff: new ServiceBackoff(),
       openWorld: async () => false,
       setIdentity: async () => {},
     });
     expect(Object.keys(full)).toEqual(
-      expect.arrayContaining(['meter', 'quota', 'exposure', 'circuit', 'identity']),
+      expect.arrayContaining(['meter', 'quota', 'exposure', 'circuit', 'backoff', 'identity']),
     );
   });
 

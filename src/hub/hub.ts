@@ -23,6 +23,7 @@ import type { CircuitBreaker } from '../lib/circuit-breaker.js';
 import { mapLimit } from '../lib/concurrency.js';
 import { AppError, notFound } from '../lib/errors.js';
 import type { RateLimiter } from '../lib/rate-limit.js';
+import type { ServiceBackoff } from '../lib/service-backoff.js';
 import type { Logger } from '../logger.js';
 import type { ErrorReporter } from '../ops/errors.js';
 import type { WorkspaceApps } from './app-tools.js';
@@ -91,6 +92,8 @@ export interface HubDeps {
   rateLimiter: RateLimiter;
   /** Fails fast while a service keeps failing for an account (`circuit` stage); off without it. */
   circuitBreaker?: CircuitBreaker;
+  /** Waits out a service's "slow down" per account (`backoff` stage); off without it. */
+  serviceBackoff?: ServiceBackoff;
   idempotency: IdempotencyStore;
   /** Where unexpected failures go (error tracker); without it they are only logged. */
   errors?: Pick<ErrorReporter, 'capture'>;
@@ -165,6 +168,7 @@ export class Hub {
           rateLimiter: deps.rateLimiter,
           // Without it the `circuit` stage is left out and a dead service is called on every turn.
           ...(deps.circuitBreaker ? { circuitBreaker: deps.circuitBreaker } : {}),
+          ...(deps.serviceBackoff ? { serviceBackoff: deps.serviceBackoff } : {}),
           idempotency: deps.idempotency,
           idempotencyWindowMs: deps.idempotencyWindowMs,
           maxResultTokens: deps.maxResultTokens,

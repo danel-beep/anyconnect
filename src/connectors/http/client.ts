@@ -8,7 +8,8 @@ import { type RateLimit, sleep, type TokenBucketLimiter } from './rate-limit.js'
  * - goes through `ctx.fetch` (network policy, test fixtures) and honours `ctx.signal`;
  * - adds the OAuth bearer token, and on 401 refreshes it once and retries;
  * - maps statuses to `ConnectorError` kinds (401 → auth, 403 → permission, 404 → not_found,
- *   429 → rate_limited with Retry-After, 4xx → invalid_input, 5xx → upstream) with the service's
+ *   429 and a 403 that says "rate limit" → rate_limited with Retry-After, 4xx → invalid_input,
+ *   5xx → upstream) with the service's
  *   own error message when it can be found;
  * - retries idempotent requests once on 502/503/504 and network errors; waits out short 429s;
  * - optional per-account rate limit.
@@ -110,7 +111,8 @@ function resolveUrl(baseUrl: string | undefined, path: string): URL {
   return url;
 }
 
-function retryAfterMs(headers: Headers): number | undefined {
+/** A Retry-After header (seconds or an HTTP date) in milliseconds from now. */
+export function retryAfterMs(headers: Headers): number | undefined {
   const raw = headers.get('retry-after');
   if (!raw) return undefined;
   const seconds = Number(raw);
@@ -142,6 +144,30 @@ function errorMessage(data: unknown, paths: string[]): string | undefined {
     return data.trim().slice(0, 300);
   }
   return undefined;
+}
+
+/** Google's reasons for "slow down" (they come with a 403 as often as with a 429). */
+const GOOGLE_RATE_REASONS = new Set(['rateLimitExceeded', 'userRateLimitExceeded', 'RATE_LIMIT_EXCEEDED']);
+
+/**
+ * A 403 that means "too many requests", not "not allowed": Google's usage-limit reasons, GitHub's
+ * spent quota (`x-ratelimit-remaining: 0`) and secondary limits (a 403 with Retry-After). Told as
+ * a permission problem, the AI would give up on an account that only needs a minute.
+ */
+function forbiddenForRate(headers: Headers, data: unknown): boolean {
+  if (headers.has('retry-after') || headers.get('x-ratelimit-remaining') === '0') return true;
+  const error = (data as { error?: { errors?: unknown; details?: unknown } } | undefined)?.error;
+  if (!error || typeof error !== 'object') return false;
+  const reasons = [error.errors, error.details].flatMap((list) =>
+    Array.isArray(list) ? list.map((item) => (item as { reason?: unknown } | null)?.reason) : [],
+  );
+  return reasons.some((reason) => typeof reason === 'string' && GOOGLE_RATE_REASONS.has(reason));
+}
+
+/** When a spent quota comes back (`x-ratelimit-reset`, epoch seconds), in milliseconds from now. */
+function rateLimitResetMs(headers: Headers): number | undefined {
+  const reset = Number(headers.get('x-ratelimit-reset'));
+  return Number.isFinite(reset) && reset > 0 ? Math.max(0, reset * 1000 - Date.now()) : undefined;
 }
 
 export function errorKindForStatus(status: number): ErrorKind {
@@ -254,10 +280,13 @@ export class HttpClient {
 
       const data = await readBody(response);
       if (response.status >= 400) {
-        const kind = errorKindForStatus(response.status);
+        const limited = response.status === 403 && forbiddenForRate(response.headers, data);
+        const kind = limited ? 'rate_limited' : errorKindForStatus(response.status);
         const told = errorMessage(data, this.options.errorMessagePaths ?? DEFAULT_ERROR_PATHS);
+        const until =
+          wait ?? (limited || response.status === 429 ? rateLimitResetMs(response.headers) : undefined);
         throw new ConnectorError(kind, told ?? `The service answered HTTP ${response.status}`, {
-          ...(wait !== undefined ? { retryAfterSeconds: Math.ceil(wait / 1000) } : {}),
+          ...(until !== undefined ? { retryAfterSeconds: Math.max(1, Math.ceil(until / 1000)) } : {}),
           ...(told !== undefined ? { fromService: true } : {}),
         });
       }

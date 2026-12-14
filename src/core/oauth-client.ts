@@ -1,3 +1,4 @@
+import { retryAfterMs } from '../connectors/http/client.js';
 import { getPath } from '../connectors/http/json-path.js';
 import type { FetchLike, OAuthProviderSpec } from '../connectors/sdk.js';
 import { sha256Base64Url } from '../lib/crypto.js';
@@ -25,6 +26,8 @@ export class OAuthProtocolError extends Error {
     readonly code: string,
     message: string,
     readonly status?: number,
+    /** How long the provider asked to wait (Retry-After on a 429 or 503). */
+    readonly retryAfterMs?: number,
   ) {
     super(message);
   }
@@ -174,6 +177,7 @@ async function tokenRequest(
         ? raw.error_description
         : `${provider.name} answered HTTP ${response.status}`,
       response.status,
+      retryAfterMs(response.headers),
     );
   }
   return raw;

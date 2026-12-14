@@ -55,7 +55,9 @@ API), поставьте коннектору `personalIdentity: true`: хаб �
 
 - ходит через `ctx.fetch` с `ctx.signal`, добавляет OAuth-токен и при 401 один раз обновляет его;
 - ошибки сервиса превращает в `ConnectorError`: 401 → `auth` (аккаунт помечается «переподключить»),
-  403 → `permission`, 404 → `not_found`, 429 → `rate_limited` с `Retry-After`, прочие 4xx →
+  403 → `permission` (кроме 403 «слишком часто»: причины `rateLimitExceeded`/`userRateLimitExceeded`
+  у Google, `x-ratelimit-remaining: 0` или `Retry-After` у GitHub — это `rate_limited`, срок из
+  `Retry-After` или `x-ratelimit-reset`), 404 → `not_found`, 429 → `rate_limited` с `Retry-After`, прочие 4xx →
   `invalid_input`, 5xx → `upstream`; текст ошибки берётся из ответа сервиса (HTML-страницы ИИ не
   показываются);
 - повторяет идемпотентные запросы один раз при 502/503/504 и сетевых сбоях, короткие 429 пережидает;
