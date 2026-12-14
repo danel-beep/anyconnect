@@ -28,6 +28,12 @@ ul.plain>li.trigger-row,ul.plain>li.trigger-event{align-items:flex-start}
 .trigger-form:has(input[name=do][value=tool]:checked) .trigger-more.for-tool,
 .trigger-form:has(input[name=do][value=ai]:checked) .trigger-more.for-ai{display:block}
 .trigger-nolimit{align-self:end;margin:0 0 12px;font-weight:450}
+.trigger-skip{border:1px solid var(--border);border-radius:12px;padding:0 14px;margin:14px 0 0}
+.trigger-skip summary{padding:11px 26px 11px 0;font-size:14px;font-weight:560}
+.trigger-skip[open]{padding-bottom:14px}
+.trigger-skip>.hint{margin:0 0 10px}
+.trigger-skip .check-label{margin:12px 0 0;font-weight:450}
+.trigger-enabled{margin:0 0 16px;font-weight:450}
 ul.plain>li.key-row{display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;gap:10px;align-items:stretch}
 .key-head{display:flex;gap:12px;align-items:flex-start}
 .key-head .grow{min-width:0;overflow-wrap:anywhere}

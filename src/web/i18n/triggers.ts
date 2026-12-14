@@ -124,6 +124,22 @@ export const triggersEn = {
   'triggers.flash.created': 'Trigger created. It reacts to new items from now on.',
   'triggers.flash.saved': 'Trigger saved.',
   'triggers.flash.deleted': 'Trigger deleted.',
+  'triggers.editShort': 'Edit',
+  'triggers.edit': 'Edit {name}',
+  'triggers.editTitle': 'Edit trigger',
+  'triggers.editSub':
+    'Change what it watches, the filter and what it does. The changes apply to new items from now on.',
+  'triggers.enabled': 'On',
+  'triggers.save': 'Save changes',
+  'triggers.cancel': 'Cancel',
+  'triggers.removedAccount': 'A removed account (kept as is until you pick another)',
+  'triggers.skip': 'Skip when…',
+  'triggers.skipHint': 'An item that matches any of these is ignored, even if it matches the filter above.',
+  'triggers.mailOnly': '(mail)',
+  'triggers.allow': 'Only these argument values (JSON, optional)',
+  'triggers.allowHint':
+    'The hub refuses any other value, e.g. lets the AI send only to these chats. Leave empty for no limit.',
+  'triggers.flash.badAllow': 'The argument limits must be JSON like {"telegram_send": {"chat": ["@me"]}}.',
   'triggers.flash.badArgs': 'The arguments must be a JSON object, like {"text": "{{text}}"}.',
   'aikeys.title': 'AI API',
   'aikeys.sub':
@@ -327,6 +343,23 @@ export const triggersRu: Record<TriggersKey, string> = {
   'triggers.flash.created': 'Триггер создан. Он реагирует на всё новое с этого момента.',
   'triggers.flash.saved': 'Триггер сохранён.',
   'triggers.flash.deleted': 'Триггер удалён.',
+  'triggers.editShort': 'Изменить',
+  'triggers.edit': 'Изменить {name}',
+  'triggers.editTitle': 'Изменить триггер',
+  'triggers.editSub':
+    'Поменяйте, за чем он следит, фильтр и что он делает. Изменения действуют для всего нового с этого момента.',
+  'triggers.enabled': 'Включён',
+  'triggers.save': 'Сохранить',
+  'triggers.cancel': 'Отмена',
+  'triggers.removedAccount': 'Удалённый аккаунт (остаётся как есть, пока не выберете другой)',
+  'triggers.skip': 'Пропускать, если…',
+  'triggers.skipHint':
+    'Всё, что подходит под любое из этого, пропускается, даже если подходит под фильтр выше.',
+  'triggers.mailOnly': '(почта)',
+  'triggers.allow': 'Только такие значения аргументов (JSON, необязательно)',
+  'triggers.allowHint':
+    'Хаб откажет в любом другом значении: например, ИИ сможет писать только в эти чаты. Пусто — без ограничений.',
+  'triggers.flash.badAllow': 'Ограничения должны быть JSON, например {"telegram_send": {"chat": ["@me"]}}.',
   'triggers.flash.badArgs': 'Аргументы должны быть JSON-объектом, например {"text": "{{text}}"}.',
   'aikeys.title': 'Ключи ИИ',
   'aikeys.sub':

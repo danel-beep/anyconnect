@@ -4,10 +4,18 @@ import { connectorText } from '../connectors/sdk.js';
 import type { Principal } from '../core/principal.js';
 import type { TriggerChange, TriggerDo, TriggerWhen } from '../hub/trigger-tools.js';
 import { AI_PROVIDER_IDS, AI_PROVIDERS } from '../triggers/ai/providers.js';
+import type { TriggerSettings } from '../triggers/service.js';
 import { DEFAULT_DAILY_RUNS, MAX_DAILY_RUNS, MAX_MINUTES_BEFORE, TRIGGER_SOURCES } from '../triggers/spec.js';
 import type { TriggerEvent } from '../triggers/store.js';
 import type { Key } from '../web/i18n.js';
-import { type AccountOption, AiKeysPage, type TriggerEventView, TriggersPage } from '../web/triggers.js';
+import {
+  type AccountOption,
+  AiKeysPage,
+  TriggerEditPage,
+  type TriggerEventView,
+  type TriggerFormValues,
+  TriggersPage,
+} from '../web/triggers.js';
 import type { AppContext, AppEnv } from './context.js';
 import { type AppAuth, appAction, appPage, pageCtx, setFlash, shellInfo, takeFlash } from './page-helpers.js';
 
@@ -37,6 +45,10 @@ const TriggerForm = z.object({
   text: z.string().max(300).default(''),
   chat: z.string().max(300).default(''),
   subject: z.string().max(300).default(''),
+  not_from: z.string().max(300).default(''),
+  not_text: z.string().max(300).default(''),
+  not_chat: z.string().max(300).default(''),
+  not_subject: z.string().max(300).default(''),
   minutesBefore: z.string().trim().max(5).default(''),
   task: z.string().trim().max(1000).default(''),
   tool: z.string().trim().max(100).default(''),
@@ -44,7 +56,20 @@ const TriggerForm = z.object({
   aiKey: z.string().trim().max(100).default(''),
   instructions: z.string().trim().max(4000).default(''),
   tools: z.string().max(1000).default(''),
+  allow: z.string().trim().max(4000).default(''),
 });
+
+/** A JSON object typed into the form, or {@link BadArgs} with the note for the user. */
+function jsonObject(text: string, note: Key): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    parsed = undefined;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new BadArgs(note);
+  return parsed as Record<string, unknown>;
+}
 
 /** The new-trigger form as the same change the chat tool `manyplug_create_trigger` takes. */
 function triggerInput(
@@ -54,17 +79,13 @@ function triggerInput(
   const split = input.account.indexOf(':');
   const when = input.account.slice(0, split) as TriggerWhen;
   const account = input.account.slice(split + 1);
-  let args: Record<string, unknown> | undefined;
-  if (input.do === 'tool' && input.args) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(input.args);
-    } catch {
-      parsed = undefined;
-    }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new BadArgs();
-    args = parsed as Record<string, unknown>;
-  }
+  const args =
+    input.do === 'tool' && input.args ? jsonObject(input.args, 'triggers.flash.badArgs') : undefined;
+  // Empty removes the limits: the edit form shows the current ones in this field.
+  const allow =
+    input.do === 'ai' && input.allow
+      ? (jsonObject(input.allow, 'triggers.flash.badAllow') as TriggerChange['allow'])
+      : null;
   const tools = input.tools
     .split(',')
     .map((s) => s.trim())
@@ -78,6 +99,12 @@ function triggerInput(
       text: input.text,
       chat: input.chat,
       subject: input.subject,
+      not_from: input.not_from,
+      not_text: input.not_text,
+      not_chat: input.not_chat,
+      not_subject: input.not_subject,
+      ...(form.skip_bulk === 'on' ? { skip_bulk: true } : {}),
+      ...(form.spam === 'on' ? { spam: true } : {}),
       ...(when === 'calendar' && input.minutesBefore
         ? {
             minutes_before: z.coerce.number().int().min(0).max(MAX_MINUTES_BEFORE).parse(input.minutesBefore),
@@ -85,7 +112,8 @@ function triggerInput(
         : {}),
     },
     do: input.do,
-    ...(input.do === 'check' && input.task ? { task: input.task } : {}),
+    // Empty clears the task an edited trigger had.
+    ...(input.do === 'check' ? { task: input.task } : {}),
     ...(input.do === 'tool' ? { tool: input.tool, args: args ?? {} } : {}),
     ...(input.do === 'ai'
       ? {
@@ -94,13 +122,49 @@ function triggerInput(
           ...(input.aiKey ? { aiKey: input.aiKey } : {}),
           askBeforeRisky: form.askBeforeRisky === 'on',
           notify: form.notify === 'on',
+          allow,
         }
       : {}),
     dailyLimit: dailyLimit(form, 'dailyLimit'),
   };
 }
 
-class BadArgs extends Error {}
+/** A JSON field of the form that is not an object; `note` says how it should look. */
+class BadArgs extends Error {
+  constructor(readonly note: Key) {
+    super(note);
+  }
+}
+
+/** The account picker's value for a trigger: `when:` plus "", "service" or "service:name". */
+const accountValue = (t: TriggerSettings): string =>
+  t.account === null ? `${t.when}:@removed` : `${t.when}:${t.account}`;
+
+/** A trigger's settings as the edit form shows them. */
+function formValues(c: AppContext, t: TriggerSettings): TriggerFormValues {
+  const a = t.action;
+  const json = (value: unknown) => JSON.stringify(value, null, 2);
+  return {
+    name: t.name,
+    account: accountValue(t),
+    accountLabel: t.account === null ? c.get('t')('triggers.removedAccount') : t.accountLabel,
+    filter: t.filter,
+    do: a.kind,
+    ...(a.kind === 'check' ? { task: a.task } : {}),
+    ...(a.kind === 'tool' ? { tool: a.tool, args: Object.keys(a.args).length ? json(a.args) : '' } : {}),
+    ...(a.kind === 'ai'
+      ? {
+          instructions: a.instructions,
+          tools: a.tools.join(', '),
+          allow: a.allow ? json(a.allow) : '',
+          aiKey: t.aiKeyId,
+        }
+      : {}),
+    askBeforeRisky: a.kind === 'ai' ? a.confirmRisky : true,
+    notify: a.kind === 'ai' ? a.notify : true,
+    dailyLimit: t.dailyLimit,
+  };
+}
 
 /** Account picker entries: one per service with several accounts, then each account. */
 async function accountOptions(c: AppContext, workspaceId: string): Promise<AccountOption[]> {
@@ -194,7 +258,7 @@ export function triggerRoutes() {
         input = triggerInput(form);
       } catch (error) {
         if (error instanceof BadArgs) {
-          setFlash(c, 'bad', 'triggers.flash.badArgs');
+          setFlash(c, 'bad', error.note);
           return undefined;
         }
         throw error;
@@ -203,6 +267,73 @@ export function triggerRoutes() {
       setFlash(c, 'ok', 'triggers.flash.created');
       return undefined;
     }),
+  );
+
+  app.get(
+    '/app/triggers/:id',
+    appPage('/app/triggers', async (c, auth) => {
+      const s = c.get('services');
+      const ws = auth.workspace.id;
+      const [trigger, accounts, keys, channels, shell] = await Promise.all([
+        s.triggers.service.settings(ws, c.req.param('id')!),
+        accountOptions(c, ws),
+        s.triggers.keys.list(ws),
+        s.notificationChannels.status(auth.user.id),
+        shellInfo(c, ws),
+      ]);
+      return c.html(
+        <TriggerEditPage
+          ctx={pageCtx(c, auth.user)}
+          shell={shell}
+          view={{
+            id: trigger.id,
+            value: formValues(c, trigger),
+            on: trigger.enabled && !trigger.paused,
+            paused: Boolean(trigger.paused),
+            accounts,
+            keys: keys.map((k) => ({ id: k.id, label: `${k.label} (${k.model})` })),
+            hasTelegram: channels.telegram.linked,
+            flash: takeFlash(c),
+          }}
+        />,
+      );
+    }),
+  );
+
+  app.post(
+    '/app/triggers/:id',
+    appAction(
+      (_form, c) => `/app/triggers/${encodeURIComponent(c.req.param('id') ?? '')}`,
+      async (c, auth, form) => {
+        const service = c.get('services').triggers.service;
+        const current = await service.settings(auth.workspace.id, c.req.param('id')!);
+        const kept = form.account === accountValue(current);
+        let input: ReturnType<typeof triggerInput>;
+        try {
+          // A watched account that was removed has no pickable value: kept as it is, unless changed.
+          input = triggerInput(kept ? { ...form, account: `${current.when}:` } : form);
+        } catch (error) {
+          if (error instanceof BadArgs) {
+            setFlash(c, 'bad', error.note);
+            return undefined;
+          }
+          throw error;
+        }
+        const { when, account, ...rest } = input;
+        const on = current.enabled && !current.paused;
+        const enabled = form.enabled === 'on';
+        // The dashboard user is the owner: the same change the chat tool makes, without the
+        // confirmation it asks the AI app for (see `widens` in src/hub/trigger-tools.ts).
+        await service.update(sessionPrincipal(auth), current.id, {
+          ...rest,
+          ...(kept ? {} : { when, account: account ?? '' }),
+          ...(input.dailyLimit === current.dailyLimit ? { dailyLimit: undefined } : {}),
+          ...(enabled !== on ? { enabled } : {}),
+        });
+        setFlash(c, 'ok', 'triggers.flash.saved');
+        return c.redirect(`/app/triggers#trigger-${encodeURIComponent(current.id)}`, 303);
+      },
+    ),
   );
 
   app.post(
