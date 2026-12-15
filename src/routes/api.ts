@@ -111,17 +111,13 @@ export function apiRoutes() {
           .optional(),
       }),
     );
-    const current = await getWorkspace(s.db, p.workspaceId);
-    if (!current) throw notFound('Workspace');
-    const [updated] = await s.db
-      .update(workspaces)
-      .set({
-        ...(body.name ? { name: body.name } : {}),
-        ...(body.settings ? { settings: { ...current.settings, ...body.settings } } : {}),
-      })
-      .where(eq(workspaces.id, p.workspaceId))
-      .returning();
-    return c.json({ id: updated!.id, name: updated!.name, settings: updated!.settings });
+    if (body.name)
+      await s.db.update(workspaces).set({ name: body.name }).where(eq(workspaces.id, p.workspaceId));
+    // Merged into the current settings in one statement: a concurrent change of another setting stays.
+    if (body.settings) await s.admin.updateSettings(p.workspaceId, body.settings);
+    const updated = await getWorkspace(s.db, p.workspaceId);
+    if (!updated) throw notFound('Workspace');
+    return c.json({ id: updated.id, name: updated.name, settings: updated.settings });
   });
 
   // --- Services (connectors) ----------------------------------------------

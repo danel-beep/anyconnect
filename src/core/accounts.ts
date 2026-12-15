@@ -26,6 +26,7 @@ import type { DataKey } from '../lib/crypto.js';
 import { AppError, badRequest, conflict, notFound } from '../lib/errors.js';
 import { newId } from '../lib/ids.js';
 import type { NetworkPolicy } from '../lib/network.js';
+import { checkRevision, nextRevision, untilWritten } from '../lib/revisions.js';
 import { slugify } from '../lib/slug.js';
 import { type AccountKeyring, oauthTokensContext } from './account-keys.js';
 import type { FileStore } from './files.js';
@@ -430,57 +431,79 @@ export class AccountService {
     }
   }
 
-  async update(workspaceId: string, accountId: string, rawInput: UpdateAccountInput): Promise<AccountRow> {
+  /**
+   * Changes what the input names and keeps the rest (settings and credentials are merged into what the
+   * account has now). `revision`: the one the caller's form was opened with, so a save over a newer
+   * change (another window, a teammate, the AI app) is refused (see src/lib/revisions.ts).
+   */
+  async update(
+    workspaceId: string,
+    accountId: string,
+    rawInput: UpdateAccountInput,
+    revision?: number,
+  ): Promise<AccountRow> {
     const input = parseWith(UpdateAccountInput, rawInput, 'account update');
-    const existing = await this.get(workspaceId, accountId);
-    const connector = await this.connector(workspaceId, existing.connectorId);
+    return untilWritten('This account', async () => {
+      const existing = await this.get(workspaceId, accountId);
+      checkRevision('This account', existing.revision, revision);
+      const connector = await this.connector(workspaceId, existing.connectorId);
 
-    const patch: Partial<typeof accounts.$inferInsert> = {};
-    if (input.name !== undefined) patch.name = input.name;
-    if (input.label !== undefined) patch.label = input.label;
-    if (input.description !== undefined) patch.description = input.description;
-    if (input.enabled !== undefined) patch.enabled = input.enabled;
-    if (input.config !== undefined) patch.config = parseWith(connector.config, input.config, 'config');
-    if (input.settings !== undefined) {
-      const settings: AccountSettings = { ...existing.settings };
-      if (input.settings.disabledActions !== undefined)
-        settings.disabledActions =
-          this.validateDisabledActions(connector, input.settings.disabledActions) ?? [];
-      if (input.settings.keepMessagesDays !== undefined) {
-        const days = this.messageRetention(connector, input.settings.keepMessagesDays, {});
-        if (days) settings.keepMessagesDays = days;
-        else delete settings.keepMessagesDays;
+      const patch: Partial<typeof accounts.$inferInsert> = {};
+      if (input.name !== undefined) patch.name = input.name;
+      if (input.label !== undefined) patch.label = input.label;
+      if (input.description !== undefined) patch.description = input.description;
+      if (input.enabled !== undefined) patch.enabled = input.enabled;
+      if (input.config !== undefined) patch.config = parseWith(connector.config, input.config, 'config');
+      if (input.settings !== undefined) {
+        const settings: AccountSettings = { ...existing.settings };
+        if (input.settings.disabledActions !== undefined)
+          settings.disabledActions =
+            this.validateDisabledActions(connector, input.settings.disabledActions) ?? [];
+        if (input.settings.keepMessagesDays !== undefined) {
+          const days = this.messageRetention(connector, input.settings.keepMessagesDays, {});
+          if (days) settings.keepMessagesDays = days;
+          else delete settings.keepMessagesDays;
+        }
+        patch.settings = settings;
       }
-      patch.settings = settings;
-    }
-    if (input.credentials !== undefined) {
-      await this.prepareKeys(existing);
-      const current = existing.credentialsEncrypted
-        ? this.keys.decryptCredentials<Record<string, unknown>>(existing, existing.credentialsEncrypted)
-        : {};
-      const merged = parseWith(connector.credentials, { ...current, ...input.credentials }, 'credentials');
-      const { key, dataKeyEncrypted } = this.dataKeyFor(existing);
-      patch.dataKeyEncrypted = dataKeyEncrypted;
-      patch.credentialsEncrypted = this.keys.encryptCredentials(existing, key, merged);
-      // New credentials: give the account a fresh chance.
-      patch.status = 'active';
-      patch.statusMessage = null;
-    }
-    if (Object.keys(patch).length === 0) return existing;
-    try {
-      const [row] = await this.db
-        .update(accounts)
-        .set(patch)
-        .where(and(eq(accounts.workspaceId, workspaceId), eq(accounts.id, accountId)))
-        .returning();
-      return row!;
-    } catch (error) {
-      if (isUniqueViolation(error))
-        throw new AppError(409, 'account_name_taken', `An account named "${input.name}" already exists`, {
-          name: input.name,
-        });
-      throw error;
-    }
+      if (input.credentials !== undefined) {
+        await this.prepareKeys(existing);
+        const current = existing.credentialsEncrypted
+          ? this.keys.decryptCredentials<Record<string, unknown>>(existing, existing.credentialsEncrypted)
+          : {};
+        const merged = parseWith(connector.credentials, { ...current, ...input.credentials }, 'credentials');
+        const { key, dataKeyEncrypted } = this.dataKeyFor(existing);
+        patch.dataKeyEncrypted = dataKeyEncrypted;
+        patch.credentialsEncrypted = this.keys.encryptCredentials(existing, key, merged);
+        // New credentials: give the account a fresh chance.
+        patch.status = 'active';
+        patch.statusMessage = null;
+      }
+      if (Object.keys(patch).length === 0) return existing;
+      try {
+        const [row] = await this.db
+          .update(accounts)
+          .set({ ...patch, revision: nextRevision(accounts.revision) })
+          .where(
+            and(
+              eq(accounts.workspaceId, workspaceId),
+              eq(accounts.id, accountId),
+              eq(accounts.revision, existing.revision),
+              // Credentials are merged into what was read: a token a connector rotated meanwhile
+              // (which leaves the revision alone) is not written over.
+              input.credentials !== undefined ? this.unchanged(existing) : undefined,
+            ),
+          )
+          .returning();
+        return row;
+      } catch (error) {
+        if (isUniqueViolation(error))
+          throw new AppError(409, 'account_name_taken', `An account named "${input.name}" already exists`, {
+            name: input.name,
+          });
+        throw error;
+      }
+    });
   }
 
   /** Registers work to do at the service's side before an account is deleted (see `AccountRemovalHook`). */
@@ -825,8 +848,16 @@ export class AccountService {
       .set({
         status: result.ok ? 'active' : authFailed ? 'needs_reauth' : 'error',
         statusMessage: result.ok ? null : (result.message ?? 'Connection test failed'),
-        metadata: result.identity ? { ...row.metadata, identity: result.identity } : row.metadata,
-        ...(result.identity && row.label === connector.name ? { label: identityLabel(result.identity) } : {}),
+        // Merged in the statement: metadata another writer set meanwhile (e.g. a Telegram key) stays.
+        ...(result.identity
+          ? { metadata: sql`${accounts.metadata} || ${JSON.stringify({ identity: result.identity })}::jsonb` }
+          : {}),
+        // Decided in the statement too: a name the user gave it during the test is kept.
+        ...(result.identity
+          ? {
+              label: sql`case when ${accounts.label} = ${connector.name} then ${identityLabel(result.identity)} else ${accounts.label} end`,
+            }
+          : {}),
         checkedAt: new Date(),
         updatedAt: sql`${accounts.updatedAt}`,
       })

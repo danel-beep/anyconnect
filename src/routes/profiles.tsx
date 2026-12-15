@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { connectorText } from '../connectors/sdk.js';
 import { isSetupConnector } from '../hub/setup-tools.js';
 import { AppError } from '../lib/errors.js';
+import { formRevision } from '../lib/revisions.js';
 import { MAX_PERSONAS, PERSONA_SLUG } from '../security/personas.js';
 import {
   PROFILE_ACCESS,
@@ -142,84 +143,98 @@ export function profileRoutes() {
     }),
   );
 
+  /** A profile deleted elsewhere (another window, a teammate): back to the list, with a note. */
+  const profileGone = { to: '/app/profiles', flash: 'profiles.flash.gone' } as const;
+
   app.get(
     '/app/profiles/:id',
-    appPage('/app/profiles', async (c, auth) => {
-      const s = c.get('services');
-      const ws = auth.workspace.id;
-      const row = await s.personas.get(ws, c.req.param('id')!).catch(() => undefined);
-      if (!row) return c.redirect('/app/profiles', 302);
-      const [grants, tokens, clients, accounts, shell] = await Promise.all([
-        s.oauth.listGrants(ws),
-        s.apiTokens.list(ws),
-        s.aiClients.list(ws),
-        accountOptions(c, ws),
-        shellInfo(c, ws),
-      ]);
-      const clientNames = new Map(clients.map((x) => [x.id, x.name]));
-      const now = Date.now();
-      return c.html(
-        <ProfilePage
-          ctx={pageCtx(c, auth.user)}
-          shell={shell}
-          view={{
-            profile: {
-              id: row.id,
-              name: row.name,
-              slug: row.slug,
-              url: s.personas.urlFor(row.slug),
-              description: row.description,
-              accountIds: row.accountIds,
-              maxAccess: row.maxAccess,
-              createdAt: row.createdAt,
-            },
-            accounts,
-            apps: grants
-              .filter((g) => g.personaId === row.id)
-              .map((g) => ({
-                id: g.id,
-                name: (g.aiClientId && clientNames.get(g.aiClientId)) || g.clientName || g.clientId,
-                createdAt: g.createdAt,
-                lastUsedAt: g.lastUsedAt,
-              })),
-            tokens: tokens
-              .filter((tok) => tok.personaId === row.id && (!tok.expiresAt || tok.expiresAt.getTime() > now))
-              .map((tok) => ({
-                id: tok.id,
-                name: tok.name,
-                createdAt: tok.createdAt,
-                lastUsedAt: tok.lastUsedAt,
-                expiresAt: tok.expiresAt,
-              })),
-            created: c.req.query('created') === '1',
-            flash: takeFlash(c),
-          }}
-        />,
-      );
-    }),
+    appPage(
+      '/app/profiles',
+      async (c, auth) => {
+        const s = c.get('services');
+        const ws = auth.workspace.id;
+        // Deleted (here, in another window or by a teammate): back to the list with a note (`gone`).
+        const row = await s.personas.get(ws, c.req.param('id')!);
+        const [grants, tokens, clients, accounts, shell] = await Promise.all([
+          s.oauth.listGrants(ws),
+          s.apiTokens.list(ws),
+          s.aiClients.list(ws),
+          accountOptions(c, ws),
+          shellInfo(c, ws),
+        ]);
+        const clientNames = new Map(clients.map((x) => [x.id, x.name]));
+        const now = Date.now();
+        return c.html(
+          <ProfilePage
+            ctx={pageCtx(c, auth.user)}
+            shell={shell}
+            view={{
+              profile: {
+                id: row.id,
+                name: row.name,
+                slug: row.slug,
+                url: s.personas.urlFor(row.slug),
+                description: row.description,
+                accountIds: row.accountIds,
+                maxAccess: row.maxAccess,
+                createdAt: row.createdAt,
+                revision: row.revision,
+              },
+              accounts,
+              apps: grants
+                .filter((g) => g.personaId === row.id)
+                .map((g) => ({
+                  id: g.id,
+                  name: (g.aiClientId && clientNames.get(g.aiClientId)) || g.clientName || g.clientId,
+                  createdAt: g.createdAt,
+                  lastUsedAt: g.lastUsedAt,
+                })),
+              tokens: tokens
+                .filter(
+                  (tok) => tok.personaId === row.id && (!tok.expiresAt || tok.expiresAt.getTime() > now),
+                )
+                .map((tok) => ({
+                  id: tok.id,
+                  name: tok.name,
+                  createdAt: tok.createdAt,
+                  lastUsedAt: tok.lastUsedAt,
+                  expiresAt: tok.expiresAt,
+                })),
+              created: c.req.query('created') === '1',
+              flash: takeFlash(c),
+            }}
+          />,
+        );
+      },
+      profileGone,
+    ),
   );
 
   const profilePath = (c: AppContext) => `/app/profiles/${encodeURIComponent(c.req.param('id') ?? '')}`;
 
   app.post('/app/profiles/:id', (c) =>
-    appAction(profilePath(c), async (c, auth, form) => {
-      const s = c.get('services');
-      const ws = auth.workspace.id;
-      const input = ProfileForm.parse(form);
-      const accountIds = pickedAccounts(form, await accountOptions(c, ws));
-      if (!accountIds.length) {
-        setFlash(c, 'bad', 'profiles.flash.pickOne');
+    appAction(
+      profilePath(c),
+      async (c, auth, form) => {
+        const s = c.get('services');
+        const ws = auth.workspace.id;
+        const input = ProfileForm.parse(form);
+        const accountIds = pickedAccounts(form, await accountOptions(c, ws));
+        if (!accountIds.length) {
+          setFlash(c, 'bad', 'profiles.flash.pickOne');
+          return undefined;
+        }
+        await s.personas.update(
+          ws,
+          c.req.param('id')!,
+          { name: input.name, description: input.note || null, accountIds, maxAccess: input.maxAccess },
+          formRevision(form.revision),
+        );
+        setFlash(c, 'ok', 'profiles.flash.saved');
         return undefined;
-      }
-      await s.personas.update(ws, c.req.param('id')!, {
-        name: input.name,
-        description: input.note || null,
-        accountIds,
-        maxAccess: input.maxAccess,
-      });
-      setFlash(c, 'ok', 'profiles.flash.saved');
-      return undefined;
-    })(c),
+      },
+      profileGone,
+    )(c),
   );
 
   app.post(

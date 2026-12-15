@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { resolveProvider } from '../connectors/oauth/providers.js';
 import type { ConnectorRegistry, ConnectorResolver } from '../connectors/registry.js';
 import type { ConnectorDefinition, ConnectorLogger, TestResult } from '../connectors/sdk.js';
@@ -561,30 +561,35 @@ export class WorkspaceAdmin {
     return { ...DEFAULT_SECURITY, ...(await this.settings(workspaceId)).security };
   }
 
+  /**
+   * Changes the named security settings. Merged in one statement, so two windows (or a teammate and
+   * the AI app) changing different settings at once both keep their change.
+   */
   async updateSecurity(workspaceId: string, change: SecuritySettings): Promise<Required<SecuritySettings>> {
-    const current = await this.settings(workspaceId);
-    const security = {
-      ...current.security,
-      ...Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined)),
-    };
-    await this.deps.db
+    const patch = JSON.stringify(defined(change));
+    const [row] = await this.deps.db
       .update(workspaces)
-      .set({ settings: { ...current, security } })
-      .where(eq(workspaces.id, workspaceId));
-    return { ...DEFAULT_SECURITY, ...security };
+      .set({
+        settings: sql`jsonb_set(${workspaces.settings}, '{security}', coalesce(${workspaces.settings} -> 'security', '{}'::jsonb) || ${patch}::jsonb)`,
+      })
+      .where(eq(workspaces.id, workspaceId))
+      .returning({ settings: workspaces.settings });
+    if (!row) throw notFound('Workspace');
+    return { ...DEFAULT_SECURITY, ...row.settings.security };
   }
 
+  /** Changes the named workspace settings, merged in one statement (see `updateSecurity`). */
   async updateSettings(
     workspaceId: string,
     change: Pick<WorkspaceSettings, 'toolExposure' | 'toolListing'>,
   ): Promise<WorkspaceSettings> {
-    const current = await this.settings(workspaceId);
-    const next = {
-      ...current,
-      ...Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined)),
-    };
-    await this.deps.db.update(workspaces).set({ settings: next }).where(eq(workspaces.id, workspaceId));
-    return next;
+    const [row] = await this.deps.db
+      .update(workspaces)
+      .set({ settings: sql`${workspaces.settings} || ${JSON.stringify(defined(change))}::jsonb` })
+      .where(eq(workspaces.id, workspaceId))
+      .returning({ settings: workspaces.settings });
+    if (!row) throw notFound('Workspace');
+    return row.settings;
   }
 
   // --- Access rules ------------------------------------------------------------
@@ -673,3 +678,7 @@ export class WorkspaceAdmin {
     await this.deps.policies.setRuleAt(workspaceId, change);
   }
 }
+
+/** The entries of a change that are set (undefined means "leave as it is"). */
+const defined = <T extends object>(change: T): Partial<T> =>
+  Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined)) as Partial<T>;

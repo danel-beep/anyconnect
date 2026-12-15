@@ -12,6 +12,7 @@ import type { Key, Translate } from './i18n.js';
  */
 const ERROR_TEXTS: Partial<Record<string, Key>> = {
   not_found: 'error.code.not_found',
+  edit_conflict: 'error.code.edit_conflict',
   self_change: 'error.code.self_change',
   admin_target: 'error.code.admin_target',
   confirm_email: 'error.code.confirm_email',

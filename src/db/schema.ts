@@ -30,6 +30,13 @@ const updatedAt = () =>
     .notNull()
     .defaultNow()
     .$onUpdate(() => new Date());
+/**
+ * Edit version of a row people change from several places at once (two windows, a teammate, an AI
+ * app): every change through its service adds one, and a form sends back the one it was opened with,
+ * so a save over someone else's newer change is refused instead of silently undoing it
+ * (`src/lib/revisions.ts`). Background writes (status, last used) leave it alone.
+ */
+const revision = () => integer().notNull().default(0);
 
 // ---------------------------------------------------------------------------
 // Identity
@@ -451,6 +458,7 @@ export const accounts = pgTable(
     statusMessage: text(),
     settings: jsonb().$type<AccountSettings>().notNull().default({}),
     metadata: jsonb().$type<AccountMetadata>().notNull().default({}),
+    revision: revision(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     lastUsedAt: timestamp({ withTimezone: true }),
@@ -641,6 +649,7 @@ export const personas = pgTable(
     accountIds: text().array().notNull().default(sql`'{}'::text[]`),
     /** Upper bound for every client using the persona. */
     maxAccess: text().$type<AccessLevel>().notNull().default('full'),
+    revision: revision(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1525,6 +1534,7 @@ export const aiKeys = pgTable(
      * that works. The owner is told once a day while it lasts.
      */
     rejectedAt: timestamp({ withTimezone: true }),
+    revision: revision(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1559,6 +1569,7 @@ export const triggers = pgTable(
     pausedReason: text().$type<TriggerPause>(),
     pausedAt: timestamp({ withTimezone: true }),
     lastEventAt: timestamp({ withTimezone: true }),
+    revision: revision(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

@@ -40,6 +40,7 @@ function rows(services: string[]) {
       ownerUserId: null,
       checkedAt: null,
       reauthNotifiedAt: null,
+      revision: 0,
     })),
   );
 }

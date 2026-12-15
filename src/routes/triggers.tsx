@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { connectorText } from '../connectors/sdk.js';
 import type { Principal } from '../core/principal.js';
 import type { TriggerChange, TriggerDo, TriggerWhen } from '../hub/trigger-tools.js';
+import { formRevision, isEditConflict } from '../lib/revisions.js';
 import { AI_PROVIDER_IDS, AI_PROVIDERS } from '../triggers/ai/providers.js';
 import type { TriggerSettings } from '../triggers/service.js';
 import { DEFAULT_DAILY_RUNS, MAX_DAILY_RUNS, MAX_MINUTES_BEFORE, TRIGGER_SOURCES } from '../triggers/spec.js';
@@ -166,6 +167,46 @@ function formValues(c: AppContext, t: TriggerSettings): TriggerFormValues {
   };
 }
 
+/**
+ * What the user typed into the edit form, shown again when the save was refused because the trigger
+ * changed meanwhile. Unreadable parts fall back to the trigger's current values.
+ */
+function postedValues(form: Record<string, string>, current: TriggerFormValues): TriggerFormValues {
+  const text = (name: string) => form[name] ?? '';
+  const minutes = Number.parseInt(text('minutesBefore'), 10);
+  const limit = Number.parseInt(text('dailyLimit'), 10);
+  const kind = TriggerForm.shape.do.safeParse(form.do);
+  return {
+    name: text('name'),
+    account: TriggerForm.shape.account.safeParse(form.account).success ? form.account! : current.account,
+    accountLabel: current.accountLabel,
+    filter: {
+      from: text('from'),
+      text: text('text'),
+      chat: text('chat'),
+      subject: text('subject'),
+      not_from: text('not_from'),
+      not_text: text('not_text'),
+      not_chat: text('not_chat'),
+      not_subject: text('not_subject'),
+      skip_bulk: form.skip_bulk === 'on',
+      spam: form.spam === 'on',
+      ...(Number.isFinite(minutes) ? { minutes_before: minutes } : {}),
+    },
+    do: kind.success ? kind.data : current.do,
+    task: text('task'),
+    tool: text('tool'),
+    args: text('args'),
+    aiKey: form.aiKey || null,
+    instructions: text('instructions'),
+    tools: text('tools'),
+    allow: text('allow'),
+    askBeforeRisky: form.askBeforeRisky === 'on',
+    notify: form.notify === 'on',
+    dailyLimit: form.noLimit === 'on' || !Number.isFinite(limit) ? null : limit,
+  };
+}
+
 /** Account picker entries: one per service with several accounts, then each account. */
 async function accountOptions(c: AppContext, workspaceId: string): Promise<AccountOption[]> {
   const s = c.get('services');
@@ -269,35 +310,58 @@ export function triggerRoutes() {
     }),
   );
 
+  const gone = { to: '/app/triggers', flash: 'triggers.flash.gone' } as const;
+
+  /** The edit page: filled from the trigger, or (after a refused save) with what the user typed. */
+  const editPage = async (
+    c: AppContext,
+    auth: AppAuth,
+    trigger: TriggerSettings,
+    conflict?: { form: Record<string, string> },
+  ) => {
+    const s = c.get('services');
+    const ws = auth.workspace.id;
+    const [accounts, keys, channels, shell] = await Promise.all([
+      accountOptions(c, ws),
+      s.triggers.keys.list(ws),
+      s.notificationChannels.status(auth.user.id),
+      shellInfo(c, ws),
+    ]);
+    const current = formValues(c, trigger);
+    return c.html(
+      <TriggerEditPage
+        ctx={pageCtx(c, auth.user)}
+        shell={shell}
+        view={{
+          id: trigger.id,
+          value: conflict ? postedValues(conflict.form, current) : current,
+          on: conflict ? conflict.form.enabled === 'on' : trigger.enabled && !trigger.paused,
+          paused: Boolean(trigger.paused),
+          // After a refused save, the form carries the newer revision: saving again is on purpose.
+          revision: trigger.revision,
+          conflict: Boolean(conflict),
+          accounts,
+          keys: keys.map((k) => ({ id: k.id, label: `${k.label} (${k.model})` })),
+          hasTelegram: channels.telegram.linked,
+          flash: takeFlash(c),
+        }}
+      />,
+      conflict ? 409 : 200,
+    );
+  };
+
   app.get(
     '/app/triggers/:id',
-    appPage('/app/triggers', async (c, auth) => {
-      const s = c.get('services');
-      const ws = auth.workspace.id;
-      const [trigger, accounts, keys, channels, shell] = await Promise.all([
-        s.triggers.service.settings(ws, c.req.param('id')!),
-        accountOptions(c, ws),
-        s.triggers.keys.list(ws),
-        s.notificationChannels.status(auth.user.id),
-        shellInfo(c, ws),
-      ]);
-      return c.html(
-        <TriggerEditPage
-          ctx={pageCtx(c, auth.user)}
-          shell={shell}
-          view={{
-            id: trigger.id,
-            value: formValues(c, trigger),
-            on: trigger.enabled && !trigger.paused,
-            paused: Boolean(trigger.paused),
-            accounts,
-            keys: keys.map((k) => ({ id: k.id, label: `${k.label} (${k.model})` })),
-            hasTelegram: channels.telegram.linked,
-            flash: takeFlash(c),
-          }}
-        />,
-      );
-    }),
+    appPage(
+      '/app/triggers',
+      async (c, auth) =>
+        editPage(
+          c,
+          auth,
+          await c.get('services').triggers.service.settings(auth.workspace.id, c.req.param('id')!),
+        ),
+      gone,
+    ),
   );
 
   app.post(
@@ -306,7 +370,12 @@ export function triggerRoutes() {
       (_form, c) => `/app/triggers/${encodeURIComponent(c.req.param('id') ?? '')}`,
       async (c, auth, form) => {
         const service = c.get('services').triggers.service;
-        const current = await service.settings(auth.workspace.id, c.req.param('id')!);
+        const ws = auth.workspace.id;
+        const current = await service.settings(ws, c.req.param('id')!);
+        const revision = formRevision(form.revision);
+        // Changed elsewhere since the form was opened: nothing is computed from the old version.
+        if (revision !== undefined && revision !== current.revision)
+          return editPage(c, auth, current, { form });
         const kept = form.account === accountValue(current);
         let input: ReturnType<typeof triggerInput>;
         try {
@@ -322,38 +391,61 @@ export function triggerRoutes() {
         const { when, account, ...rest } = input;
         const on = current.enabled && !current.paused;
         const enabled = form.enabled === 'on';
-        // The dashboard user is the owner: the same change the chat tool makes, without the
-        // confirmation it asks the AI app for (see `widens` in src/hub/trigger-tools.ts).
-        await service.update(sessionPrincipal(auth), current.id, {
-          ...rest,
-          ...(kept ? {} : { when, account: account ?? '' }),
-          ...(input.dailyLimit === current.dailyLimit ? { dailyLimit: undefined } : {}),
-          ...(enabled !== on ? { enabled } : {}),
-        });
+        try {
+          // The dashboard user is the owner: the same change the chat tool makes, without the
+          // confirmation it asks the AI app for (see `widens` in src/hub/trigger-tools.ts).
+          await service.update(
+            sessionPrincipal(auth),
+            current.id,
+            {
+              ...rest,
+              ...(kept ? {} : { when, account: account ?? '' }),
+              ...(input.dailyLimit === current.dailyLimit ? { dailyLimit: undefined } : {}),
+              ...(enabled !== on ? { enabled } : {}),
+            },
+            current.revision,
+          );
+        } catch (error) {
+          // Changed between the read above and the write: show the newer version with the user's edits.
+          if (isEditConflict(error))
+            return editPage(c, auth, await service.settings(ws, current.id), { form });
+          throw error;
+        }
         setFlash(c, 'ok', 'triggers.flash.saved');
         return c.redirect(`/app/triggers#trigger-${encodeURIComponent(current.id)}`, 303);
       },
+      gone,
     ),
   );
 
   app.post(
     '/app/triggers/:id/toggle',
-    appAction('/app/triggers', async (c, auth, form) => {
-      await c.get('services').triggers.service.update(sessionPrincipal(auth), c.req.param('id')!, {
-        enabled: form.enabled === '1',
-      });
-      setFlash(c, 'ok', 'triggers.flash.saved');
-      return undefined;
-    }),
+    appAction(
+      '/app/triggers',
+      async (c, auth, form) => {
+        // The state the button showed is the one asked for: pressing a stale "Turn off" never turns it on.
+        await c.get('services').triggers.service.update(sessionPrincipal(auth), c.req.param('id')!, {
+          enabled: form.enabled === '1',
+        });
+        setFlash(c, 'ok', 'triggers.flash.saved');
+        return undefined;
+      },
+      gone,
+    ),
   );
 
   app.post(
     '/app/triggers/:id/delete',
-    appAction('/app/triggers', async (c, auth) => {
-      await c.get('services').triggers.service.delete(auth.workspace.id, c.req.param('id')!);
-      setFlash(c, 'ok', 'triggers.flash.deleted');
-      return undefined;
-    }),
+    appAction(
+      '/app/triggers',
+      async (c, auth) => {
+        await c.get('services').triggers.service.delete(auth.workspace.id, c.req.param('id')!);
+        setFlash(c, 'ok', 'triggers.flash.deleted');
+        return undefined;
+      },
+      // Already deleted elsewhere: what the user wanted is done.
+      { to: '/app/triggers', flash: 'triggers.flash.deleted', kind: 'ok' },
+    ),
   );
 
   app.get(
@@ -414,10 +506,14 @@ export function triggerRoutes() {
     '/app/ai/:id',
     appAction('/app/ai', async (c, auth, form) => {
       const model = z.string().trim().max(100).default('').parse(form.model);
-      await c.get('services').triggers.keys.update(auth.workspace.id, c.req.param('id')!, {
-        ...(model ? { model } : {}),
-        dailyRuns: dailyLimit(form, 'dailyRuns'),
-      });
+      await c
+        .get('services')
+        .triggers.keys.update(
+          auth.workspace.id,
+          c.req.param('id')!,
+          { ...(model ? { model } : {}), dailyRuns: dailyLimit(form, 'dailyRuns') },
+          formRevision(form.revision),
+        );
       setFlash(c, 'ok', 'aikeys.flash.updated');
       return undefined;
     }),
@@ -425,11 +521,16 @@ export function triggerRoutes() {
 
   app.post(
     '/app/ai/:id/delete',
-    appAction('/app/ai', async (c, auth) => {
-      await c.get('services').triggers.keys.delete(auth.workspace.id, c.req.param('id')!);
-      setFlash(c, 'ok', 'aikeys.flash.deleted');
-      return undefined;
-    }),
+    appAction(
+      '/app/ai',
+      async (c, auth) => {
+        await c.get('services').triggers.keys.delete(auth.workspace.id, c.req.param('id')!);
+        setFlash(c, 'ok', 'aikeys.flash.deleted');
+        return undefined;
+      },
+      // Already removed elsewhere: what the user wanted is done.
+      { to: '/app/ai', flash: 'aikeys.flash.deleted', kind: 'ok' },
+    ),
   );
 
   return app;

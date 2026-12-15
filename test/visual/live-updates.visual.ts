@@ -223,4 +223,52 @@ describe('live updates', () => {
     await expect.poll(() => page.locator('#live-news').textContent()).toBe(heading);
     await context.close();
   }, 30_000);
+
+  it('follows a trigger changed elsewhere, keeps unsaved edits, and says when it changed or was deleted', async () => {
+    const session: Principal = { ...principal, kind: 'session', scopes: [] };
+    const triggers = hub.services.triggers.service;
+    const trigger = await triggers.create(session, {
+      name: 'From Alice',
+      when: 'message',
+      filter: { from: 'Alice' },
+      do: 'check',
+      task: 'Summarize it',
+    });
+    const { page, context } = await openPage(`/app/triggers/${trigger.id}`);
+    const name = page.locator('#trigger-edit input[name="name"]');
+    const stale = page.locator('#trigger-edit-live [data-stale-note]');
+    await expect(name.inputValue()).resolves.toBe('From Alice');
+
+    // Not editing yet: a rename in another window (or by the AI app) shows up in the form.
+    await triggers.update(session, trigger.id, { name: 'From Alice (work)' });
+    await refreshNow(page);
+    await expect.poll(() => name.inputValue(), { timeout: 15_000 }).toBe('From Alice (work)');
+    await expect(stale.isHidden()).resolves.toBe(true);
+
+    // Now the user types, and clicks away: another change does not wipe what they typed; a note says so.
+    await name.fill('Alice, urgent');
+    await page.locator('h1').click();
+    await triggers.update(session, trigger.id, { filter: { from: 'Bob' } });
+    await refreshNow(page);
+    await expect.poll(() => stale.isVisible(), { timeout: 15_000 }).toBe(true);
+    await expect(name.inputValue()).resolves.toBe('Alice, urgent');
+    const note = (await stale.textContent())!.trim();
+    await expect.poll(() => page.locator('#live-news').textContent()).toBe(note);
+
+    // Saving it is refused and shows the user's version to save on purpose.
+    await page.locator('#trigger-edit button[type="submit"]').click();
+    await page.waitForURL(`**/app/triggers/${trigger.id}`);
+    await expect(page.locator('#trigger-edit-live').getAttribute('data-poll')).resolves.toBeNull();
+    await expect(name.inputValue()).resolves.toBe('Alice, urgent');
+    await context.close();
+
+    // Deleted elsewhere while open: the page says so.
+    const again = await openPage(`/app/triggers/${trigger.id}`);
+    await triggers.delete(principal.workspaceId, trigger.id);
+    await refreshNow(again.page);
+    await expect
+      .poll(() => again.page.locator('[data-gone-note]').isVisible(), { timeout: 15_000 })
+      .toBe(true);
+    await again.context.close();
+  }, 45_000);
 });

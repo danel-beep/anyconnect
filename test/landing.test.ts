@@ -27,6 +27,7 @@ function account(connectorId: string): AccountRow {
     ownerUserId: null,
     checkedAt: null,
     reauthNotifiedAt: null,
+    revision: 0,
   };
 }
 

@@ -614,6 +614,12 @@ export const appEn = {
   'admin.apps.fallback': 'Meanwhile people can connect with an API key.',
   'app.flash.appRevoked': 'Access revoked. The app will have to connect again.',
   'app.flash.renamed': 'Name saved.',
+  'app.flash.accountGone':
+    'This account was removed somewhere else (another window, a teammate or your AI app).',
+  'app.live.changed':
+    'This was just changed somewhere else (another window, a teammate or your AI app). Your unsaved edits are still here, and saving will not silently undo the other change.',
+  'app.live.gone':
+    'This was deleted somewhere else (another window, a teammate or your AI app). Your edits can no longer be saved.',
   'app.flash.enabled': 'Account “{label}” is working again.',
   'app.flash.disabled': 'Account “{label}” is paused: the AI does not see it until you resume it.',
   'app.flash.deleted': '“{label}” is removed and its keys are deleted.',
@@ -1334,6 +1340,12 @@ export const appRu: Record<AppKey, string> = {
   'admin.apps.fallback': 'Пока можно подключиться по API-ключу.',
   'app.flash.appRevoked': 'Доступ отозван. Приложению придётся подключиться заново.',
   'app.flash.renamed': 'Название сохранено.',
+  'app.flash.accountGone':
+    'Этот аккаунт удалили в другом месте (в другом окне, коллега или ваше ИИ-приложение).',
+  'app.live.changed':
+    'Это только что изменили в другом месте (в другом окне, коллега или ваше ИИ-приложение). Ваши несохранённые правки на месте, и сохранение не отменит чужое изменение молча.',
+  'app.live.gone':
+    'Это удалили в другом месте (в другом окне, коллега или ваше ИИ-приложение). Сохранить правки уже нельзя.',
   'app.flash.enabled': 'Аккаунт «{label}» снова работает.',
   'app.flash.disabled': 'Аккаунт «{label}» на паузе: ИИ не увидит его, пока вы его не возобновите.',
   'app.flash.deleted': 'Подключение «{label}» удалено, ключи стёрты.',

@@ -1,11 +1,9 @@
 import { parseArgs } from 'node:util';
-import { eq } from 'drizzle-orm';
 import { findPlan, METRICS, PLANS } from '../billing/plans.js';
 import { loadConfig } from '../config.js';
 import { toAccountView } from '../core/accounts.js';
 import { createUser, findUserByEmail, getDefaultWorkspace } from '../core/identity.js';
 import { runMigrations } from '../db/migrate.js';
-import { workspaces } from '../db/schema.js';
 import { generateKey } from '../lib/crypto.js';
 import { createLogger } from '../logger.js';
 import { migrationState } from '../ops/builtin-checks.js';
@@ -419,10 +417,7 @@ async function main() {
         if (values.mode !== 'grouped' && values.mode !== 'per_account')
           throw new Error('--mode grouped|per_account');
         const { workspace } = await workspaceFor(services, values.email);
-        await services.db
-          .update(workspaces)
-          .set({ settings: { ...workspace.settings, toolExposure: values.mode } })
-          .where(eq(workspaces.id, workspace.id));
+        await services.admin.updateSettings(workspace.id, { toolExposure: values.mode });
         console.log(`Tool exposure set to ${values.mode}.`);
         break;
       }
@@ -431,10 +426,7 @@ async function main() {
         if (mode !== 'auto' && mode !== 'direct' && mode !== 'discovery')
           throw new Error('--mode auto|direct|discovery');
         const { workspace } = await workspaceFor(services, values.email);
-        await services.db
-          .update(workspaces)
-          .set({ settings: { ...workspace.settings, toolListing: mode } })
-          .where(eq(workspaces.id, workspace.id));
+        await services.admin.updateSettings(workspace.id, { toolListing: mode });
         console.log(`Tool listing set to ${mode}.`);
         break;
       }

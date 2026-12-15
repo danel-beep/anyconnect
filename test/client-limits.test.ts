@@ -35,6 +35,7 @@ function accountsFor(services: string[], perService: number): AccountRow[] {
       ownerUserId: null,
       checkedAt: null,
       reauthNotifiedAt: null,
+      revision: 0,
     })),
   );
 }

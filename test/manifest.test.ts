@@ -194,6 +194,7 @@ describe('HTTP manifest connectors', () => {
           ownerUserId: null,
           checkedAt: null,
           reauthNotifiedAt: null,
+          revision: 0,
         },
       ],
     });

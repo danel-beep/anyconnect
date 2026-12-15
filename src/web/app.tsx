@@ -291,6 +291,8 @@ export interface AccountView {
   oauth: boolean;
   createdAt: Date;
   lastUsedAt: Date | null;
+  /** Edit version the account's forms send back (see src/lib/revisions.ts). */
+  revision: number;
 }
 
 export interface CallView {
@@ -1063,6 +1065,7 @@ const AccountRow: FC<{ ctx: PageCtx; a: AccountView }> = ({ ctx, a }) => {
             </a>
             <form method="post" action={`${base}/toggle`}>
               <input type="hidden" name="csrf" value={ctx.csrf} />
+              <input type="hidden" name="enabled" value={a.enabled ? '0' : '1'} />
               <button type="submit">
                 <Icon name={a.enabled ? 'pause' : 'play'} />{' '}
                 {a.enabled ? t('app.acc.disable') : t('app.acc.enable')}

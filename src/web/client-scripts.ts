@@ -187,19 +187,28 @@ d.addEventListener('change',function(e){var f=e.target&&e.target.form;if(f&&f.ha
    open <details id> stay open. A block is compared with what the server sent last, not with the page:
    what the user changed on it (an open menu, a picked tab) never counts as news and is not reset.
    Keyboard focus on a link or button inside stays on the same link or button in the new content (or on the
-   block, if it is gone), and the block's data-live-summary lines that are new are read out by screen readers. */
+   block, if it is gone), and the block's data-live-summary lines that are new are read out by screen readers.
+   A block with unsaved edits (a field that differs from what the server sent) is never replaced: when what
+   it edits changed elsewhere (its revision field differs) its data-stale-note shows, and when the page
+   answers 410 (deleted elsewhere) every data-gone-note does. Saving is checked on the server anyway. */
 (function(){var blocks=$$('[data-poll][id]');if(!blocks.length||!window.fetch||!window.DOMParser)return;
 var every=Math.max(3,Math.min.apply(null,blocks.map(function(b){return Number(b.getAttribute('data-poll'))||10})))*1000,busy=false,last={};
 blocks.forEach(function(b){last[b.id]=b.innerHTML});
 function sig(el){var f=el.closest('form');return [el.tagName,el.getAttribute('href')||'',f?f.getAttribute('action')||'':'',el.getAttribute('aria-label')||'',el.textContent.trim()].join('|')}
 function summaries(el){return $$('[data-live-summary]',el).map(function(x){return x.textContent.replace(/\\s+/g,' ').trim()})}
+function edited(x){var k=x.type;if(k==='hidden'||k==='submit'||k==='button')return false;if(k==='checkbox'||k==='radio')return x.checked!==x.defaultChecked;
+if(x.tagName==='SELECT'){var o=$$('option',x),def=o.filter(function(y){return y.defaultSelected});return x.multiple?o.some(function(y){return y.selected!==y.defaultSelected}):x.selectedIndex!==(def.length?o.indexOf(def[def.length-1]):0)}return x.value!==x.defaultValue}
+function dirty(b){return $$('input,select,textarea',b).some(edited)}
+function revs(el){return $$('input[name="revision"]',el).map(function(x){return x.value}).join(',')}
+function show(el,sel){$$(sel,el).forEach(function(n){if(n.hidden){n.hidden=false;say(n.textContent)}})}
 function swap(html){var next=new DOMParser().parseFromString(html,'text/html');
-$$('[data-poll][id]').forEach(function(b){var fresh=next.getElementById(b.id);if(!fresh||fresh.innerHTML===last[b.id])return;var a=d.activeElement;if(a&&b.contains(a)&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))return;if(b.querySelector('details[data-menu][open]'))return;
+$$('[data-poll][id]').forEach(function(b){var fresh=next.getElementById(b.id);if(!fresh||fresh.innerHTML===last[b.id])return;if(dirty(b)){if(revs(fresh)!==revs(b))show(b,'[data-stale-note]');return}
+var a=d.activeElement;if(a&&b.contains(a)&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))return;if(b.querySelector('details[data-menu][open]'))return;
 var had=summaries(b),focused=a&&a!==b&&b.contains(a)?{id:a.id,sig:sig(a)}:null;
 var open=$$('details[id]',b).map(function(x){return [x.id,x.open]});b.innerHTML=last[b.id]=fresh.innerHTML;open.forEach(function(o){var x=d.getElementById(o[0]);if(x)x.open=o[1]});
 if(focused){var to=(focused.id&&d.getElementById(focused.id))||$$('a[href],button,summary,[tabindex]',b).filter(function(x){return sig(x)===focused.sig})[0];if(!to||!b.contains(to)){to=b;b.tabIndex=-1}to.focus({preventScroll:true})}
 say(summaries(b).filter(function(x){return had.indexOf(x)<0}).join('. '))})}
-function tick(){if(busy||d.hidden)return;busy=true;fetch(location.pathname+location.search,{credentials:'same-origin',headers:{'x-live-update':'1'}}).then(function(r){return r.ok&&!r.redirected?r.text():null}).then(function(html){busy=false;if(html)swap(html)},function(){busy=false})}
+function tick(){if(busy||d.hidden)return;busy=true;fetch(location.pathname+location.search,{credentials:'same-origin',headers:{'x-live-update':'1'}}).then(function(r){if(r.status===410)show(d,'[data-gone-note]');return r.ok&&!r.redirected?r.text():null}).then(function(html){busy=false;if(html)swap(html)},function(){busy=false})}
 setInterval(tick,every);d.addEventListener('visibilitychange',function(){if(!d.hidden)tick()})})();
 
 /* Docs: the side menu marks the section being read */

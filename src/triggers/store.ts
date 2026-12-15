@@ -12,6 +12,7 @@ import { Semaphore } from '../lib/concurrency.js';
 import { hmac, type SecretBox } from '../lib/crypto.js';
 import { AppError, notFound } from '../lib/errors.js';
 import { newId } from '../lib/ids.js';
+import { nextRevision } from '../lib/revisions.js';
 import type { CipherSource } from '../messaging/ciphers.js';
 import { utcDayStart } from './match.js';
 import { type TriggerItem, type TriggerSpec, TriggerSpec as TriggerSpecSchema } from './spec.js';
@@ -34,6 +35,8 @@ export interface Trigger {
   pausedAt: Date | null;
   lastEventAt: Date | null;
   createdAt: Date;
+  /** Edit version (see src/lib/revisions.ts). */
+  revision: number;
 }
 
 export interface TriggerInput {
@@ -197,23 +200,28 @@ export class TriggerStore {
     return this.toTrigger(row!);
   }
 
+  /**
+   * Writes a change computed from `current` (the row as the caller read it), only if nobody changed
+   * the row since: undefined otherwise, and the caller recomputes (see `untilWritten`).
+   */
   async update(
-    workspaceId: string,
-    id: string,
+    current: Trigger,
     patch: Partial<
       Pick<TriggerInput, 'name' | 'spec' | 'dailyRuns' | 'aiKeyId' | 'accountIds' | 'connectorId'>
     > & {
       enabled?: boolean;
     },
-  ): Promise<Trigger> {
-    const current = await this.get(workspaceId, id);
+  ): Promise<Trigger | undefined> {
     const spec = patch.spec ? TriggerSpecSchema.parse(patch.spec) : current.spec;
     const [row] = await this.db
       .update(triggers)
       .set({
         ...(patch.name?.trim() ? { name: patch.name.trim().slice(0, 80) } : {}),
         ...(patch.spec
-          ? { specEncrypted: this.secrets.encryptJson(spec, specContext(id)), actionKind: spec.action.kind }
+          ? {
+              specEncrypted: this.secrets.encryptJson(spec, specContext(current.id)),
+              actionKind: spec.action.kind,
+            }
           : {}),
         ...(patch.dailyRuns !== undefined ? { dailyRuns: patch.dailyRuns } : {}),
         ...(patch.accountIds ? { accountIds: patch.accountIds } : {}),
@@ -224,10 +232,17 @@ export class TriggerStore {
         // Turning a trigger on (or raising its limit) lifts a pause it put itself in.
         ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
         ...(patch.enabled || patch.dailyRuns !== undefined ? { pausedReason: null, pausedAt: null } : {}),
+        revision: nextRevision(triggers.revision),
       })
-      .where(and(eq(triggers.workspaceId, workspaceId), eq(triggers.id, id)))
+      .where(
+        and(
+          eq(triggers.workspaceId, current.workspaceId),
+          eq(triggers.id, current.id),
+          eq(triggers.revision, current.revision),
+        ),
+      )
       .returning();
-    return this.toTrigger(row!);
+    return row ? this.toTrigger(row) : undefined;
   }
 
   async delete(workspaceId: string, id: string): Promise<void> {
@@ -649,6 +664,7 @@ export class TriggerStore {
       pausedAt: row.pausedAt,
       lastEventAt: row.lastEventAt,
       createdAt: row.createdAt,
+      revision: row.revision,
     };
   }
 

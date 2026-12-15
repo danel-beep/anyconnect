@@ -4,7 +4,7 @@ import { AppShell, ConnectAiCard, Flash, PageHead, type ShellInfo } from './app.
 import { serviceMeta } from './catalog.js';
 import type { Key } from './i18n.js';
 import type { PageCtx } from './page-context.js';
-import { fmtAgo, fmtDate, Hidden, Icon, ServiceLogo } from './ui.js';
+import { fmtAgo, fmtDate, Hidden, Icon, LiveEditNotes, ServiceLogo } from './ui.js';
 
 /**
  * "Access profiles" in the dashboard (personas in the code): a separate MCP address that shows an
@@ -62,6 +62,8 @@ export interface ProfileView {
     accountIds: string[];
     maxAccess: AccessLevel;
     createdAt: Date;
+    /** Edit version the settings form sends back (see src/lib/revisions.ts). */
+    revision: number;
   };
   accounts: ProfileAccountOption[];
   apps: { id: string; name: string; createdAt: Date; lastUsedAt: Date | null }[];
@@ -345,10 +347,13 @@ export const ProfilePage: FC<{ ctx: PageCtx; shell: ShellInfo; view: ProfileView
           </ul>
         )}
       </div>
-      <div class="card">
+      {/* Live (data-poll): a change made elsewhere (another window, a teammate) shows up here until the
+          user starts editing; then a note says so instead (site.js). */}
+      <div class="card" id="profile-settings" data-poll="10">
         <h2>{t('profiles.settings')}</h2>
+        <LiveEditNotes changed={t('app.live.changed')} gone={t('app.live.gone')} />
         <form method="post" action={base} class="profile-form">
-          <Hidden values={{ csrf: ctx.csrf }} />
+          <Hidden values={{ csrf: ctx.csrf, revision: String(p.revision) }} />
           <div class="grid-2 tight">
             <div>
               <label for="p-name">{t('profiles.name')}</label>

@@ -201,12 +201,37 @@ export function csrfFailedPage(c: AppContext) {
 
 // --- Dashboard pages and form actions ----------------------------------------------
 
-/** Runs a GET page for the signed-in user. */
+/**
+ * Where a page about one thing (a trigger, a profile) sends the user when that thing is gone (deleted in
+ * another window, by a teammate or the AI app), and the note it shows there.
+ */
+export interface GoneTo {
+  to: string;
+  flash: Key;
+  /** 'ok' when being gone is what the user asked for anyway (deleting it twice). */
+  kind?: FlashKind;
+}
+
+const isNotFound = (error: unknown): boolean => error instanceof AppError && error.code === 'not_found';
+
+/**
+ * Runs a GET page for the signed-in user. With `gone`, a page whose subject no longer exists sends the
+ * user to the list with a note instead of an error page; a live refresh of it (site.js) gets 410, so an
+ * open form says it was deleted.
+ */
 export const appPage =
-  (path: string, render: (c: AppContext, auth: AppAuth) => Promise<Response>) => async (c: AppContext) => {
+  (path: string, render: (c: AppContext, auth: AppAuth) => Promise<Response>, gone?: GoneTo) =>
+  async (c: AppContext) => {
     const auth = await requireApp(c, new URL(c.req.url).pathname + new URL(c.req.url).search || path);
     if ('redirect' in auth) return c.redirect(auth.redirect, 302);
-    return render(c, auth);
+    try {
+      return await render(c, auth);
+    } catch (error) {
+      if (!gone || !isNotFound(error)) throw error;
+      if (c.req.header('x-live-update')) return c.body(null, 410);
+      setFlash(c, 'bad', gone.flash);
+      return c.redirect(gone.to, 302);
+    }
   };
 
 /** Error text for a failed form action: our own messages are user-safe, others are not shown. */
@@ -219,6 +244,8 @@ export const appAction =
     /** Where to go afterwards: a fixed page, or one picked from the posted form or the request. */
     to: string | ((form: Record<string, string>, c: AppContext) => string),
     run: (c: AppContext, auth: AppAuth, form: Record<string, string>) => Promise<Response | undefined>,
+    /** A form about one thing that is gone: back to the list with this note (see {@link appPage}). */
+    gone?: GoneTo,
   ) =>
   async (c: AppContext) => {
     const form = await bodyParams(c);
@@ -233,6 +260,10 @@ export const appAction =
       if (error instanceof z.ZodError) {
         setFlash(c, 'bad', 'app.flash.invalid');
         return c.redirect(back, 303);
+      }
+      if (gone && isNotFound(error)) {
+        setFlash(c, gone.kind ?? 'bad', gone.flash);
+        return c.redirect(gone.to, 303);
       }
       if (error instanceof AppError) {
         setFlash(c, 'bad', 'app.flash.error', { message: errorText(c, error).slice(0, 400) });

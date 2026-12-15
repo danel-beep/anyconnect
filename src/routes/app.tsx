@@ -9,6 +9,7 @@ import { isRecentAuth } from '../core/auth-methods.js';
 import { isSetupConnector } from '../hub/setup-tools.js';
 import { hashToken } from '../lib/crypto.js';
 import { AppError } from '../lib/errors.js';
+import { formRevision } from '../lib/revisions.js';
 import {
   ACCESS_LEVELS,
   accessAllows,
@@ -68,6 +69,7 @@ function accountView(a: AccountRow, serviceName: string, oauth: boolean): Accoun
     oauth,
     createdAt: a.createdAt,
     lastUsedAt: a.lastUsedAt,
+    revision: a.revision,
   };
 }
 
@@ -234,70 +236,77 @@ export function appRoutes() {
   );
 
   // --- One account ------------------------------------------------------------
+  /** An account removed elsewhere (another window, a teammate, the AI app): back to the list, with a note. */
+  const accountGone = { to: '/app/services', flash: 'app.flash.accountGone' } as const;
+
   app.get(
     '/app/accounts/:id',
-    page('/app/services', async (c, auth) => {
-      const s = c.get('services');
-      const ws = auth.workspace.id;
-      const locale = c.get('locale');
-      const row = await s.accounts.get(ws, c.req.param('id')!);
-      const [connector, rules, security, entitlements, shell] = await Promise.all([
-        s.connectors.get(ws, row.connectorId),
-        s.policies.listRules(ws),
-        s.admin.security(ws),
-        s.entitlements.entitlements(ws),
-        shellInfo(c, ws),
-      ]);
-      const [calls, usage] = await Promise.all([
-        s.activity.recent(ws, {
-          limit: 10,
-          sinceDays: entitlements.limits.historyDays,
-          filter: { accountId: row.id },
-        }),
-        s.activity.accountTotals(ws, row.id, new Date(Date.now() - 30 * DAY)),
-      ]);
-      const rule = rules.find(
-        (r) =>
-          r.accountId === row.id && r.aiClientId === null && r.personaId === null && r.connectorId === null,
-      );
-      const disabled = new Set(row.settings.disabledActions ?? []);
-      // The rule in force here: this account's own, else the workspace default.
-      const access = rule?.access ?? security.defaultAccess;
-      const confirm = rule?.confirm ?? security.defaultConfirm;
-      return c.html(
-        <AccountPage
-          ctx={pageCtx(c, auth.user)}
-          shell={shell}
-          view={{
-            account: accountView(
-              row,
-              connector ? connectorText(connector, locale).name : row.connectorId,
-              Boolean(connector?.oauth),
-            ),
-            createdAt: row.createdAt,
-            tools: (connector?.actions ?? []).map((a) => ({
-              name: a.name,
-              ...actionText(connector!, a, locale),
-              risk: actionRisk(a),
-              enabled: !disabled.has(a.name),
-              blocked: !accessAllows(access, actionRisk(a)),
-              asks: confirmationRequired(confirm, actionRisk(a)),
-            })),
-            usage,
-            rule: { access: rule?.access ?? null, confirm: rule?.confirm ?? null },
-            defaults: { access: security.defaultAccess, confirm: security.defaultConfirm },
-            keepMessages: connector?.messenger
-              ? { days: row.settings.keepMessagesDays ?? null, choices: MESSAGE_RETENTION_DAYS }
-              : undefined,
-            prompts: connector
-              ? connectorGuide(connector, locale, connector.oauth ? 'oauth' : 'form').prompts
-              : [],
-            calls: await callViews(c, ws, calls),
-            flash: takeFlash(c),
-          }}
-        />,
-      );
-    }),
+    page(
+      '/app/services',
+      async (c, auth) => {
+        const s = c.get('services');
+        const ws = auth.workspace.id;
+        const locale = c.get('locale');
+        const row = await s.accounts.get(ws, c.req.param('id')!);
+        const [connector, rules, security, entitlements, shell] = await Promise.all([
+          s.connectors.get(ws, row.connectorId),
+          s.policies.listRules(ws),
+          s.admin.security(ws),
+          s.entitlements.entitlements(ws),
+          shellInfo(c, ws),
+        ]);
+        const [calls, usage] = await Promise.all([
+          s.activity.recent(ws, {
+            limit: 10,
+            sinceDays: entitlements.limits.historyDays,
+            filter: { accountId: row.id },
+          }),
+          s.activity.accountTotals(ws, row.id, new Date(Date.now() - 30 * DAY)),
+        ]);
+        const rule = rules.find(
+          (r) =>
+            r.accountId === row.id && r.aiClientId === null && r.personaId === null && r.connectorId === null,
+        );
+        const disabled = new Set(row.settings.disabledActions ?? []);
+        // The rule in force here: this account's own, else the workspace default.
+        const access = rule?.access ?? security.defaultAccess;
+        const confirm = rule?.confirm ?? security.defaultConfirm;
+        return c.html(
+          <AccountPage
+            ctx={pageCtx(c, auth.user)}
+            shell={shell}
+            view={{
+              account: accountView(
+                row,
+                connector ? connectorText(connector, locale).name : row.connectorId,
+                Boolean(connector?.oauth),
+              ),
+              createdAt: row.createdAt,
+              tools: (connector?.actions ?? []).map((a) => ({
+                name: a.name,
+                ...actionText(connector!, a, locale),
+                risk: actionRisk(a),
+                enabled: !disabled.has(a.name),
+                blocked: !accessAllows(access, actionRisk(a)),
+                asks: confirmationRequired(confirm, actionRisk(a)),
+              })),
+              usage,
+              rule: { access: rule?.access ?? null, confirm: rule?.confirm ?? null },
+              defaults: { access: security.defaultAccess, confirm: security.defaultConfirm },
+              keepMessages: connector?.messenger
+                ? { days: row.settings.keepMessagesDays ?? null, choices: MESSAGE_RETENTION_DAYS }
+                : undefined,
+              prompts: connector
+                ? connectorGuide(connector, locale, connector.oauth ? 'oauth' : 'form').prompts
+                : [],
+              calls: await callViews(c, ws, calls),
+              flash: takeFlash(c),
+            }}
+          />,
+        );
+      },
+      accountGone,
+    ),
   );
 
   /** Where an account form goes back to: the account's own page when it came from there. */
@@ -317,6 +326,7 @@ export function appRoutes() {
           await run(c, auth, account, form);
           return undefined;
         },
+        accountGone,
       ),
     );
 
@@ -327,7 +337,13 @@ export function appRoutes() {
     const disabledActions = (connector?.actions ?? [])
       .map((a) => a.name)
       .filter((name) => form[`on.${name}`] !== 'on');
-    await s.accounts.update(auth.workspace.id, account.id, { settings: { disabledActions } });
+    // The form's revision: a save over a change made meanwhile elsewhere is refused, not merged.
+    await s.accounts.update(
+      auth.workspace.id,
+      account.id,
+      { settings: { disabledActions } },
+      formRevision(form.revision),
+    );
     setFlash(c, 'ok', 'app.flash.toolsSaved', { label: account.label });
   });
 
@@ -363,9 +379,14 @@ export function appRoutes() {
       .accounts.update(auth.workspace.id, account.id, { settings: { keepMessagesDays: days } });
     setFlash(c, 'ok', days ? 'app.flash.keepSaved' : 'app.flash.keepForever', { n: String(days ?? 0) });
   });
-  accountAction('toggle', async (c, auth, account) => {
-    await c.get('services').accounts.update(auth.workspace.id, account.id, { enabled: !account.enabled });
-    setFlash(c, 'ok', account.enabled ? 'app.flash.disabled' : 'app.flash.enabled', { label: account.label });
+  accountAction('toggle', async (c, auth, account, form) => {
+    // The state the button showed is the one asked for: a "Pause" pressed in a window that missed a
+    // pause made elsewhere keeps the account paused instead of turning it back on. (An old page without
+    // the field flips it, as before.)
+    const enabled = form.enabled === '1' ? true : form.enabled === '0' ? false : !account.enabled;
+    if (enabled !== account.enabled)
+      await c.get('services').accounts.update(auth.workspace.id, account.id, { enabled });
+    setFlash(c, 'ok', enabled ? 'app.flash.enabled' : 'app.flash.disabled', { label: account.label });
   });
   accountAction('delete', async (c, auth, account) => {
     await c.get('services').accounts.delete(auth.workspace.id, account.id);

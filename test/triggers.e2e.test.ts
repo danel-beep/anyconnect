@@ -996,9 +996,10 @@ describe('triggers', () => {
       action: { kind: 'notify' },
       dailyLimit: null,
     });
-    // Another workspace's trigger is not found.
+    // Another workspace's trigger (or one deleted meanwhile) is not found: back to the list.
     const foreign = await browser.request('/app/triggers/trg_unknown');
-    expect(foreign.status).toBe(404);
+    expect(foreign.status).toBe(302);
+    expect(foreign.headers.get('location')).toBe('/app/triggers');
     await hub.services.db.delete(triggerEvents);
   });
 
