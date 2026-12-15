@@ -15,7 +15,7 @@ import type { Key } from './i18n.js';
 import type { PageCtx } from './page-context.js';
 import { classifyProblem, needsReconnect, ProblemText } from './problems.js';
 import { PromptList, RiskBadge } from './setup-guide.js';
-import { fmtAgo, fmtDate, Icon } from './ui.js';
+import { fmtAgo, fmtDate, Icon, LiveEditNotes } from './ui.js';
 
 /**
  * One connected account: its state, what the AI may do with it (each action on or off), its
@@ -106,174 +106,181 @@ export const AccountPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: AccountPage
         }
       />
       <Flash flash={view.flash} />
-      {broken ? (
-        <div class="notice bad">
-          <strong>
-            {t(a.status === 'needs_reauth' ? 'app.account.reauthTitle' : 'app.account.errorTitle')}
-          </strong>{' '}
-          <ProblemText t={t} message={a.statusMessage} status={a.status} details />
-        </div>
-      ) : null}
-      {!a.enabled ? <div class="notice">{t('app.account.pausedNote')}</div> : null}
-      <div class="account-grid">
-        <div class="card flush">
-          <div class="card-head pad">
-            <div>
-              <h2>{t('app.account.tools')}</h2>
-              <p class="small muted">{t('app.account.toolsSub', { on, n: view.tools.length })}</p>
-            </div>
+      {/* Live (data-poll): the account's state and settings follow changes made elsewhere (another
+          window, a teammate, the AI app); a form the user has started editing is left alone (site.js). */}
+      <div id="account-live" data-poll="10">
+        <LiveEditNotes changed={t('app.live.changed')} gone={t('app.live.gone')} />
+        {broken ? (
+          <div class="notice bad">
+            <strong>
+              {t(a.status === 'needs_reauth' ? 'app.account.reauthTitle' : 'app.account.errorTitle')}
+            </strong>{' '}
+            <ProblemText t={t} message={a.statusMessage} status={a.status} details />
           </div>
-          <form method="post" action={`${base}/tools`}>
-            <Hidden values={{ csrf: ctx.csrf }} />
-            <ul class="tool-toggles">
-              {view.tools.map((tool) => (
-                <li>
-                  <label class="tool-toggle" for={`tool-${tool.name}`}>
-                    <input
-                      id={`tool-${tool.name}`}
-                      type="checkbox"
-                      class="switch"
-                      name={`on.${tool.name}`}
-                      checked={tool.enabled}
-                    />
-                    <span class="grow">
-                      <span class="tool-title">{tool.title}</span>
-                      <span class="small muted">{tool.description}</span>
-                    </span>
-                    <span class="tool-flags">
-                      <RiskBadge t={t} risk={tool.risk} />
-                      {tool.blocked ? (
-                        <span class="badge" title={t('app.account.blockedHint')}>
-                          {t('app.account.blocked')}
-                        </span>
-                      ) : tool.asks ? (
-                        <span class="badge accent" title={t('app.account.asksHint')}>
-                          <Icon name="lock" /> {t('app.account.asks')}
-                        </span>
-                      ) : null}
-                    </span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-            <div class="pad-x form-foot">
-              <button type="submit" class="primary">
-                {t('app.account.toolsSave')}
-              </button>
-              <span class="small muted">{t('app.account.toolsHint')}</span>
+        ) : null}
+        {!a.enabled ? <div class="notice">{t('app.account.pausedNote')}</div> : null}
+        <div class="account-grid">
+          <div class="card flush">
+            <div class="card-head pad">
+              <div>
+                <h2>{t('app.account.tools')}</h2>
+                <p class="small muted">{t('app.account.toolsSub', { on, n: view.tools.length })}</p>
+              </div>
             </div>
-          </form>
-        </div>
-        <div class="account-side">
-          <div class="card">
-            <h2>{t('app.account.rules')}</h2>
-            <p class="small muted">{t('app.account.rulesSub')}</p>
-            <form method="post" action="/app/rules/scoped">
-              <Hidden values={{ ...back, kind: 'account', id: a.id }} />
-              <label for="acc-access">{t('app.rules.access')}</label>
-              <select id="acc-access" name="access">
-                <option value="" selected={view.rule.access === null}>
-                  {t('app.rules.inheritAs', { value: t(`app.rules.access.${view.defaults.access}` as Key) })}
-                </option>
-                {ACCESSES.map((x) => (
-                  <option value={x} selected={view.rule.access === x}>
-                    {t(`app.rules.access.${x}` as Key)}
-                  </option>
+            <form method="post" action={`${base}/tools`}>
+              <Hidden values={{ csrf: ctx.csrf, revision: String(a.revision) }} />
+              <ul class="tool-toggles">
+                {view.tools.map((tool) => (
+                  <li>
+                    <label class="tool-toggle" for={`tool-${tool.name}`}>
+                      <input
+                        id={`tool-${tool.name}`}
+                        type="checkbox"
+                        class="switch"
+                        name={`on.${tool.name}`}
+                        checked={tool.enabled}
+                      />
+                      <span class="grow">
+                        <span class="tool-title">{tool.title}</span>
+                        <span class="small muted">{tool.description}</span>
+                      </span>
+                      <span class="tool-flags">
+                        <RiskBadge t={t} risk={tool.risk} />
+                        {tool.blocked ? (
+                          <span class="badge" title={t('app.account.blockedHint')}>
+                            {t('app.account.blocked')}
+                          </span>
+                        ) : tool.asks ? (
+                          <span class="badge accent" title={t('app.account.asksHint')}>
+                            <Icon name="lock" /> {t('app.account.asks')}
+                          </span>
+                        ) : null}
+                      </span>
+                    </label>
+                  </li>
                 ))}
-              </select>
-              <label for="acc-confirm">{t('app.rules.confirm')}</label>
-              <select id="acc-confirm" name="confirm">
-                <option value="" selected={view.rule.confirm === null}>
-                  {t('app.rules.inheritAs', {
-                    value: t(`app.rules.confirmShort.${view.defaults.confirm}` as Key),
-                  })}
-                </option>
-                {CONFIRMS.map((x) => (
-                  <option value={x} selected={view.rule.confirm === x}>
-                    {t(`app.rules.confirmShort.${x}` as Key)}
-                  </option>
-                ))}
-              </select>
-              <div class="actions start">
-                <button type="submit">{t('app.rules.save')}</button>
-                <a class="btn ghost" href="/app/rules">
-                  {t('app.account.allRules')}
-                </a>
+              </ul>
+              <div class="pad-x form-foot">
+                <button type="submit" class="primary">
+                  {t('app.account.toolsSave')}
+                </button>
+                <span class="small muted">{t('app.account.toolsHint')}</span>
               </div>
             </form>
           </div>
-          {view.prompts.length ? (
+          <div class="account-side">
             <div class="card">
-              <h2>{t('connect.tryAsking')}</h2>
-              <PromptList t={t} prompts={view.prompts.slice(0, 3)} idPrefix="ask" />
-              <p class="small muted">{t('app.account.askHint', { label: a.label })}</p>
-            </div>
-          ) : null}
-          <div class="card">
-            <h2>{t('app.account.details')}</h2>
-            <form method="post" action={`${base}/rename`} class="copy">
-              <Hidden values={back} />
-              <label class="sr-only" for="acc-label">
-                {t('app.acc.label')}
-              </label>
-              <input id="acc-label" type="text" name="label" value={a.label} maxlength={100} required />
-              <button type="submit">{t('app.acc.rename')}</button>
-            </form>
-            <table class="kv small">
-              <tbody>
-                <tr>
-                  <th>{t('app.account.aiName')}</th>
-                  <td>
-                    <code>{`${a.connectorId}:${a.name}`}</code>
-                  </td>
-                </tr>
-                <tr>
-                  <th>{t('app.account.added')}</th>
-                  <td>{fmtDate(lang, view.createdAt)}</td>
-                </tr>
-              </tbody>
-            </table>
-            {view.keepMessages ? (
-              <form method="post" action={`${base}/retention`}>
-                <Hidden values={back} />
-                <label for="acc-keep">{t('app.account.keep.label')}</label>
-                <select id="acc-keep" name="days">
-                  {view.keepMessages.choices.map((days) => (
-                    <option value={String(days)} selected={view.keepMessages?.days === days}>
-                      {t('app.account.keep.days', { n: days })}
+              <h2>{t('app.account.rules')}</h2>
+              <p class="small muted">{t('app.account.rulesSub')}</p>
+              <form method="post" action="/app/rules/scoped">
+                <Hidden values={{ ...back, kind: 'account', id: a.id }} />
+                <label for="acc-access">{t('app.rules.access')}</label>
+                <select id="acc-access" name="access">
+                  <option value="" selected={view.rule.access === null}>
+                    {t('app.rules.inheritAs', {
+                      value: t(`app.rules.access.${view.defaults.access}` as Key),
+                    })}
+                  </option>
+                  {ACCESSES.map((x) => (
+                    <option value={x} selected={view.rule.access === x}>
+                      {t(`app.rules.access.${x}` as Key)}
                     </option>
                   ))}
-                  <option value="" selected={view.keepMessages.days === null}>
-                    {t('app.account.keep.forever')}
-                  </option>
                 </select>
-                <p class="small muted">{t('app.account.keep.hint')}</p>
+                <label for="acc-confirm">{t('app.rules.confirm')}</label>
+                <select id="acc-confirm" name="confirm">
+                  <option value="" selected={view.rule.confirm === null}>
+                    {t('app.rules.inheritAs', {
+                      value: t(`app.rules.confirmShort.${view.defaults.confirm}` as Key),
+                    })}
+                  </option>
+                  {CONFIRMS.map((x) => (
+                    <option value={x} selected={view.rule.confirm === x}>
+                      {t(`app.rules.confirmShort.${x}` as Key)}
+                    </option>
+                  ))}
+                </select>
                 <div class="actions start">
-                  <button type="submit" class="sm">
-                    {t('app.account.keep.save')}
-                  </button>
+                  <button type="submit">{t('app.rules.save')}</button>
+                  <a class="btn ghost" href="/app/rules">
+                    {t('app.account.allRules')}
+                  </a>
                 </div>
               </form>
+            </div>
+            {view.prompts.length ? (
+              <div class="card">
+                <h2>{t('connect.tryAsking')}</h2>
+                <PromptList t={t} prompts={view.prompts.slice(0, 3)} idPrefix="ask" />
+                <p class="small muted">{t('app.account.askHint', { label: a.label })}</p>
+              </div>
             ) : null}
-            <div class="actions start">
-              <form method="post" action={`${base}/toggle`} class="inline">
+            <div class="card">
+              <h2>{t('app.account.details')}</h2>
+              <form method="post" action={`${base}/rename`} class="copy">
                 <Hidden values={back} />
-                <button type="submit" class="sm">
-                  <Icon name={a.enabled ? 'pause' : 'play'} />{' '}
-                  {a.enabled ? t('app.acc.disable') : t('app.acc.enable')}
-                </button>
+                <label class="sr-only" for="acc-label">
+                  {t('app.acc.label')}
+                </label>
+                <input id="acc-label" type="text" name="label" value={a.label} maxlength={100} required />
+                <button type="submit">{t('app.acc.rename')}</button>
               </form>
-              <form
-                method="post"
-                action={`${base}/delete`}
-                class="inline"
-                data-confirm={t('app.acc.deleteConfirm', { label: a.label })}
-              >
-                <Hidden values={{ csrf: ctx.csrf }} />
-                <button type="submit" class="sm danger">
-                  <Icon name="trash" /> {t('app.acc.delete')}
-                </button>
-              </form>
+              <table class="kv small">
+                <tbody>
+                  <tr>
+                    <th>{t('app.account.aiName')}</th>
+                    <td>
+                      <code>{`${a.connectorId}:${a.name}`}</code>
+                    </td>
+                  </tr>
+                  <tr>
+                    <th>{t('app.account.added')}</th>
+                    <td>{fmtDate(lang, view.createdAt)}</td>
+                  </tr>
+                </tbody>
+              </table>
+              {view.keepMessages ? (
+                <form method="post" action={`${base}/retention`}>
+                  <Hidden values={back} />
+                  <label for="acc-keep">{t('app.account.keep.label')}</label>
+                  <select id="acc-keep" name="days">
+                    {view.keepMessages.choices.map((days) => (
+                      <option value={String(days)} selected={view.keepMessages?.days === days}>
+                        {t('app.account.keep.days', { n: days })}
+                      </option>
+                    ))}
+                    <option value="" selected={view.keepMessages.days === null}>
+                      {t('app.account.keep.forever')}
+                    </option>
+                  </select>
+                  <p class="small muted">{t('app.account.keep.hint')}</p>
+                  <div class="actions start">
+                    <button type="submit" class="sm">
+                      {t('app.account.keep.save')}
+                    </button>
+                  </div>
+                </form>
+              ) : null}
+              <div class="actions start">
+                <form method="post" action={`${base}/toggle`} class="inline">
+                  <Hidden values={{ ...back, enabled: a.enabled ? '0' : '1' }} />
+                  <button type="submit" class="sm">
+                    <Icon name={a.enabled ? 'pause' : 'play'} />{' '}
+                    {a.enabled ? t('app.acc.disable') : t('app.acc.enable')}
+                  </button>
+                </form>
+                <form
+                  method="post"
+                  action={`${base}/delete`}
+                  class="inline"
+                  data-confirm={t('app.acc.deleteConfirm', { label: a.label })}
+                >
+                  <Hidden values={{ csrf: ctx.csrf }} />
+                  <button type="submit" class="sm danger">
+                    <Icon name="trash" /> {t('app.acc.delete')}
+                  </button>
+                </form>
+              </div>
             </div>
           </div>
         </div>

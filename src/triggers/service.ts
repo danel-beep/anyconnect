@@ -14,6 +14,7 @@ import type {
   WorkspaceTriggers,
 } from '../hub/trigger-tools.js';
 import { badRequest } from '../lib/errors.js';
+import { checkRevision, untilWritten } from '../lib/revisions.js';
 import type { AgentHub } from './ai/agent.js';
 import { AI_PROVIDER_IDS, AI_PROVIDERS } from './ai/providers.js';
 import type { AiKeyStore, AiKeyView } from './ai-keys.js';
@@ -49,6 +50,8 @@ export interface TriggerSettings {
   action: TriggerAction;
   aiKeyId: string | null;
   dailyLimit: number | null;
+  /** Edit version the form sends back (see src/lib/revisions.ts). */
+  revision: number;
 }
 
 /**
@@ -153,6 +156,7 @@ export class TriggerService implements WorkspaceTriggers {
       action,
       aiKeyId: trigger.aiKeyId,
       dailyLimit: trigger.dailyRuns,
+      revision: trigger.revision,
     };
   }
 
@@ -175,37 +179,54 @@ export class TriggerService implements WorkspaceTriggers {
     return this.describe(trigger);
   }
 
-  async update(principal: Principal, ref: string, change: TriggerChange): Promise<TriggerInfo> {
+  /**
+   * Changes what `change` names and keeps the rest. `revision`: the one the caller's form was opened
+   * with, so a save over a newer change (another window, the AI app) is refused; without it the change
+   * is made on top of whatever the trigger is now (see src/lib/revisions.ts).
+   */
+  async update(
+    principal: Principal,
+    ref: string,
+    change: TriggerChange,
+    revision?: number,
+  ): Promise<TriggerInfo> {
     const workspaceId = principal.workspaceId;
-    const current = await this.deps.store.find(workspaceId, ref);
-    const when = change.when ?? current.source;
-    const kind = change.do ?? current.spec.action.kind;
-    const actionChanged =
-      change.do !== undefined ||
-      ['task', 'tool', 'args', 'instructions', 'tools', 'aiKey', 'askBeforeRisky', 'notify', 'allow'].some(
-        (k) => change[k as keyof TriggerChange] !== undefined,
-      );
-    const scope =
-      change.account !== undefined || change.when !== undefined
-        ? await this.scope(workspaceId, when, change.account)
-        : undefined;
-    const next = actionChanged ? await this.action(principal, kind, change, current) : undefined;
-    const spec: TriggerSpec | undefined =
-      next || change.filter
-        ? {
-            filter: change.filter ? filterOf(change.filter) : current.spec.filter,
-            action: next?.action ?? current.spec.action,
-          }
-        : undefined;
-    const updated = await this.deps.store.update(workspaceId, current.id, {
-      ...(change.name ? { name: change.name } : {}),
-      ...(spec ? { spec } : {}),
-      ...(next ? { aiKeyId: next.aiKeyId } : {}),
-      ...(scope ? scope : {}),
-      ...(change.dailyLimit !== undefined ? { dailyRuns: change.dailyLimit } : {}),
-      ...(change.enabled !== undefined ? { enabled: change.enabled } : {}),
+    let id: string | undefined;
+    const updated = await untilWritten('This trigger', async () => {
+      // By id once found: a rename by someone else does not lose the trigger on the next attempt.
+      const current = await this.deps.store.find(workspaceId, id ?? ref);
+      id = current.id;
+      checkRevision('This trigger', current.revision, revision);
+      const when = change.when ?? current.source;
+      const kind = change.do ?? current.spec.action.kind;
+      const actionChanged =
+        change.do !== undefined ||
+        ['task', 'tool', 'args', 'instructions', 'tools', 'aiKey', 'askBeforeRisky', 'notify', 'allow'].some(
+          (k) => change[k as keyof TriggerChange] !== undefined,
+        );
+      const scope =
+        change.account !== undefined || change.when !== undefined
+          ? await this.scope(workspaceId, when, change.account)
+          : undefined;
+      const next = actionChanged ? await this.action(principal, kind, change, current) : undefined;
+      const spec: TriggerSpec | undefined =
+        next || change.filter
+          ? {
+              filter: change.filter ? filterOf(change.filter) : current.spec.filter,
+              action: next?.action ?? current.spec.action,
+            }
+          : undefined;
+      const written = await this.deps.store.update(current, {
+        ...(change.name ? { name: change.name } : {}),
+        ...(spec ? { spec } : {}),
+        ...(next ? { aiKeyId: next.aiKeyId } : {}),
+        ...(scope ? scope : {}),
+        ...(change.dailyLimit !== undefined ? { dailyRuns: change.dailyLimit } : {}),
+        ...(change.enabled !== undefined ? { enabled: change.enabled } : {}),
+      });
+      if (written && scope) await this.deps.engine.prime(written);
+      return written;
     });
-    if (scope) await this.deps.engine.prime(updated);
     return this.describe(updated);
   }
 

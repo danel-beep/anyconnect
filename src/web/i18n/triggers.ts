@@ -124,6 +124,9 @@ export const triggersEn = {
   'triggers.flash.created': 'Trigger created. It reacts to new items from now on.',
   'triggers.flash.saved': 'Trigger saved.',
   'triggers.flash.deleted': 'Trigger deleted.',
+  'triggers.flash.gone': 'This trigger was deleted somewhere else (another window or your AI app).',
+  'triggers.conflict':
+    'Not saved yet: this trigger was changed somewhere else (another window or your AI app) after you opened it. Below are your edits. Press Save changes to replace the other change with them, or Cancel to keep the trigger as it is now.',
   'triggers.editShort': 'Edit',
   'triggers.edit': 'Edit {name}',
   'triggers.editTitle': 'Edit trigger',
@@ -343,6 +346,9 @@ export const triggersRu: Record<TriggersKey, string> = {
   'triggers.flash.created': 'Триггер создан. Он реагирует на всё новое с этого момента.',
   'triggers.flash.saved': 'Триггер сохранён.',
   'triggers.flash.deleted': 'Триггер удалён.',
+  'triggers.flash.gone': 'Этот триггер удалили в другом месте (в другом окне или ваше ИИ-приложение).',
+  'triggers.conflict':
+    'Пока не сохранено: после того как вы открыли триггер, его изменили в другом месте (в другом окне или ваше ИИ-приложение). Ниже ваши правки. Нажмите «Сохранить», чтобы заменить ими чужое изменение, или «Отмена», чтобы оставить триггер как есть.',
   'triggers.editShort': 'Изменить',
   'triggers.edit': 'Изменить {name}',
   'triggers.editTitle': 'Изменить триггер',

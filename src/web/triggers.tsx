@@ -9,7 +9,7 @@ import {
 import { AppShell, Flash, PageHead, type SetupStep, SetupSteps, type ShellInfo } from './app.js';
 import type { Key } from './i18n.js';
 import type { PageCtx } from './page-context.js';
-import { AskAi, Fold, fmtAgo, fmtNumber, Hidden, Icon, Meter, SectionHead } from './ui.js';
+import { AskAi, Fold, fmtAgo, fmtNumber, Hidden, Icon, LiveEditNotes, Meter, SectionHead } from './ui.js';
 
 /**
  * Triggers in the dashboard (`/app/triggers`): the rules "when a message, an email or a calendar
@@ -511,6 +511,13 @@ export interface TriggerEditView extends TriggerFormContext {
   /** On and not paused: the "On" box starts ticked. */
   on: boolean;
   paused: boolean;
+  /** Edit version the form was filled from: sent back, so a save over a newer change is refused. */
+  revision: number;
+  /**
+   * The save was refused because the trigger changed meanwhile: the form shows the user's own edits
+   * (not refreshed live), and saving again replaces the other change on purpose.
+   */
+  conflict?: boolean | undefined;
   flash?: { kind: 'ok' | 'bad'; text: string } | undefined;
 }
 
@@ -534,9 +541,13 @@ export const TriggerEditPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: Trigger
         sub={t('triggers.editSub')}
       />
       <Flash flash={view.flash} />
-      <section class="card">
+      {view.conflict ? <div class="notice bad">{t('triggers.conflict')}</div> : null}
+      {/* Live (data-poll): a change made elsewhere shows up here while the user has not started
+          editing; with unsaved edits it is left alone and a note says so (site.js). */}
+      <section class="card" id="trigger-edit-live" data-poll={view.conflict ? undefined : '10'}>
+        <LiveEditNotes changed={t('app.live.changed')} gone={t('app.live.gone')} />
         <form method="post" action={base} class="trigger-form" id="trigger-edit">
-          <Hidden values={{ csrf: ctx.csrf }} />
+          <Hidden values={{ csrf: ctx.csrf, revision: String(view.revision) }} />
           <label class="check-label trigger-enabled" for="tr-enabled">
             <input id="tr-enabled" type="checkbox" name="enabled" checked={view.on} />{' '}
             <strong>{t('triggers.enabled')}</strong>
@@ -599,7 +610,11 @@ export const TriggersPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: TriggersVi
           ))}
         </ul>
       </section>
-      {view.triggers.length ? <TriggerList ctx={ctx} view={view} /> : null}
+      {/* Live (data-poll): triggers made, changed, paused or deleted elsewhere (another window, the AI
+          app) show up without a reload, so a button here never acts on a stale card. */}
+      <div id="trigger-list" data-poll="10">
+        {view.triggers.length ? <TriggerList ctx={ctx} view={view} /> : null}
+      </div>
       <EventFeed ctx={ctx} view={view} />
       <NewTrigger ctx={ctx} view={view} />
     </AppShell>
@@ -622,6 +637,8 @@ export interface AiKeyRowView {
   tokensToday: number;
   lastUsedAt: Date | null;
   lastError: string | null;
+  /** Edit version the key's form sends back (see src/lib/revisions.ts). */
+  revision: number;
 }
 
 export interface AiKeysView {
@@ -711,7 +728,7 @@ const KeyRow: FC<{ ctx: PageCtx; k: AiKeyRowView }> = ({ ctx, k }) => {
       <details class="key-edit">
         <summary>{t('aikeys.editHere')}</summary>
         <form method="post" action={`/app/ai/${encodeURIComponent(k.id)}`} class="inline-form">
-          <Hidden values={{ csrf: ctx.csrf }} />
+          <Hidden values={{ csrf: ctx.csrf, revision: String(k.revision) }} />
           <div>
             <label for={`m-${k.id}`}>{t('aikeys.model')}</label>
             <input
@@ -801,18 +818,23 @@ export const AiKeysPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: AiKeysView }
           ]}
         />
       </section>
-      {hasKey ? (
-        <div class="card flush">
-          <div class="card-head pad">
-            <h2>{t('aikeys.list')}</h2>
+      {/* Live (data-poll): use today, and a key changed or removed elsewhere (another window, the AI
+          app); a key the user is editing here is left alone (site.js). */}
+      <div id="ai-keys-live" data-poll="10">
+        <LiveEditNotes changed={t('app.live.changed')} />
+        {hasKey ? (
+          <div class="card flush">
+            <div class="card-head pad">
+              <h2>{t('aikeys.list')}</h2>
+            </div>
+            <ul class="plain pad-x">
+              {view.keys.map((k) => (
+                <KeyRow ctx={ctx} k={k} />
+              ))}
+            </ul>
           </div>
-          <ul class="plain pad-x">
-            {view.keys.map((k) => (
-              <KeyRow ctx={ctx} k={k} />
-            ))}
-          </ul>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
       {hasKey ? (
         <Fold id="new" icon="plus" title={t('aikeys.addAnother')} sub={t('aikeys.addAnotherSub')}>
           <AddKeyForm ctx={ctx} view={view} />

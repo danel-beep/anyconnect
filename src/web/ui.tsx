@@ -434,6 +434,25 @@ export const Hidden: FC<{ values: Record<string, string> }> = ({ values }) => (
   </>
 );
 
+/**
+ * Notes inside a live block (`data-poll`) that edits something, shown by site.js: `changed` when it
+ * changed elsewhere (another window, a teammate, the AI app) while the user has unsaved edits in the
+ * block, so the block is not refreshed under them; `gone` when it was deleted (the page answers 410).
+ * Saving is checked on the server either way (src/lib/revisions.ts).
+ */
+export const LiveEditNotes: FC<{ changed: string; gone?: string | undefined }> = ({ changed, gone }) => (
+  <>
+    <p class="notice" data-stale-note hidden>
+      {changed}
+    </p>
+    {gone ? (
+      <p class="notice bad" data-gone-note hidden>
+        {gone}
+      </p>
+    ) : null}
+  </>
+);
+
 export const fmtNumber = (lang: string, n: number) =>
   new Intl.NumberFormat(lang === 'ru' ? 'ru-RU' : 'en-US').format(n);
 

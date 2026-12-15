@@ -4,6 +4,7 @@ import type { Db } from '../db/client.js';
 import { accounts, apiTokens, oauthGrants, personas } from '../db/schema.js';
 import { AppError, badRequest, notFound } from '../lib/errors.js';
 import { newId } from '../lib/ids.js';
+import { checkRevision, editConflict, nextRevision } from '../lib/revisions.js';
 import { slugify } from '../lib/slug.js';
 import { ACCESS_LEVELS } from './policy.js';
 
@@ -179,22 +180,41 @@ export class PersonaService {
     return row!;
   }
 
-  async update(workspaceId: string, id: string, raw: UpdatePersonaInput): Promise<PersonaRow> {
+  /**
+   * Sets what the input names. `revision`: the one the caller's form was opened with, so a save over
+   * a newer change (another window, a teammate) is refused (see src/lib/revisions.ts).
+   */
+  async update(
+    workspaceId: string,
+    id: string,
+    raw: UpdatePersonaInput,
+    revision?: number,
+  ): Promise<PersonaRow> {
     const input = parse(UpdatePersonaInput, raw);
-    await this.get(workspaceId, id);
+    const current = await this.get(workspaceId, id);
+    checkRevision('This access profile', current.revision, revision);
     const patch: Partial<typeof personas.$inferInsert> = {};
     if (input.name !== undefined) patch.name = input.name;
     if (input.description !== undefined) patch.description = input.description;
     if (input.maxAccess !== undefined) patch.maxAccess = input.maxAccess;
     if (input.accountIds !== undefined)
       patch.accountIds = await this.checkAccounts(workspaceId, input.accountIds);
-    if (Object.keys(patch).length === 0) return this.get(workspaceId, id);
+    if (Object.keys(patch).length === 0) return current;
     const [row] = await this.db
       .update(personas)
-      .set(patch)
-      .where(and(eq(personas.workspaceId, workspaceId), eq(personas.id, id)))
+      .set({ ...patch, revision: nextRevision(personas.revision) })
+      .where(
+        and(
+          eq(personas.workspaceId, workspaceId),
+          eq(personas.id, id),
+          revision === undefined ? undefined : eq(personas.revision, revision),
+        ),
+      )
       .returning();
-    return row!;
+    if (row) return row;
+    // Changed or removed in between: say which.
+    checkRevision('This access profile', (await this.get(workspaceId, id)).revision, revision);
+    throw editConflict('This access profile');
   }
 
   /** How many AI apps (OAuth grants) and personal tokens use each persona's address now. */

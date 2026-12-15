@@ -37,6 +37,7 @@ function catalogFor(services: string[]) {
       ownerUserId: null,
       checkedAt: null,
       reauthNotifiedAt: null,
+      revision: 0,
     })),
   );
   return buildCatalog({ connectors: registry.all(), accounts, setup: SETUP_CONNECTOR });

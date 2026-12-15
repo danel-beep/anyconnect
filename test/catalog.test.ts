@@ -28,6 +28,7 @@ function account(partial: Partial<AccountRow> & { name: string }): AccountRow {
     ownerUserId: null,
     checkedAt: null,
     reauthNotifiedAt: null,
+    revision: 0,
     ...partial,
   };
 }

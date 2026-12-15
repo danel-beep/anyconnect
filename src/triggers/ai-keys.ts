@@ -4,6 +4,7 @@ import { type AiProviderId, aiKeys, triggerEvents } from '../db/schema.js';
 import type { SecretBox } from '../lib/crypto.js';
 import { AppError, badRequest, notFound } from '../lib/errors.js';
 import { newId } from '../lib/ids.js';
+import { checkRevision, nextRevision } from '../lib/revisions.js';
 import { AI_PROVIDERS } from './ai/providers.js';
 import { utcDayStart } from './match.js';
 import { MAX_DAILY_RUNS } from './spec.js';
@@ -27,6 +28,8 @@ export interface AiKeyView {
   /** The provider refused the key at its last use (revoked, wrong, disabled). */
   rejected: boolean;
   createdAt: Date;
+  /** Edit version the page's form sends back (see src/lib/revisions.ts). */
+  revision: number;
 }
 
 export interface AiKeyInput {
@@ -107,20 +110,36 @@ export class AiKeyStore {
     return this.view(row!, undefined);
   }
 
+  /**
+   * Sets what `patch` names. `revision`: the one the caller's form was opened with, so a save over a
+   * newer change (another window, the AI app) is refused (see src/lib/revisions.ts).
+   */
   async update(
     workspaceId: string,
     id: string,
     patch: { label?: string; model?: string; dailyRuns?: number | null },
+    revision?: number,
   ): Promise<AiKeyView> {
-    await this.row(workspaceId, id);
-    await this.db
+    const written = await this.db
       .update(aiKeys)
       .set({
         ...(patch.label?.trim() ? { label: patch.label.trim().slice(0, 60) } : {}),
         ...(patch.model?.trim() ? { model: patch.model.trim().slice(0, 100) } : {}),
         ...(patch.dailyRuns !== undefined ? { dailyRuns: clampRuns(patch.dailyRuns) } : {}),
+        revision: nextRevision(aiKeys.revision),
       })
-      .where(and(eq(aiKeys.workspaceId, workspaceId), eq(aiKeys.id, id)));
+      .where(
+        and(
+          eq(aiKeys.workspaceId, workspaceId),
+          eq(aiKeys.id, id),
+          revision === undefined ? undefined : eq(aiKeys.revision, revision),
+        ),
+      )
+      .returning({ id: aiKeys.id });
+    if (!written.length) {
+      const current = await this.row(workspaceId, id);
+      checkRevision('This AI key', current.revision, revision);
+    }
     return this.get(workspaceId, id);
   }
 
@@ -217,6 +236,7 @@ export class AiKeyStore {
       lastError: row.lastError,
       rejected: row.rejectedAt !== null,
       createdAt: row.createdAt,
+      revision: row.revision,
     };
   }
 }

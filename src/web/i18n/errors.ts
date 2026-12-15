@@ -32,6 +32,8 @@ export const errorsEn = {
   'error.code.trigger_limit': 'You can have up to {max} triggers. Delete one you no longer need.',
   'error.code.telegram_other_account':
     'This account belongs to another Telegram account. Connect this one as a new account.',
+  'error.code.edit_conflict':
+    'Not saved: this was changed somewhere else (another window, a teammate or your AI app) after you opened it. The page now shows the current version: make your change again if it is still needed.',
 } as const;
 
 export const errorsRu: Record<keyof typeof errorsEn, string> = {
@@ -69,4 +71,6 @@ export const errorsRu: Record<keyof typeof errorsEn, string> = {
     'Можно создать не больше {max} {max|триггера|триггеров|триггеров}. Удалите ненужный.',
   'error.code.telegram_other_account':
     'Этот аккаунт привязан к другому аккаунту Telegram. Подключите этот как новый аккаунт.',
+  'error.code.edit_conflict':
+    'Не сохранено: после того как вы открыли страницу, это изменили в другом месте (в другом окне, коллега или ваше ИИ-приложение). Сейчас на странице текущая версия: внесите правку заново, если она ещё нужна.',
 };

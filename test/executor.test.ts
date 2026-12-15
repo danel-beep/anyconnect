@@ -152,6 +152,7 @@ describe('action metadata', () => {
           ownerUserId: null,
           checkedAt: null,
           reauthNotifiedAt: null,
+          revision: 0,
         },
       ],
     });

@@ -253,6 +253,13 @@
       "when": 1796775510679,
       "tag": "0035_start_claims",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797293705157,
+      "tag": "0036_edit_revisions",
+      "breakpoints": true
     }
   ]
 }
