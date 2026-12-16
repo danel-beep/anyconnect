@@ -125,13 +125,3 @@ export const mailSend: CapabilityBinding = {
 
 /** Quotes a search value for Gmail/Outlook syntax when it has spaces. */
 export const quoted = (value: string) => (/[\s"]/.test(value) ? `"${value.replace(/"/g, '')}"` : value);
-
-/** Date part (YYYY-MM-DD) of an ISO date or date-time. */
-export const day = (value: string) => value.slice(0, 10);
-
-/** The day after an ISO date or date-time: exclusive "before" bounds that keep `until` itself. */
-export const dayAfter = (value: string) => {
-  const d = new Date(`${day(value)}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + 1);
-  return d.toISOString().slice(0, 10);
-};

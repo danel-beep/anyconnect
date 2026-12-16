@@ -13,7 +13,18 @@ import {
 import type { Translate } from './i18n.js';
 import type { PageCtx } from './page-context.js';
 import { Layout } from './pages.js';
-import { CopyField, CopyText, fmtAgo, fmtDate, fmtNumber, Icon, initials, UsageStat } from './ui.js';
+import {
+  CopyField,
+  CopyText,
+  fmtAgo,
+  fmtDate,
+  fmtNumber,
+  Icon,
+  initials,
+  LocalTime,
+  tWith,
+  UsageStat,
+} from './ui.js';
 
 /**
  * The team pages: the list of the user's teams (`/app/teams`), one team (`/app/team/:slug`) and the
@@ -697,7 +708,9 @@ const TeamPlanCard: FC<{ ctx: PageCtx; view: TeamPageView; admin: boolean }> = (
             t('team.plan.inTeam', { n: fmtNumber(lang, plan.teamActions) }),
             plan.actions.limit === null
               ? t('app.usage.noLimit')
-              : t('app.usage.resets', { date: fmtDate(lang, plan.resetsAt) }),
+              : tWith(t, 'app.usage.resets', {
+                  date: <LocalTime lang={lang} date={plan.resetsAt} withTime />,
+                }),
           ]}
         />
         <UsageStat

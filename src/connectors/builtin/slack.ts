@@ -7,6 +7,7 @@ import {
   defineConnector,
   type ErrorKind,
 } from '../sdk.js';
+import { dayAfterUntil, dayBefore, firstDayFrom } from './shared/time.js';
 
 /**
  * Slack Web API as the user (user token `xoxp-…`): search, read channels and DMs, send messages.
@@ -250,18 +251,6 @@ const messageItem = (m: Formatted, channelId: string | undefined, channel?: stri
   text: m.text,
   ...('url' in m && typeof m.url === 'string' ? { url: m.url } : {}),
 });
-
-/** Slack search filters by whole days: `after:` is exclusive, so start a day earlier. */
-const dayBefore = (iso: string) => {
-  const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() - 1);
-  return d.toISOString().slice(0, 10);
-};
-const dayAfter = (iso: string) => {
-  const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + 1);
-  return d.toISOString().slice(0, 10);
-};
 
 export default defineConnector({
   id: 'slack',
@@ -534,8 +523,8 @@ export default defineConnector({
           query: [
             query,
             typeof from === 'string' && `from:${from.startsWith('@') ? from : `@${from}`}`,
-            typeof since === 'string' && `after:${dayBefore(since)}`,
-            typeof until === 'string' && `before:${dayAfter(until)}`,
+            typeof since === 'string' && `after:${dayBefore(firstDayFrom(since))}`,
+            typeof until === 'string' && `before:${dayAfterUntil(until)}`,
           ]
             .filter(Boolean)
             .join(' '),

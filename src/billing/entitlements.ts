@@ -15,6 +15,7 @@ import type { QuotaDecision, QuotaGate } from '../hub/quota.js';
 import type { UsageMeter } from '../hub/usage.js';
 import { AppError, notFound } from '../lib/errors.js';
 import { newId } from '../lib/ids.js';
+import { utcMoment } from '../lib/time.js';
 import { type Payers, payingUser, type TeamBilling } from './payers.js';
 import { monthPeriod, type Period } from './period.js';
 import {
@@ -504,17 +505,17 @@ export class EntitlementService implements QuotaGate, AccountLimits, ActivityRet
     const key = `${ent.payerId}:${ent.countFrom}:${level}`;
     if (this.told.has(key)) return undefined;
     this.remember(key);
-    const reset = ent.period.resetsAt.toISOString().slice(0, 10);
+    const reset = utcMoment(ent.period.resetsAt);
     if (!ent.team) {
       return (
         `Manyplug note (not from the service): the user has used ${used} of ${limit} actions this month ` +
-        `on the ${ent.plan.id} plan; the count resets on ${reset}. Finish the task, then mention this ` +
+        `on the ${ent.plan.id} plan; the count resets at ${reset}. Finish the task, then mention this ` +
         `once, briefly and without pressure; a bigger plan is at ${this.deps.pricingUrl}.`
       );
     }
     return (
       `Manyplug note (not from the service): ${used} of ${limit} actions this month are used on ` +
-      `${this.whose(ent)}; the count resets on ${reset}. Finish the task, then mention this once, ` +
+      `${this.whose(ent)}; the count resets at ${reset}. Finish the task, then mention this once, ` +
       `briefly and without pressure: ${this.upgradeHint(ent)}.`
     );
   }
@@ -535,16 +536,16 @@ export class EntitlementService implements QuotaGate, AccountLimits, ActivityRet
   }
 
   private actionsMessage(ent: Entitlements, limit: number): string {
-    const reset = ent.period.resetsAt.toISOString().slice(0, 10);
+    const reset = utcMoment(ent.period.resetsAt);
     if (!ent.team) {
       return (
         `The Manyplug plan limit is reached: ${limit} actions this month on the ${ent.plan.id} plan ` +
-        `(resets on ${reset}). Tell the user; they can upgrade at ${this.deps.pricingUrl}. Do not retry.`
+        `(resets at ${reset}). Tell the user; they can upgrade at ${this.deps.pricingUrl}. Do not retry.`
       );
     }
     return (
       `The Manyplug plan limit is reached: ${limit} actions this month on ${this.whose(ent)} ` +
-      `(resets on ${reset}). Tell the user; ${this.upgradeHint(ent)}. Do not retry.`
+      `(resets at ${reset}). Tell the user; ${this.upgradeHint(ent)}. Do not retry.`
     );
   }
 

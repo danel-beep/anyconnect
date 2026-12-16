@@ -181,6 +181,12 @@ openTarget();window.addEventListener('hashchange',openTarget);
 /* Delegated, so forms in blocks that live updates replace keep submitting on change. */
 d.addEventListener('change',function(e){var f=e.target&&e.target.form;if(f&&f.hasAttribute('data-autosubmit'))f.submit()});
 
+/* Moments in the reader's own zone: <time datetime data-local="date|datetime"> comes from the server in UTC
+   (LocalTime in ui.tsx) and is shown here in the browser's zone; live updates call it on new content. */
+function localTimes(el){var lang=root.getAttribute('lang')==='ru'?'ru-RU':'en-GB';$$('time[data-local]',el).forEach(function(t){var at=new Date(t.getAttribute('datetime')||'');if(isNaN(at.getTime()))return;
+var o={day:'numeric',month:'short',year:'numeric'};if(t.getAttribute('data-local')==='datetime'){o.hour='2-digit';o.minute='2-digit'}try{t.textContent=new Intl.DateTimeFormat(lang,o).format(at).replace(/ /g,'\\u00a0')}catch(e){}})}
+localTimes(d);
+
 /* Live updates: blocks marked data-poll="<seconds>" (each with an id) refresh from the same address
    while the tab is visible, so a new confirmation or log row shows up without a reload. A block the
    user is working in (typing inside, or a dropdown menu open in it) is left alone until they are done;
@@ -205,7 +211,7 @@ function swap(html){var next=new DOMParser().parseFromString(html,'text/html');
 $$('[data-poll][id]').forEach(function(b){var fresh=next.getElementById(b.id);if(!fresh||fresh.innerHTML===last[b.id])return;if(dirty(b)){if(revs(fresh)!==revs(b))show(b,'[data-stale-note]');return}
 var a=d.activeElement;if(a&&b.contains(a)&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))return;if(b.querySelector('details[data-menu][open]'))return;
 var had=summaries(b),focused=a&&a!==b&&b.contains(a)?{id:a.id,sig:sig(a)}:null;
-var open=$$('details[id]',b).map(function(x){return [x.id,x.open]});b.innerHTML=last[b.id]=fresh.innerHTML;open.forEach(function(o){var x=d.getElementById(o[0]);if(x)x.open=o[1]});
+var open=$$('details[id]',b).map(function(x){return [x.id,x.open]});b.innerHTML=last[b.id]=fresh.innerHTML;localTimes(b);open.forEach(function(o){var x=d.getElementById(o[0]);if(x)x.open=o[1]});
 if(focused){var to=(focused.id&&d.getElementById(focused.id))||$$('a[href],button,summary,[tabindex]',b).filter(function(x){return sig(x)===focused.sig})[0];if(!to||!b.contains(to)){to=b;b.tabIndex=-1}to.focus({preventScroll:true})}
 say(summaries(b).filter(function(x){return had.indexOf(x)<0}).join('. '))})}
 function tick(){if(busy||d.hidden)return;busy=true;fetch(location.pathname+location.search,{credentials:'same-origin',headers:{'x-live-update':'1'}}).then(function(r){if(r.status===410)show(d,'[data-gone-note]');return r.ok&&!r.redirected?r.text():null}).then(function(html){busy=false;if(html)swap(html)},function(){busy=false})}

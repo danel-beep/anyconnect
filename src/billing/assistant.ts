@@ -1,12 +1,14 @@
 import type { Principal } from '../core/principal.js';
 import type { WorkspaceBilling } from '../hub/billing-tools.js';
 import { AppError } from '../lib/errors.js';
+import { utcMoment } from '../lib/time.js';
 import type { EntitlementService, PlanUse, UsageSummary } from './entitlements.js';
 import { PLANS, type Plan } from './plans.js';
 import type { ReferralService } from './referrals.js';
 import { BillingError, type BillingService } from './service.js';
 
-const iso = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
+/** Full UTC moments: plan periods end at a time of day, and the AI says them in the user's zone. */
+const iso = (d: Date | null | undefined) => (d ? utcMoment(d) : null);
 const limit = (v: number | null) => v ?? 'unlimited';
 
 /** What of a team a person's plan pays for (`PlanUse.covers`), for the AI. */

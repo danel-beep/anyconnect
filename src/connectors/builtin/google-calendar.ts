@@ -61,7 +61,10 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** Canonical time → Google's {date} (all-day) or {dateTime}. */
 const googleTime = (value: unknown) =>
   typeof value === 'string' && DATE.test(value) ? { date: value } : { dateTime: value };
-/** Range bounds must be RFC 3339; a bare date is midnight UTC. */
+/**
+ * Range bounds must be RFC 3339; a bare date is midnight UTC (Google reads no zone from the request,
+ * so the capability asks the AI for the user's offset).
+ */
 const rangeBound = (value: unknown) =>
   typeof value === 'string' && DATE.test(value) ? `${value}T00:00:00Z` : value;
 
@@ -128,7 +131,7 @@ const manifest = defineManifestConnector(
     version: '1.0.0',
     homepage: 'https://developers.google.com/workspace/calendar/api',
     instructions:
-      'Times are RFC 3339 with an offset (2026-11-05T15:00:00+03:00). Recurring events are expanded into single instances in gcal_list_events.',
+      'Times are RFC 3339 with the offset in force on that date (2026-11-05T15:00:00+03:00; daylight saving changes it). Recurring events are expanded into single instances in gcal_list_events.',
     baseUrl: 'https://www.googleapis.com/calendar/v3',
     auth: { type: 'oauth2', provider: 'google', scopes: ['https://www.googleapis.com/auth/calendar'] },
     errorMessagePaths: ['error.message'],

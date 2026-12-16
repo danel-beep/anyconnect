@@ -418,7 +418,7 @@ export function triggerActions(
       name: 'triggers',
       title: 'Show triggers',
       description:
-        'Lists the user’s triggers ("when a message, an email or a calendar event matches, do something"): what each watches, what it does, whether it is on, runs today and the daily limit.',
+        'Lists the user’s triggers ("when a message, an email or a calendar event matches, do something"): what each watches, what it does, whether it is on, runs today and the daily limit (days are UTC days: the count starts again at 00:00 UTC).',
       input: z.object({}),
       risk: 'read',
       hints: { readOnly: true, idempotent: true, openWorld: false },

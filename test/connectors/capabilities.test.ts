@@ -218,8 +218,9 @@ describe('outlook capabilities', () => {
       since: '2026-11-01',
       until: '2026-11-03T12:00:00Z',
     });
+    // Whole days wide enough for the mailbox's own zone (UTC−12…+14); exact bounds are kept below.
     expect(service.calls[0]!.url.searchParams.get('$search')).toBe(
-      '"from:ivan received>=2026-11-01 received<2026-11-04"',
+      '"from:ivan received>=2026-10-31 received<2026-11-05"',
     );
     expect(result.items[0]).toMatchObject({ id: 'AAMk1', thread_id: 'conv1', unread: false });
     expect(await acc.runCapability('mail.read', { id: 'AAMk1' })).toMatchObject({
@@ -466,7 +467,7 @@ describe('slack capabilities', () => {
       from: 'ann',
       since: '2026-11-02T00:00:00Z',
     });
-    expect(service.calls[0]!.url.searchParams.get('query')).toBe('invoice from:@ann after:2026-11-01');
+    expect(service.calls[0]!.url.searchParams.get('query')).toBe('invoice from:@ann after:2026-10-31');
     expect(found).toEqual([
       {
         id: '1793613600.000100',
