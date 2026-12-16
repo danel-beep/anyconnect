@@ -1,5 +1,6 @@
 import type { FC } from 'hono/jsx';
 import { METRICS, type Metric, PLANS } from '../billing/plans.js';
+import { addMonths } from '../lib/time.js';
 import { AccountStatus, AppShell, Flash, PageHead, type ShellInfo } from './app.js';
 import { serviceMeta } from './catalog.js';
 import type { Key, Locale, Translate } from './i18n.js';
@@ -13,8 +14,10 @@ import {
   Hidden,
   Icon,
   initials,
+  LocalTime,
   pctClass,
   ServiceLogo,
+  tWith,
   UsageStat,
 } from './ui.js';
 
@@ -427,12 +430,10 @@ export interface AdminUserView extends Flashing {
 }
 
 /** End of a paid period that starts today: one month or one year from now (YYYY-MM-DD, UTC). */
-const requestEnd = (interval: string, now = new Date()) => {
-  const end = new Date(now);
-  if (interval === 'year') end.setUTCFullYear(end.getUTCFullYear() + 1);
-  else end.setUTCMonth(end.getUTCMonth() + 1);
-  return end.toISOString().slice(0, 10);
-};
+export const requestEnd = (interval: string, now = new Date()) =>
+  addMonths(now, interval === 'year' ? 12 : 1)
+    .toISOString()
+    .slice(0, 10);
 
 const metricLabel = (ctx: PageCtx, m: string) =>
   (METRICS as readonly string[]).includes(m) ? ctx.t(`pricing.row.${m as Metric}`) : m;
@@ -481,7 +482,11 @@ export const AdminUserPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: AdminUser
             label={t('app.usage.actions')}
             used={view.usage.actions}
             limit={view.usage.actionsLimit}
-            lines={[t('app.usage.resets', { date: fmtDate(lang, view.usage.resetsAt) })]}
+            lines={[
+              tWith(t, 'app.usage.resets', {
+                date: <LocalTime lang={lang} date={view.usage.resetsAt} withTime />,
+              }),
+            ]}
           />
           <UsageStat
             lang={lang}

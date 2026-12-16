@@ -34,11 +34,16 @@ export function composeEmail(
   const t = translator(to.locale);
   const vars: Record<string, string | number> = { brand: BRAND.name, ...content.vars };
   for (const [key, date] of Object.entries(content.dates ?? {})) {
-    vars[key] = date.toLocaleDateString(to.locale === 'ru' ? 'ru-RU' : 'en-US', {
+    // The hub does not know the reader's zone: say the moment with its time and "UTC", so a plan
+    // that ends at 03:00 UTC is not read as the whole day in New York or Kolkata.
+    vars[key] = date.toLocaleString(to.locale === 'ru' ? 'ru-RU' : 'en-US', {
       day: 'numeric',
       month: 'long',
       year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
       timeZone: 'UTC',
+      timeZoneName: 'short',
     });
   }
   if (content.plan) vars.plan = t(`plan.${content.plan}.name` as Key);

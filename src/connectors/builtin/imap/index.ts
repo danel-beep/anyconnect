@@ -3,7 +3,7 @@ import type { ImapFlow } from 'imapflow';
 import type Mail from 'nodemailer/lib/mailer/index.js';
 import { z } from 'zod';
 import { type AccountContext, ConnectorError, defineConnector } from '../../sdk.js';
-import { day, dayAfter, mailRead, mailSearch, mailSend } from '../email/capability.js';
+import { mailRead, mailSearch, mailSend } from '../email/capability.js';
 import {
   Addresses,
   buildForward,
@@ -15,6 +15,7 @@ import {
   readResult,
   threadingHeaders,
 } from '../email/message.js';
+import { dayAfterUntil, firstDayFrom } from '../shared/time.js';
 import { type ImapLogin, ImapPool, type ResolveHost, toConnectorError } from './connection.js';
 import {
   decodeId,
@@ -867,8 +868,8 @@ export default defineConnector({
         query: input.query,
         from: input.from,
         to: input.to,
-        ...(input.since ? { since: day(input.since) } : {}),
-        ...(input.until ? { before: dayAfter(input.until) } : {}),
+        ...(input.since ? { since: firstDayFrom(input.since) } : {}),
+        ...(input.until ? { before: dayAfterUntil(input.until) } : {}),
         ...(input.unread_only ? { unread: true } : {}),
         limit: input.limit,
       })),

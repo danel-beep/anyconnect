@@ -2,7 +2,7 @@ import type { Child, FC } from 'hono/jsx';
 import { BRAND } from '../brand.js';
 import { BRAND_ICONS } from './brand-icons.js';
 import { BRAND_MONOGRAMS } from './brand-monograms.js';
-import type { Translate } from './i18n.js';
+import type { Key, Translate } from './i18n.js';
 
 /**
  * Small building blocks shared by the website, the dashboard and the admin panel. Everything is
@@ -467,6 +467,40 @@ export const fmtDate = (lang: string, date: Date, withTime = false) =>
     .format(date)
     // Keep "1 дек. 2026 г." on one line.
     .replace(/ /g, '\u00a0');
+
+/**
+ * A moment in the reader's own time zone. The server knows no zone, so it renders UTC (with "UTC"
+ * after a time); the site script (`localTimes` in client-scripts.ts) rewrites it in the browser's
+ * zone, also inside blocks that live updates replace.
+ */
+export const LocalTime: FC<{ lang: string; date: Date; withTime?: boolean }> = ({
+  lang,
+  date,
+  withTime = false,
+}) => (
+  <time datetime={date.toISOString()} data-local={withTime ? 'datetime' : 'date'}>
+    {withTime ? `${fmtDate(lang, date, true)}\u00a0UTC` : fmtDate(lang, date)}
+  </time>
+);
+
+const SLOT = '\u0001';
+/**
+ * A translation with markup in its placeholders, e.g. `tWith(t, 'app.usage.resets', { date:
+ * <LocalTime … /> })`: the text is translated with markers, then split around them.
+ */
+export function tWith(
+  t: Translate,
+  key: Key,
+  nodes: Record<string, Child>,
+  vars: Record<string, string | number> = {},
+): Child[] {
+  const marked: Record<string, string | number> = { ...vars };
+  for (const name of Object.keys(nodes)) marked[name] = `${SLOT}${name}${SLOT}`;
+  return t(key, marked)
+    .split(new RegExp(`${SLOT}(\\w+)${SLOT}`))
+    .map((part, i) => (i % 2 ? nodes[part] : part))
+    .filter((part) => part !== '');
+}
 
 /** A short day for chart axes: "6 окт." / "6 Oct". `day` is YYYY-MM-DD. */
 export const fmtDay = (lang: string, day: string) =>

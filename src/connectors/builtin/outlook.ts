@@ -10,9 +10,10 @@ import {
   requireOAuth,
 } from '../sdk.js';
 import { cleanLine, snippetText } from '../shape.js';
-import { day, dayAfter, mailRead, mailSearch, mailSend, quoted } from './email/capability.js';
+import { mailRead, mailSearch, mailSend, quoted } from './email/capability.js';
 import { Addresses, formatAddress, isoDate, ReadOptions, stripQuotedTail } from './email/message.js';
 import { mapLimit } from './shared/concurrency.js';
+import { dayAfterUntil, firstDayFrom, zonedRfc3339 } from './shared/time.js';
 
 /**
  * Outlook mail and calendar (Microsoft 365 and personal outlook.com accounts) over Microsoft Graph.
@@ -189,32 +190,18 @@ interface GraphEvent {
   bodyPreview?: string;
 }
 
-/** UTC offset of `zone` at the moment `utcMs`, e.g. "+03:00". */
-function zoneOffset(zone: string, utcMs: number): string {
-  const name = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' })
-    .formatToParts(new Date(utcMs))
-    .find((p) => p.type === 'timeZoneName')?.value;
-  return !name || name === 'GMT' ? '+00:00' : name.slice(3);
-}
-const offsetMs = (offset: string) => {
-  const sign = offset.startsWith('-') ? -1 : 1;
-  const [h, m] = offset.slice(1).split(':').map(Number);
-  return sign * ((h ?? 0) * 60 + (m ?? 0)) * 60_000;
-};
-
 /**
  * Graph returns wall-clock "2026-11-05T15:00:00.0000000" in the zone asked for with Prefer; the
- * result is RFC 3339 with that zone's offset at that moment, so it is never ambiguous.
+ * result is RFC 3339 with that zone's offset at that moment, so it is never ambiguous (a time
+ * repeated when clocks go back is the first of the two, see `zonedRfc3339`).
  */
 export function rfc3339(t: GraphTime | undefined, allDay: boolean): string | undefined {
   if (!t) return undefined;
   const value = t.dateTime.replace(/\.\d+$/, '');
   if (allDay) return value.slice(0, 10);
   if (t.timeZone === 'UTC') return `${value}Z`;
-  const wall = Date.parse(`${value}Z`);
-  if (Number.isNaN(wall) || !isTimeZone(t.timeZone)) return value;
-  const guess = zoneOffset(t.timeZone, wall);
-  return `${value}${zoneOffset(t.timeZone, wall - offsetMs(guess))}`;
+  if (!isTimeZone(t.timeZone)) return value;
+  return zonedRfc3339(value, t.timeZone) ?? value;
 }
 
 /** A range bound for calendarView: a bare date is midnight in the account zone. */
@@ -568,8 +555,8 @@ export default defineConnector({
           input.query,
           input.from && `from:${quoted(input.from)}`,
           input.to && `to:${quoted(input.to)}`,
-          input.since && `received>=${day(input.since)}`,
-          input.until && `received<${dayAfter(input.until)}`,
+          input.since && `received>=${firstDayFrom(input.since)}`,
+          input.until && `received<${dayAfterUntil(input.until)}`,
         ].filter(Boolean);
         return {
           ...(kqlParts.length ? { query: kqlParts.join(' ') } : {}),

@@ -20,6 +20,16 @@
 import { z } from 'zod';
 
 const isoDateTime = (what: string) => z.string().describe(`${what} (ISO 8601 date or date-time)`);
+/**
+ * A range bound where the user's day matters: calendars differ in how they read a bare date (UTC or
+ * the account's zone), so the AI is asked for the user's offset.
+ */
+const zonedDateTime = (what: string) =>
+  z
+    .string()
+    .describe(
+      `${what}: date-time with the user's UTC offset, e.g. 2026-03-29T00:00:00+02:00 for a day in Berlin`,
+    );
 const limit = (max: number, fallback: number) => z.number().int().min(1).max(max).default(fallback);
 const id = z.string().describe('Item id on its service; pass it back to other tools of the same account');
 const url = z.string().optional().describe('Link that opens the item in the service');
@@ -292,8 +302,8 @@ export const CAPABILITIES = {
     kind: 'list',
     risk: 'read',
     input: z.object({
-      from: isoDateTime('Range start'),
-      to: isoDateTime('Range end'),
+      from: zonedDateTime('Range start'),
+      to: zonedDateTime('Range end'),
       query: z.string().optional().describe('Only events matching these words'),
       limit: limit(100, 50),
     }),

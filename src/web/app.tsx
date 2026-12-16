@@ -23,12 +23,14 @@ import {
   Icon,
   type IconName,
   initials,
+  LocalTime,
   Meter,
   Prefs,
   pctClass,
   SectionHead,
   ServiceLogo,
   Tabs,
+  tWith,
   UsageStat,
 } from './ui.js';
 import { agentName } from './user-agent.js';
@@ -409,7 +411,10 @@ export const CallsTable: FC<{
                 <td class="status">
                   <CallStatus t={ctx.t} call={call} />
                 </td>
-                <td class="right small muted nowrap when" title={fmtDate(ctx.lang, call.createdAt, true)}>
+                <td
+                  class="right small muted nowrap when"
+                  title={`${fmtDate(ctx.lang, call.createdAt, true)} UTC`}
+                >
                   {fmtAgo(ctx.lang, call.createdAt)}
                   <span class="took">
                     {ctx.t('app.call.took', { ms: fmtNumber(ctx.lang, call.durationMs) })}
@@ -437,7 +442,9 @@ const UsageStats: FC<{ ctx: PageCtx; usage: UsageView; extra?: Child; here?: boo
     <>
       {exhausted ? (
         <div class="notice bad">
-          {t('app.usage.exhausted', { date: fmtDate(lang, usage.resetsAt) })}{' '}
+          {tWith(t, 'app.usage.exhausted', {
+            date: <LocalTime lang={lang} date={usage.resetsAt} withTime />,
+          })}{' '}
           <a href="/app/billing">{t('app.billing.upgrade')}</a>
         </div>
       ) : null}
@@ -459,7 +466,9 @@ const UsageStats: FC<{ ctx: PageCtx; usage: UsageView; extra?: Child; here?: boo
             ),
             usage.actions.limit === null
               ? t('app.usage.noLimit')
-              : t('app.usage.resets', { date: fmtDate(lang, usage.resetsAt) }),
+              : tWith(t, 'app.usage.resets', {
+                  date: <LocalTime lang={lang} date={usage.resetsAt} withTime />,
+                }),
           ]}
         />
         <UsageStat
