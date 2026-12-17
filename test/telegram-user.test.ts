@@ -424,6 +424,39 @@ describe('Telegram personal-account driver', () => {
     await back.stop();
   });
 
+  it('loads the titles of every chat once, history only of the newest, and older messages on request', async () => {
+    const fake = createFakeTelegram();
+    fake.extraDialogs = 300;
+    fake.annaHistory = 250;
+    const { session, state, chats, ingested } = fakeSession();
+    const tg = driver(fake, { initialSync: { chats: 10, messagesPerChat: 5, gapMs: 0, titles: 1000 } });
+    const flow = await tg.login!(session, { method: 'qr' });
+    await until(() => flow.view().qr, 'the QR code');
+    fake.scan();
+    const live = await flow.done;
+    await until(() => state.data.get('tg:synced'), 'the first sync');
+    // Every chat is known by name, so the AI finds an old contact; history came for the newest 10.
+    expect(chats).toHaveLength(302);
+    expect(state.data.get('tg:titles')).toBe(true);
+    expect(fake.history).toHaveLength(10);
+    expect(fake.dialogLimits).toEqual([1000]);
+
+    // Older messages of a chat, from before the oldest one the hub has.
+    ingested.length = 0;
+    expect(await live.backfill!(String(ANNA_ID), 20, '246')).toBe(20);
+    expect(fake.historyRequests.at(-1)).toEqual({ peer: ANNA_ID, limit: 20, offsetId: 246 });
+    expect(ingested.map((m) => Number(m.externalId)).sort((a, b) => a - b)).toEqual(
+      Array.from({ length: 20 }, (_, i) => 226 + i),
+    );
+    await live.stop();
+
+    // A restart scans only the newest chats again.
+    const again = await tg.connect(session);
+    await until(() => fake.dialogLimits.length === 2, 'the second scan');
+    expect(fake.dialogLimits[1]).toBe(10);
+    await again.stop();
+  });
+
   it('ends the session when Telegram revokes the login', async () => {
     const fake = createFakeTelegram();
     const { session } = fakeSession();

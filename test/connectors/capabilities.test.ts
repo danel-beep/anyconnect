@@ -106,20 +106,36 @@ describe('gmail capabilities', () => {
       json(
         req.url.searchParams.get('format') === 'raw'
           ? { id: 'm1', threadId: 't1', labelIds: ['INBOX'], raw }
-          : {
-              id: 'm1',
-              threadId: 't1',
-              labelIds: ['INBOX', 'UNREAD'],
-              snippet: 'Please sign.',
-              internalDate: '1793613600000',
-              payload: {
-                headers: [
-                  { name: 'From', value: 'Ivan <ivan@example.test>' },
-                  { name: 'To', value: 'Me <me@gmail.com>, team@example.test' },
-                  { name: 'Subject', value: 'Contract' },
-                ],
+          : req.url.searchParams.get('format') === 'full'
+            ? {
+                id: 'm1',
+                threadId: 't1',
+                labelIds: ['INBOX'],
+                payload: {
+                  mimeType: 'text/plain',
+                  headers: [
+                    { name: 'From', value: 'Ivan <ivan@example.test>' },
+                    { name: 'Subject', value: 'Contract' },
+                    { name: 'Message-ID', value: '<c1@example.test>' },
+                    { name: 'Content-Type', value: 'text/plain; charset=utf-8' },
+                  ],
+                  body: { size: 12, data: Buffer.from('Please sign.').toString('base64url') },
+                },
+              }
+            : {
+                id: 'm1',
+                threadId: 't1',
+                labelIds: ['INBOX', 'UNREAD'],
+                snippet: 'Please sign.',
+                internalDate: '1793613600000',
+                payload: {
+                  headers: [
+                    { name: 'From', value: 'Ivan <ivan@example.test>' },
+                    { name: 'To', value: 'Me <me@gmail.com>, team@example.test' },
+                    { name: 'Subject', value: 'Contract' },
+                  ],
+                },
               },
-            },
       ),
     'POST /gmail/v1/users/me/messages/send': (req: RecordedRequest) =>
       json({ id: 'sent1', threadId: JSON.parse(req.body!).threadId }),
@@ -468,7 +484,7 @@ describe('slack capabilities', () => {
       since: '2026-11-02T00:00:00Z',
     });
     expect(service.calls[0]!.url.searchParams.get('query')).toBe('invoice from:@ann after:2026-10-31');
-    expect(found).toEqual([
+    expect(found.items).toEqual([
       {
         id: '1793613600.000100',
         chat_id: 'C0GENERAL',

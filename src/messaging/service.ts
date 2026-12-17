@@ -80,6 +80,11 @@ export class MessagingService implements MessagingPort {
   ) {}
 
   private readonly openWaits = new Map<string, number>();
+  /**
+   * Chats whose history the messenger has nothing older for, by chat id: the oldest message the hub
+   * had then. Spares the messenger a request each time the AI reads such a chat to its start.
+   */
+  private readonly historyStart = new Map<string, string>();
 
   webhookUrl(accountId: string): string {
     return `${this.deps.publicUrl}/hooks/messenger/${accountId}`;
@@ -161,6 +166,49 @@ export class MessagingService implements MessagingPort {
     return resolvePacing(resolved.connector.messenger?.pacing?.(resolved.config), overrides);
   }
 
+  /**
+   * Loads messages older than `oldestId` (the oldest the hub has; none: the latest) of a chat from a
+   * session messenger into the store. Returns how many arrived, or `unavailable` when the session
+   * cannot answer now. Direct transports (bots, Business API) have no history to load.
+   */
+  private async mayHaveOlder(accountId: string, chat: StoredChat, oldestId: string | undefined) {
+    if (!this.deps.gateway || this.historyStart.get(chat.id) === (oldestId ?? '')) return false;
+    const resolved = await this.resolve(accountId);
+    return resolved?.transport.kind === 'session';
+  }
+
+  private async loadOlder(
+    accountId: string,
+    chat: StoredChat,
+    oldestId: string | undefined,
+    limit: number,
+  ): Promise<number | 'unavailable'> {
+    if (!this.deps.gateway) return 0;
+    const before = oldestId
+      ? (await this.deps.store.getMessage(accountId, oldestId))?.body.externalId
+      : undefined;
+    try {
+      const { ingested } = await this.deps.gateway.backfill(accountId, chat.externalId, limit, before);
+      // Nothing older (or only what the account no longer keeps): the chat starts here.
+      const fresh = await this.deps.store.readChat(accountId, {
+        chatId: chat.id,
+        limit: 1,
+        ...(oldestId ? { before: oldestId } : {}),
+      });
+      if (ingested === 0 || !fresh?.messages.length) {
+        if (this.historyStart.size >= 20_000)
+          this.historyStart.delete(this.historyStart.keys().next().value!);
+        this.historyStart.set(chat.id, oldestId ?? '');
+        return 0;
+      }
+      return ingested;
+    } catch (error) {
+      if (error instanceof ConnectorError && error.kind === 'invalid_input') return 0;
+      this.deps.logger.debug({ err: error, account: accountId }, 'older chat history not loaded');
+      return 'unavailable';
+    }
+  }
+
   forAccount(accountId: string): AccountMessaging {
     const { store, outbox } = this.deps;
     const requireChat = async (chatId: string): Promise<StoredChat> => {
@@ -205,13 +253,36 @@ export class MessagingService implements MessagingPort {
       listChats: (query) => store.listChats(accountId, query),
       search: (query) => store.search(accountId, query),
       readChat: async (query) => {
-        const result = await store.readChat(accountId, query);
+        let result = await store.readChat(accountId, query);
         if (!result)
           throw new ConnectorError('not_found', `Chat "${query.chatId}" not found in this account.`);
+        let note: string | undefined;
+        let nextCursor = result.nextCursor;
+        // The hub keeps a chat's recent messages; past them, older ones come from the messenger.
+        // A page without a cursor ends where the hub's copy of the chat ends (its oldest message).
+        const oldest = nextCursor
+          ? undefined
+          : (result.messages[0]?.id ?? (await store.oldestMessageId(result.chat.id)));
+        if (!nextCursor && (await this.mayHaveOlder(accountId, result.chat, oldest))) {
+          if (result.messages.length < query.limit) {
+            const loaded = await this.loadOlder(accountId, result.chat, oldest, query.limit);
+            if (loaded === 'unavailable')
+              note =
+                'Older messages may exist but could not be loaded from the messenger right now: try again later.';
+            else if (loaded > 0) {
+              result = (await store.readChat(accountId, query)) ?? result;
+              nextCursor = result.nextCursor;
+            }
+          } else {
+            // A full page that ends where the hub's copy ends: the AI can still ask for older ones.
+            nextCursor = result.messages[0]!.id;
+          }
+        }
         return {
           chat: toChatView(result.chat),
           messages: result.messages,
-          ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
+          ...(nextCursor ? { nextCursor } : {}),
+          ...(note ? { note } : {}),
         };
       },
       whatsNew: (query) => store.whatsNew([accountId], query),

@@ -444,7 +444,13 @@ export interface SendResult {
 export interface AccountMessaging {
   listChats(query: ListChatsQuery): Promise<Page<ChatView>>;
   search(query: SearchQuery): Promise<Page<MessageView>>;
-  readChat(query: ReadChatQuery): Promise<{ chat: ChatView; messages: MessageView[]; nextCursor?: string }>;
+  /**
+   * Messages of a chat, newest last. Past what the hub keeps, a session messenger is asked for
+   * older ones; `note` says when that was not possible.
+   */
+  readChat(
+    query: ReadChatQuery,
+  ): Promise<{ chat: ChatView; messages: MessageView[]; nextCursor?: string; note?: string }>;
   whatsNew(query: WhatsNewQuery): Promise<{ messages: MessageView[]; cursor: string; hasMore: boolean }>;
   /** Waits until new messages arrive (or the timeout passes) and returns them, like `whatsNew`. */
   waitForMessages(query: WaitQuery): Promise<WaitResult>;

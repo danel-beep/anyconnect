@@ -9,14 +9,16 @@ import {
   type MailFeedSpec,
   requireOAuth,
 } from '../sdk.js';
-import { cleanLine, snippetText } from '../shape.js';
+import { cleanLine, htmlToText, snippetText } from '../shape.js';
 import { mailRead, mailSearch, mailSend, quoted } from './email/capability.js';
 import {
   Addresses,
+  addressObject,
   buildForward,
   buildReply,
   composeMessage,
   isoDate,
+  type MailContent,
   parseRaw,
   ReadOptions,
   readResult,
@@ -45,6 +47,15 @@ interface GmailHeader {
   value: string;
 }
 
+/** One MIME part in Gmail's `full` format: attachment bytes stay on Gmail (`attachmentId`). */
+interface GmailPart {
+  mimeType?: string;
+  filename?: string;
+  headers?: GmailHeader[];
+  body?: { size?: number; data?: string; attachmentId?: string };
+  parts?: GmailPart[];
+}
+
 interface GmailMessage {
   id: string;
   threadId: string;
@@ -53,11 +64,7 @@ interface GmailMessage {
   internalDate?: string;
   sizeEstimate?: number;
   raw?: string;
-  payload?: {
-    headers?: GmailHeader[];
-    parts?: { filename?: string; parts?: unknown[] }[];
-    filename?: string;
-  };
+  payload?: GmailPart;
 }
 
 const header = (message: GmailMessage, name: string) =>
@@ -69,8 +76,8 @@ const cleanSnippet = (snippet: string | undefined) =>
   snippetText((snippet ?? '').replace(/&(amp|lt|gt|quot|#39|apos);/g, (_m, e: string) => ENTITIES[e] ?? _m));
 
 function hasAttachments(message: GmailMessage): boolean {
-  const visit = (parts: { filename?: string; parts?: unknown[] }[] | undefined): boolean =>
-    (parts ?? []).some((p) => Boolean(p.filename) || visit(p.parts as never));
+  const visit = (parts: GmailPart[] | undefined): boolean =>
+    (parts ?? []).some((p) => Boolean(p.filename) || visit(p.parts));
   return visit(message.payload?.parts);
 }
 
@@ -107,6 +114,71 @@ function summary(message: GmailMessage) {
     ...(hasAttachments(message) ? { attachments: true } : {}),
     ...(isBulk(message, labels) ? { bulk: true } : {}),
   };
+}
+
+/**
+ * A message for reading or replying, from Gmail's `full` format: headers, text parts and the list
+ * of attachments, without their bytes. (The raw source carries every attachment: a 20 MB file
+ * cost ~160 MB of memory to read one email.)
+ */
+async function getContent(ctx: Ctx, id: string): Promise<{ message: GmailMessage; content: MailContent }> {
+  const { data } = await api(ctx).get<GmailMessage>(`messages/${encodeURIComponent(id)}`, { format: 'full' });
+  if (!data.payload) throw new ConnectorError('not_found', `Message ${id} has no content`);
+  return { message: data, content: mailContent(data) };
+}
+
+function mailContent(message: GmailMessage): MailContent {
+  const get = (name: string) => header(message, name);
+  let plain: GmailPart | undefined;
+  let html: GmailPart | undefined;
+  const attachments: MailContent['attachments'][number][] = [];
+  const visit = (part: GmailPart) => {
+    const type = (part.mimeType ?? '').toLowerCase();
+    if (part.filename || type === 'message/rfc822') {
+      attachments.push({
+        filename: part.filename || 'message.eml',
+        contentType: type || 'application/octet-stream',
+        size: part.body?.size ?? 0,
+      });
+      return;
+    }
+    if (type === 'text/plain' && !plain) plain = part;
+    else if (type === 'text/html' && !html) html = part;
+    for (const child of part.parts ?? []) visit(child);
+  };
+  visit(message.payload ?? {});
+  const text = plain ? partText(plain) : html ? htmlToText(partText(html)) : '';
+  const date = get('Date') ? new Date(get('Date')!) : undefined;
+  const references = get('References')?.match(/<[^>]+>/g) ?? undefined;
+  return {
+    from: addressObject(get('From')),
+    to: addressObject(get('To')),
+    cc: addressObject(get('Cc')),
+    replyTo: addressObject(get('Reply-To')),
+    subject: get('Subject'),
+    date:
+      date && !Number.isNaN(date.getTime())
+        ? date
+        : message.internalDate
+          ? new Date(Number(message.internalDate))
+          : undefined,
+    messageId: get('Message-ID')?.trim(),
+    ...(references ? { references } : {}),
+    text,
+    attachments,
+  };
+}
+
+/** A text part's content in its own charset (Gmail sends it decoded from base64/quoted-printable). */
+function partText(part: GmailPart): string {
+  const bytes = Buffer.from(part.body?.data ?? '', 'base64url');
+  const type = part.headers?.find((h) => h.name.toLowerCase() === 'content-type')?.value ?? '';
+  const charset = /charset="?([^";\s]+)/i.exec(type)?.[1] ?? 'utf-8';
+  try {
+    return new TextDecoder(charset).decode(bytes);
+  } catch {
+    return new TextDecoder('utf-8').decode(bytes);
+  }
 }
 
 async function getRaw(ctx: Ctx, id: string): Promise<{ message: GmailMessage; raw: Buffer }> {
@@ -480,10 +552,9 @@ export default defineConnector({
       hints: { readOnly: true, idempotent: true },
       capability: mailRead,
       run: async ({ id, maxChars, includeQuoted }, ctx) => {
-        const { message, raw } = await getRaw(ctx, id);
-        const parsed = await parseRaw(raw);
+        const { message, content } = await getContent(ctx, id);
         const labels = message.labelIds ?? [];
-        return readResult(parsed, {
+        return readResult(content, {
           id,
           maxChars,
           includeQuoted,
@@ -511,8 +582,8 @@ export default defineConnector({
       capability: mailSend,
       run: async ({ to, cc, bcc, subject, body, replyToId }, ctx) => {
         if (!replyToId) return sendMessage(ctx, { to, cc, bcc, subject, text: body });
-        const { message, raw } = await getRaw(ctx, replyToId);
-        const threading = threadingHeaders(await parseRaw(raw));
+        const { message, content } = await getContent(ctx, replyToId);
+        const threading = threadingHeaders(content);
         const mail = { ...threading, to, cc, bcc, ...(subject ? { subject } : {}), text: body };
         return sendMessage(ctx, mail, message.threadId);
       },
@@ -532,8 +603,8 @@ export default defineConnector({
       // Reaches other people and cannot be taken back: asks first under the default rules.
       risk: 'dangerous',
       run: async ({ id, body, replyAll, cc }, ctx) => {
-        const [{ message, raw }, me] = await Promise.all([getRaw(ctx, id), profileEmail(ctx)]);
-        const reply = buildReply(await parseRaw(raw), { me, body, replyAll, cc });
+        const [{ message, content }, me] = await Promise.all([getContent(ctx, id), profileEmail(ctx)]);
+        const reply = buildReply(content, { me, body, replyAll, cc });
         const result = await sendMessage(ctx, reply, message.threadId);
         return { ...result, to: reply.to, ...(reply.cc ? { cc: reply.cc } : {}) };
       },
@@ -549,8 +620,10 @@ export default defineConnector({
       risk: 'dangerous',
       run: async ({ id, to, body }, ctx) => {
         const { raw } = await getRaw(ctx, id);
-        const parsed = await parseRaw(raw);
-        return sendMessage(ctx, buildForward(raw, parsed.subject, { to, body }));
+        // The subject comes from the header block alone: parsing the body would decode every attachment.
+        const end = raw.indexOf('\r\n\r\n');
+        const { subject } = await parseRaw(end > 0 ? raw.subarray(0, end + 4) : raw);
+        return sendMessage(ctx, buildForward(raw, subject, { to, body }));
       },
     }),
     action({
@@ -571,8 +644,11 @@ export default defineConnector({
         let mail: Mail.Options = { to, cc, subject, text: body };
         let threadId: string | undefined;
         if (replyToId) {
-          const [{ message, raw }, me] = await Promise.all([getRaw(ctx, replyToId), profileEmail(ctx)]);
-          const reply = buildReply(await parseRaw(raw), { me, body, replyAll: false, cc });
+          const [{ message, content }, me] = await Promise.all([
+            getContent(ctx, replyToId),
+            profileEmail(ctx),
+          ]);
+          const reply = buildReply(content, { me, body, replyAll: false, cc });
           mail = { ...reply, ...(to.length ? { to } : {}) };
           threadId = message.threadId;
         }

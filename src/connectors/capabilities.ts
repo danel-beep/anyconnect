@@ -11,6 +11,8 @@
  * Rules for implementers:
  * - The action receives the capability's canonical input (or `mapInput(canonical)` if declared).
  * - It returns canonical output: for `list` capabilities an array of items or `{ items, nextCursor }`;
+ *   to page, a `list` action takes `cursor` (the hub passes back the account's own `nextCursor`;
+ *   a binding with `mapInput` gets it in the canonical input and may map it to another name);
  *   for `single` capabilities one object. `mapOutput` can convert the action's native result.
  * - Item fields not in the schema are dropped from unified results, so keep native results rich
  *   and let the unified view stay compact.
@@ -30,6 +32,15 @@ const zonedDateTime = (what: string) =>
     .describe(
       `${what}: date-time with the user's UTC offset, e.g. 2026-03-29T00:00:00+02:00 for a day in Berlin`,
     );
+/**
+ * The page cursor of unified list tools. The hub keeps it (see `hub/paging.ts`); each account's
+ * action gets its own `nextCursor` back as `cursor`, so list actions take `cursor` (or map it).
+ */
+const pageCursor = z
+  .string()
+  .max(20_000)
+  .optional()
+  .describe('nextCursor from the previous result, to get the next page of the same call');
 const limit = (max: number, fallback: number) => z.number().int().min(1).max(max).default(fallback);
 const id = z.string().describe('Item id on its service; pass it back to other tools of the same account');
 const url = z.string().optional().describe('Link that opens the item in the service');
@@ -73,6 +84,7 @@ export const ChatHistory = z.object({
   chat: ChatItem.optional(),
   messages: z.array(MessageItem),
   nextCursor: z.string().optional().describe('Pass back as "before" to read older messages'),
+  note: z.string().optional().describe('Why older messages could not be read now, if so'),
 });
 
 export const MailSummary = z.object({
@@ -191,6 +203,7 @@ export const CAPABILITIES = {
       since: isoDateTime('Only messages after this moment').optional(),
       until: isoDateTime('Only messages before this moment').optional(),
       limit: limit(50, 20),
+      cursor: pageCursor,
     }),
     output: MessageItem,
     sortBy: 'date',
@@ -207,6 +220,7 @@ export const CAPABILITIES = {
       query: z.string().optional().describe('Only chats whose title or participant matches'),
       unread_only: z.boolean().optional(),
       limit: limit(100, 30),
+      cursor: pageCursor,
     }),
     output: ChatItem,
     sortBy: 'last_message_at',
@@ -264,6 +278,7 @@ export const CAPABILITIES = {
           'Folder or label (inbox, sent, junk, trash or a name); default: all mail except spam and trash',
         ),
       limit: limit(50, 20),
+      cursor: pageCursor,
     }),
     output: MailSummary,
     sortBy: 'date',
@@ -306,6 +321,7 @@ export const CAPABILITIES = {
       to: zonedDateTime('Range end'),
       query: z.string().optional().describe('Only events matching these words'),
       limit: limit(100, 50),
+      cursor: pageCursor,
     }),
     output: EventItem,
     sortBy: 'start',
@@ -338,6 +354,7 @@ export const CAPABILITIES = {
     input: z.object({
       query: z.string().min(1).describe('Words in the name or content'),
       limit: limit(50, 20),
+      cursor: pageCursor,
     }),
     output: FileItem,
     sortBy: 'modified',
@@ -366,6 +383,7 @@ export const CAPABILITIES = {
       status: z.enum(['open', 'done', 'all']).default('open'),
       due_before: isoDateTime('Only tasks due before').optional(),
       limit: limit(100, 30),
+      cursor: pageCursor,
     }),
     output: TaskItem,
     sortBy: 'due',
@@ -397,6 +415,7 @@ export const CAPABILITIES = {
     input: z.object({
       query: z.string().min(1).describe('Name, email, phone or username'),
       limit: limit(50, 20),
+      cursor: pageCursor,
     }),
     output: ContactItem,
   }),

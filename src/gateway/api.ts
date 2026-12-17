@@ -96,13 +96,17 @@ export function gatewayApi(deps: {
     });
   });
   app.post('/v1/accounts/:id/backfill', async (c) => {
-    const { chatExternalId, limit } = await body(
+    const { chatExternalId, limit, before } = await body(
       c,
-      z.object({ chatExternalId: z.string().min(1), limit: z.number().int().min(1).max(500) }),
+      z.object({
+        chatExternalId: z.string().min(1),
+        limit: z.number().int().min(1).max(500),
+        before: z.string().min(1).max(64).optional(),
+      }),
     );
     const live = deps.host.live(c.req.param('id'));
     if (!live.backfill) throw new ConnectorError('invalid_input', 'This account cannot load older history.');
-    return c.json({ ingested: await live.backfill(chatExternalId, limit) });
+    return c.json({ ingested: await live.backfill(chatExternalId, limit, before) });
   });
 
   app.onError((error, c) => {

@@ -36,6 +36,33 @@ export const isoDate = (value: Date | string | number | undefined): string | und
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString().replace(/\.\d{3}Z$/, 'Z');
 };
 
+/**
+ * What reading and replying need of a message: headers, plain text and the attachment list. A
+ * parsed raw message (`parseRaw`) is one; a service that describes messages part by part (Gmail's
+ * full format) builds one without downloading attachment bytes (see `addressObject`).
+ */
+export interface MailContent {
+  from?: AddressObject | undefined;
+  to?: AddressObject | AddressObject[] | undefined;
+  cc?: AddressObject | AddressObject[] | undefined;
+  replyTo?: AddressObject | undefined;
+  subject?: string | undefined;
+  date?: Date | undefined;
+  messageId?: string | undefined;
+  references?: string | string[] | undefined;
+  text?: string | undefined;
+  attachments: ReadonlyArray<{ filename?: string | undefined; contentType: string; size: number }>;
+}
+
+/** A header value with addresses ("Ann <a@x>, b@y") as mailparser gives it. */
+export function addressObject(value: string | undefined): AddressObject | undefined {
+  if (!value?.trim()) return undefined;
+  const list = addressparser(value, { flatten: true }).flatMap((a) =>
+    'address' in a && a.address ? [{ address: a.address, name: a.name ?? '' }] : [],
+  );
+  return list.length ? { value: list, text: value, html: '' } : undefined;
+}
+
 export function parseRaw(raw: Buffer | string): Promise<ParsedMail> {
   return simpleParser(raw, { skipImageLinks: true, skipTextToHtml: true, skipTextLinks: true });
 }
@@ -61,7 +88,7 @@ export function stripQuotedTail(text: string): { text: string; removed: boolean 
 
 /** The result of a "read" action: headers, plain-text body (cut), attachment list. */
 export function readResult(
-  parsed: ParsedMail,
+  parsed: MailContent,
   options: {
     id: string;
     maxChars: number;
@@ -115,7 +142,7 @@ const same = (a: string | undefined, b: string) => a?.toLowerCase() === b.toLowe
 
 /** Headers that put a new message into the thread of `original`: Re: subject, In-Reply-To, References. */
 export function threadingHeaders(
-  original: ParsedMail,
+  original: MailContent,
 ): Pick<Mail.Options, 'inReplyTo' | 'references'> & { subject: string } {
   const previous = Array.isArray(original.references)
     ? original.references
@@ -135,7 +162,7 @@ export function threadingHeaders(
  * other recipients in copy, never yourself), Re: subject and threading headers.
  */
 export function buildReply(
-  original: ParsedMail,
+  original: MailContent,
   options: { me: string; body: string; replyAll: boolean; cc?: string[] | undefined },
 ): Mail.Options & { to: string[]; cc?: string[] } {
   const { me } = options;

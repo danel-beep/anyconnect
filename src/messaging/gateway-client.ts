@@ -54,8 +54,13 @@ export interface GatewayApi {
     accountId: string,
     ref: { chatExternalId: string; messageExternalId: string; attachment: StoredAttachment },
   ): Promise<DownloadedFile>;
-  /** Loads older messages of a chat from the messenger into the store. */
-  backfill(accountId: string, chatExternalId: string, limit: number): Promise<{ ingested: number }>;
+  /** Loads messages of a chat (older than `before`, a message's external id) into the store. */
+  backfill(
+    accountId: string,
+    chatExternalId: string,
+    limit: number,
+    before?: string,
+  ): Promise<{ ingested: number }>;
   startLogin(accountId: string, input: StartLoginInput): Promise<LoginView>;
   getLogin(accountId: string, loginId: string): Promise<LoginView>;
   submitLogin(accountId: string, loginId: string, input: LoginStepInput): Promise<LoginView>;
@@ -155,8 +160,17 @@ export class HttpGatewayClient implements GatewayApi {
     return this.request(accountId, 'POST', `${accountPath(accountId)}/download`, ref);
   }
 
-  backfill(accountId: string, chatExternalId: string, limit: number): Promise<{ ingested: number }> {
-    return this.request(accountId, 'POST', `${accountPath(accountId)}/backfill`, { chatExternalId, limit });
+  backfill(
+    accountId: string,
+    chatExternalId: string,
+    limit: number,
+    before?: string,
+  ): Promise<{ ingested: number }> {
+    return this.request(accountId, 'POST', `${accountPath(accountId)}/backfill`, {
+      chatExternalId,
+      limit,
+      ...(before ? { before } : {}),
+    });
   }
 
   async startLogin(accountId: string, input: StartLoginInput): Promise<LoginView> {

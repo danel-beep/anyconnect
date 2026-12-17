@@ -16,6 +16,22 @@ const original = [
   '<p>Please sign &amp; return.</p><blockquote>old</blockquote>',
 ].join('\r\n');
 
+/** `original` in Gmail's full format: every part, but no attachment bytes. */
+const full = {
+  id: 'm1',
+  threadId: 't-m1',
+  labelIds: ['INBOX', 'UNREAD'],
+  internalDate: '1793613600000',
+  payload: {
+    mimeType: 'text/html',
+    headers: original
+      .split('\r\n\r\n')[0]!
+      .split('\r\n')
+      .map((line) => ({ name: line.slice(0, line.indexOf(':')), value: line.slice(line.indexOf(':') + 2) })),
+    body: { size: 60, data: Buffer.from(original.split('\r\n\r\n')[1]!).toString('base64url') },
+  },
+};
+
 const meta = (id: string, labels: string[]) => ({
   id,
   threadId: `t-${id}`,
@@ -51,7 +67,9 @@ function setup() {
             labelIds: ['INBOX', 'UNREAD'],
             raw: Buffer.from(original).toString('base64url'),
           })
-        : json(meta('m1', ['INBOX', 'UNREAD'])),
+        : req.url.searchParams.get('format') === 'full'
+          ? json(full)
+          : json(meta('m1', ['INBOX', 'UNREAD'])),
     [`GET ${B}/messages/m2`]: meta('m2', ['INBOX', 'STARRED']),
     [`POST ${B}/messages/send`]: (req: RecordedRequest) =>
       json({ id: 'sent1', threadId: JSON.parse(req.body!).threadId ?? 'new' }),
@@ -184,6 +202,61 @@ describe('gmail', () => {
       from: 'Ivan <ivan@example.test>',
     });
     expect(message.text).toContain('Please sign & return.');
+  });
+
+  it('reads a message with a big attachment without downloading it, in the text part’s charset', async () => {
+    const service = fakeRoutes({
+      [`GET ${B}/messages/big`]: {
+        id: 'big',
+        threadId: 't-big',
+        labelIds: ['INBOX'],
+        sizeEstimate: 27_000_000,
+        payload: {
+          mimeType: 'multipart/mixed',
+          headers: [
+            { name: 'From', value: 'Олег <oleg@example.test>' },
+            { name: 'Subject', value: 'Видео с презентации' },
+            { name: 'Date', value: 'Mon, 02 Nov 2026 10:00:00 +0000' },
+          ],
+          parts: [
+            {
+              mimeType: 'multipart/alternative',
+              parts: [
+                {
+                  mimeType: 'text/plain',
+                  headers: [{ name: 'Content-Type', value: 'text/plain; charset="windows-1251"' }],
+                  // "Смотри файл" in windows-1251.
+                  body: {
+                    size: 11,
+                    data: Buffer.from([
+                      0xd1, 0xec, 0xee, 0xf2, 0xf0, 0xe8, 0x20, 0xf4, 0xe0, 0xe9, 0xeb,
+                    ]).toString('base64url'),
+                  },
+                },
+                {
+                  mimeType: 'text/html',
+                  body: { size: 30, data: Buffer.from('<p>ignored</p>').toString('base64url') },
+                },
+              ],
+            },
+            {
+              mimeType: 'video/mp4',
+              filename: 'talk.mp4',
+              body: { size: 20_971_520, attachmentId: 'ANGjdJ' },
+            },
+          ],
+        },
+      },
+    });
+    const acc = testAccount(gmail, { fetch: service.fetch, oauth: { accessToken: 'ya29.token' } });
+    const message = (await acc.run('read', { id: 'big' })) as Record<string, unknown>;
+    expect(message).toMatchObject({
+      from: 'Олег <oleg@example.test>',
+      subject: 'Видео с презентации',
+      text: 'Смотри файл',
+      attachments: [{ filename: 'talk.mp4', contentType: 'video/mp4', size: 20_971_520 }],
+    });
+    expect(service.calls.map((c) => c.url.searchParams.get('format'))).toEqual(['full']);
   });
 
   it('replies to all in the thread without copying yourself', async () => {
