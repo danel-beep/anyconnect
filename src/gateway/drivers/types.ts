@@ -63,8 +63,11 @@ export interface LiveSession {
     messageExternalId: string;
     attachment: StoredAttachment;
   }): Promise<DownloadedFile>;
-  /** Fetches older messages of a chat into the store; returns how many were ingested. */
-  backfill?(chatExternalId: string, limit: number): Promise<number>;
+  /**
+   * Fetches messages of a chat into the store: the latest ones, or with `before` (a message's
+   * external id) those older than it. Returns how many the messenger gave.
+   */
+  backfill?(chatExternalId: string, limit: number, before?: string): Promise<number>;
   /** Ends the session on the messenger side too (the device disappears from "linked devices"). */
   logout?(): Promise<void>;
   stop(): Promise<void>;

@@ -56,7 +56,17 @@ import {
 } from './executor.js';
 import type { IdempotencyStore } from './idempotency.js';
 import { parseToolInput } from './input.js';
-import { fitAccounts, listOf, mergeCapabilityList, type UnitOutcome } from './merge.js';
+import { fitAccounts, listOf, type UnitOutcome } from './merge.js';
+import {
+  type AccountListing,
+  type AccountPosition,
+  decodeListCursor,
+  type FetchedPage,
+  freshItems,
+  MAX_PAGES_PER_ACCOUNT,
+  mergeListPage,
+  queryFingerprint,
+} from './paging.js';
 import type { WorkspaceProfiles } from './profile-tools.js';
 import type { QuotaGate } from './quota.js';
 import {
@@ -714,43 +724,90 @@ export class Hub {
       };
     }
 
+    // A list continues from its cursor: only the accounts that still have items, each from its place.
+    const { cursor: listCursor, ...query } = canonical;
+    const fingerprint = queryFingerprint({ ...query, [ACCOUNT_ARGUMENT]: requested ?? ALL_ACCOUNTS });
+    let positions: Record<string, AccountPosition> | undefined;
+    if (capability.kind === 'list' && typeof listCursor === 'string' && listCursor) {
+      const decoded = decodeListCursor(listCursor, fingerprint);
+      if ('error' in decoded) return { rejected: errorResult(decoded.error, 'invalid_input') };
+      positions = decoded.a;
+      const open = positions;
+      targets = targets.filter(({ impl, account }) => accountKey(impl.connectorId, account.name) in open);
+    }
+
     const group = { kind: 'capability' as const, id: crypto.randomUUID() };
+    const limit = typeof canonical.limit === 'number' ? canonical.limit : undefined;
     const outcomes = await mapLimit(
       targets,
       FAN_OUT_CONCURRENCY,
-      async ({ impl, account }): Promise<UnitOutcome & { output?: unknown }> => {
+      async ({ impl, account }): Promise<AccountListing & { output?: unknown }> => {
         const key = accountKey(impl.connectorId, account.name);
-        const base = { account: key, service: impl.connectorId };
+        const position = positions?.[key] ?? {};
+        const base = { account: key, service: impl.connectorId, pages: [], position };
         const connector = await this.deps.connectors.get(principal.workspaceId, impl.connectorId);
         const action = connector?.actions.find((a) => a.name === impl.action);
         const binding = action && actionCapabilities(action).find((b) => b.id === capability.id);
         if (!connector || !action || !binding)
           return { ...base, result: errorResult('No longer available.') };
-        const input = binding.mapInput ? binding.mapInput(canonical) : canonical;
-        const valid = action.input.safeParse(input);
-        if (!valid.success) {
-          // A mismatch between the capability and the connector is a connector bug, not the AI's fault.
-          this.deps.logger.warn(
-            { connector: connector.id, action: action.name },
-            'capability input rejected',
-          );
-          return {
-            ...base,
-            result: errorResult(`${connector.name} could not handle this request.`, 'internal'),
-          };
+        const runPage = async (nativeCursor: string | undefined, extra = false) => {
+          // The account's own cursor goes in as `cursor`; a binding may map it to its own name.
+          const withCursor = nativeCursor ? { ...query, cursor: nativeCursor } : query;
+          const input = binding.mapInput ? binding.mapInput(withCursor) : withCursor;
+          if (nativeCursor && !('cursor' in input) && 'cursor' in action.input.shape)
+            input.cursor = nativeCursor;
+          const valid = action.input.safeParse(input);
+          if (!valid.success) {
+            // A mismatch between the capability and the connector is a connector bug, not the AI's fault.
+            this.deps.logger.warn(
+              { connector: connector.id, action: action.name },
+              'capability input rejected',
+            );
+            return { result: errorResult(`${connector.name} could not handle this request.`, 'internal') };
+          }
+          const unit = await this.unit(principal, catalog, tool, connector, action, account, valid.data, {
+            options: {},
+            signal: options.signal,
+            interaction: targets.length === 1 ? options.interaction : undefined,
+            group,
+          });
+          if ('rejected' in unit) return { result: unit.rejected };
+          // More pages of one account fill one page of the list: the user is charged once.
+          if (extra) unit.call.free = true;
+          // Shaping happens once on the merged canonical result.
+          const result = await this.executor.execute(unit.call, {
+            skip: ['shape'] as ExecuteOptions['skip'],
+          });
+          if (result.isError || result.data === undefined) return { result };
+          const output = binding.mapOutput ? binding.mapOutput(result.data, withCursor) : result.data;
+          return { result, output };
+        };
+        if (capability.kind === 'single') return { ...base, ...(await runPage(undefined)) };
+
+        // A list: pages of this account until it has enough new items for the merged page.
+        const pages: FetchedPage[] = [];
+        const results: ExecResult[] = [];
+        let nativeCursor = position.c;
+        let fresh = 0;
+        for (let n = 0; n < MAX_PAGES_PER_ACCOUNT; n++) {
+          const page = await runPage(nativeCursor, n > 0);
+          // A failure after some pages: the account lists what it got and continues from there.
+          if (page.result.isError) {
+            if (pages.length === 0) return { ...base, result: page.result };
+            break;
+          }
+          results.push(page.result);
+          const list = listOf(page.output) ?? { items: [] };
+          pages.push({
+            ...(nativeCursor ? { from: nativeCursor } : {}),
+            items: list.items,
+            ...(list.nextCursor ? { nextCursor: list.nextCursor } : {}),
+          });
+          fresh += freshItems(capability as CapabilityDefinition, position, list.items);
+          if (!list.nextCursor || limit === undefined || fresh >= limit) break;
+          nativeCursor = list.nextCursor;
         }
-        const unit = await this.unit(principal, catalog, tool, connector, action, account, valid.data, {
-          options: {},
-          signal: options.signal,
-          interaction: targets.length === 1 ? options.interaction : undefined,
-          group,
-        });
-        if ('rejected' in unit) return { ...base, result: unit.rejected };
-        // Shaping happens once on the merged canonical result.
-        const result = await this.executor.execute(unit.call, { skip: ['shape'] as ExecuteOptions['skip'] });
-        if (result.isError || result.data === undefined) return { ...base, result };
-        const output = binding.mapOutput ? binding.mapOutput(result.data, canonical) : result.data;
-        return { ...base, result, output };
+        return { ...base, pages, result: carryUntrusted(results.at(-1)!, results, tool.name) };
       },
     );
 
@@ -768,11 +825,7 @@ export class Hub {
       return { result: carryUntrusted(result, [outcome.result], tool.name) };
     }
 
-    const merged = mergeCapabilityList(
-      capability as CapabilityDefinition,
-      outcomes.map((o) => ({ ...o, items: 'output' in o ? (listOf(o.output)?.items ?? []) : [] })),
-      typeof canonical.limit === 'number' ? canonical.limit : undefined,
-    );
+    const merged = mergeListPage(capability as CapabilityDefinition, outcomes, limit ?? 50, fingerprint);
     if (merged.data === undefined) {
       return {
         result: errorResult(
@@ -780,7 +833,25 @@ export class Hub {
         ),
       };
     }
-    const result = dataResult(shapeData(merged.data, { maxTokens: this.deps.maxResultTokens }).data);
+    // A size cut keeps the first items; the cursor then continues right after the last one kept.
+    const shaped = shapeData(merged.data, { maxTokens: this.deps.maxResultTokens });
+    let data = shaped.data;
+    if (shaped.truncated) {
+      const kept = (data as { items?: unknown[] } | null)?.items;
+      const shown = Array.isArray(kept) ? kept.length : 0;
+      const next = merged.cursorAfter(shown);
+      const { nextCursor: _old, hint: _hint, ...rest } = asObject(data);
+      data = {
+        ...rest,
+        ...(next
+          ? {
+              nextCursor: next,
+              hint: 'There are more results: call again with the same arguments and this cursor.',
+            }
+          : {}),
+      };
+    }
+    const result = dataResult(data);
     return {
       result: carryUntrusted(
         result,

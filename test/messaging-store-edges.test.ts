@@ -164,6 +164,65 @@ describe('message store edges', () => {
     expect((await store.listChats(accountId, { query: 'zeta', limit: 2 })).items).toEqual([]);
   });
 
+  it('pages a long chat list once through, also when chats move to the top meanwhile', async () => {
+    // 150 chats with messages and 30 never written to (only their titles are known).
+    for (let n = 0; n < 150; n++)
+      await store.ingest(accountId, [
+        message({
+          chat: { externalId: `c${n}`, kind: 'direct', title: `Chat ${n}` },
+          sentAt: new Date(t0 + n * 1000),
+        }),
+      ]);
+    for (let n = 0; n < 30; n++)
+      await store.upsertChat(accountId, { externalId: `quiet${n}`, kind: 'group', title: `Quiet ${n}` });
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 50; page++) {
+      const result = await store.listChats(accountId, { limit: 25, ...(cursor ? { cursor } : {}) });
+      seen.push(...result.items.map((c) => c.title));
+      cursor = result.nextCursor;
+      if (!cursor) break;
+      // Someone writes in a chat already listed: it jumps to the top, and nothing shifts.
+      await store.ingest(accountId, [
+        message({ chat: { externalId: `c${149 - page}`, kind: 'direct' }, sentAt: new Date() }),
+      ]);
+    }
+    expect(cursor).toBeUndefined();
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(seen).toHaveLength(180);
+    expect(seen.slice(-30).every((title) => title.startsWith('Quiet'))).toBe(true);
+  });
+
+  it('refuses a damaged cursor instead of starting over or failing in the database', async () => {
+    await store.ingest(accountId, [message()]);
+    const chat = (await store.listChats(accountId, { limit: 1 })).items[0]!;
+    await expect(store.listChats(accountId, { limit: 5, cursor: 'garbage' })).rejects.toThrow(
+      /Invalid cursor/,
+    );
+    await expect(store.search(accountId, { query: 'hello', limit: 5, cursor: 'garbage' })).rejects.toThrow(
+      /Invalid cursor/,
+    );
+    await expect(store.readChat(accountId, { chatId: chat.id, before: 'garbage', limit: 5 })).rejects.toThrow(
+      /Invalid cursor/,
+    );
+  });
+
+  it('reads a chat back from a message id as well as from a cursor', async () => {
+    const sent = Array.from({ length: 6 }, () => message());
+    await store.ingest(accountId, sent);
+    const chat = (await store.listChats(accountId, { limit: 1 })).items[0]!;
+    const latest = await store.readChat(accountId, { chatId: chat.id, limit: 3 });
+    const third = latest!.messages[0]!;
+    const older = await store.readChat(accountId, { chatId: chat.id, before: third.id, limit: 10 });
+    expect(older!.messages.map((m) => m.text)).toEqual(sent.slice(0, 3).map((m) => m.text));
+    const byCursor = await store.readChat(accountId, {
+      chatId: chat.id,
+      before: latest!.nextCursor,
+      limit: 10,
+    });
+    expect(byCursor!.messages.map((m) => m.id)).toEqual(older!.messages.map((m) => m.id));
+  });
+
   it('searches by chat, sender and time, with a cursor to older messages', async () => {
     const replied = message({ text: 'invoice for March' });
     await store.ingest(accountId, [replied]);

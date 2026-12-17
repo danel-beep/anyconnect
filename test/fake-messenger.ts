@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { BuiltinDeps } from '../src/connectors/index.js';
 import { createBuiltinRegistry } from '../src/connectors/index.js';
-import type { OutboundJob, SentReceipt } from '../src/connectors/messaging.js';
+import type { InboundMessage, OutboundJob, SentReceipt } from '../src/connectors/messaging.js';
 import { messengerActions } from '../src/connectors/messaging-actions.js';
 import { defineConnector } from '../src/connectors/sdk.js';
 import type { DriverSession, LiveSession, LoginFlow } from '../src/gateway/drivers/types.js';
@@ -30,14 +30,30 @@ export interface FakeLog {
   connects: number;
   sent: OutboundJob[];
   typed: number[];
+  /** Chats with a long history on the messenger: messages `h1`…`hN`, one a minute up to now. */
+  histories: Map<string, number>;
+  /** Requests for older history (`backfill`). */
+  backfills: { chat: string; limit: number; before?: string }[];
 }
 
 export function createFakeLog(): FakeLog {
-  return { connects: 0, sent: [], typed: [] };
+  return { connects: 0, sent: [], typed: [], histories: new Map(), backfills: [] };
+}
+
+/** Message `n` of a long chat history in `log.histories`. */
+export function historyMessage(chat: string, n: number, total: number): InboundMessage {
+  return {
+    chat: { externalId: chat, kind: 'direct', title: 'Long chat' },
+    externalId: `h${n}`,
+    direction: n % 2 ? 'in' : 'out',
+    sentAt: new Date(Date.now() - (total - n + 1) * 60_000),
+    sender: { externalId: 'u-long', name: 'Lena' },
+    text: `message number ${n}`,
+  };
 }
 
 /** A connection that stays up until stopped or until the test ends it with an error. */
-export function fakeLive(log: FakeLog) {
+export function fakeLive(log: FakeLog, ds?: DriverSession) {
   let resolveClosed!: () => void;
   let rejectClosed!: (error: unknown) => void;
   const closed = new Promise<void>((resolve, reject) => {
@@ -61,6 +77,16 @@ export function fakeLive(log: FakeLog) {
     },
     async typing(_chat: string, durationMs: number) {
       log.typed.push(durationMs);
+    },
+    async backfill(chat: string, limit: number, before?: string) {
+      log.backfills.push({ chat, limit, ...(before ? { before } : {}) });
+      const total = log.histories.get(chat) ?? 0;
+      const end = before ? Number(before.slice(1)) - 1 : total;
+      const from = Math.max(1, end - limit + 1);
+      const messages = [];
+      for (let n = from; n <= end; n++) messages.push(historyMessage(chat, n, total));
+      await ds?.ingest(messages);
+      return messages.length;
     },
     async stop() {
       resolveClosed();
@@ -87,7 +113,7 @@ export function fakeDriver(log: FakeLog) {
     if (failure) throw failure;
     const saved = await ds.state.get<{ device: string }>('device');
     if (!saved) throw new SessionError('logged_out', 'no saved device');
-    const live = fakeLive(log);
+    const live = fakeLive(log, ds);
     lives.set(ds.account.id, live);
     return live;
   };
@@ -121,7 +147,7 @@ function fakeLogin(ds: DriverSession, lives: Map<string, FakeLiveSession>, log: 
         return;
       }
       await ds.state.set('device', { device: 'fake-device' });
-      const live = fakeLive(log);
+      const live = fakeLive(log, ds);
       lives.set(ds.account.id, live);
       resolveDone(live);
     },

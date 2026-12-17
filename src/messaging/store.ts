@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, lt, or, type SQL, sql } from 'drizzle-orm';
 import type {
   AttachmentView,
   ChatKind,
@@ -11,6 +11,7 @@ import type {
   MessageView,
   Page,
 } from '../connectors/messaging.js';
+import { ConnectorError } from '../connectors/sdk.js';
 import type { Db } from '../db/client.js';
 import { accounts, messengerChats, messengerMessages } from '../db/schema.js';
 import { newId } from '../lib/ids.js';
@@ -80,6 +81,36 @@ const MAX_SCAN_ROUNDS = 5;
 
 function encodeCursor(parts: (string | number)[]): string {
   return Buffer.from(parts.join('|'), 'utf8').toString('base64url');
+}
+
+/** Where a chat list continues: after this chat. */
+interface ChatPosition {
+  at: Date | null;
+  id: string;
+}
+
+function chatPosition(cursor: string | undefined): ChatPosition | undefined {
+  const parts = decodeCursor(cursor);
+  if (!parts) return undefined;
+  const [at, id] = parts;
+  const time = at ? Number(at) : null;
+  if (parts.length !== 2 || !id || (time !== null && !Number.isFinite(time))) throw invalidCursor();
+  return { at: time === null ? null : new Date(time), id };
+}
+
+/** A position in a message list: sent time (ms) and seq of the last message listed. */
+function messagePosition(cursor: string | undefined): string[] | undefined {
+  const parts = decodeCursor(cursor);
+  if (!parts) return undefined;
+  if (parts.length !== 2 || !parts.every((p) => /^\d+$/.test(p))) throw invalidCursor();
+  return parts;
+}
+
+function invalidCursor(): ConnectorError {
+  return new ConnectorError(
+    'invalid_input',
+    'Invalid cursor: pass next_cursor from the previous result unchanged, or start again without it.',
+  );
 }
 
 function decodeCursor(cursor: string | undefined): string[] | undefined {
@@ -407,6 +438,17 @@ export class MessageStore {
     return row ? this.readMessageRow(row) : undefined;
   }
 
+  /** Id of the oldest message the hub keeps of a chat. */
+  async oldestMessageId(chatId: string): Promise<string | undefined> {
+    const [row] = await this.db
+      .select({ id: messengerMessages.id })
+      .from(messengerMessages)
+      .where(eq(messengerMessages.chatId, chatId))
+      .orderBy(asc(messengerMessages.sentAt), asc(messengerMessages.seq))
+      .limit(1);
+    return row?.id;
+  }
+
   /** The newest message the other side sent in a chat (read receipts point at it). */
   async latestInbound(chatId: string): Promise<StoredMessage | undefined> {
     const [row] = await this.db
@@ -418,11 +460,15 @@ export class MessageStore {
     return row ? this.readMessageRow(row) : undefined;
   }
 
+  /**
+   * Chats, most recent first. The cursor is the last chat listed (its last message time and id), so
+   * a chat that moves to the top while the AI pages is not listed twice and nothing shifts.
+   */
   async listChats(
     accountId: string,
     query: { query?: string; unreadOnly?: boolean; limit: number; cursor?: string },
   ): Promise<Page<ChatView>> {
-    const offset = Number(decodeCursor(query.cursor)?.[0] ?? 0) || 0;
+    let position = chatPosition(query.cursor);
     const terms = query.query ? queryTerms(query.query, 'c') : [];
     const tokens = terms.map((t) => this.keys.indexToken(accountId, t));
     const conditions = [eq(messengerChats.accountId, accountId)];
@@ -430,32 +476,65 @@ export class MessageStore {
     if (tokens.length) conditions.push(sql`${messengerChats.titleIndex} @> ${sqlIntArray(tokens)}`);
 
     const items: ChatView[] = [];
-    let scanned = offset;
     let exhausted = false;
     for (let round = 0; round < MAX_SCAN_ROUNDS && items.length < query.limit; round++) {
       const batch = query.limit * 2;
-      const rows = await this.db
-        .select()
-        .from(messengerChats)
-        .where(and(...conditions))
-        .orderBy(sql`${messengerChats.lastMessageAt} desc nulls last`, asc(messengerChats.id))
-        .limit(batch)
-        .offset(scanned);
-      let consumed = 0;
+      const rows = await this.chatsAfter(conditions, position, batch);
+      let consumedAll = true;
       for (const row of rows) {
-        consumed++;
+        position = { at: row.lastMessageAt, id: row.id };
         const chat = await this.readChatRow(row);
         if (query.query && !matchesQuery(`${chat.title} ${chat.username ?? ''}`, query.query)) continue;
         items.push(toChatView(chat));
-        if (items.length >= query.limit) break;
+        if (items.length >= query.limit) {
+          consumedAll = row === rows.at(-1);
+          break;
+        }
       }
-      scanned += consumed;
-      if (rows.length < batch && consumed === rows.length) {
+      if (rows.length < batch && consumedAll) {
         exhausted = true;
         break;
       }
     }
-    return { items, ...(exhausted ? {} : { nextCursor: encodeCursor([scanned]) }) };
+    return {
+      items,
+      ...(!exhausted && position
+        ? { nextCursor: encodeCursor([position.at?.getTime() ?? '', position.id]) }
+        : {}),
+    };
+  }
+
+  /**
+   * The next chats after a position in the list order (last message time desc, never-written chats
+   * last, then id), in two index range scans: chats with a time, then those without.
+   */
+  private async chatsAfter(conditions: SQL[], position: ChatPosition | undefined, batch: number) {
+    const ordered = (extra: SQL[], limit: number) =>
+      this.db
+        .select()
+        .from(messengerChats)
+        .where(and(...conditions, ...extra))
+        .orderBy(sql`${messengerChats.lastMessageAt} desc nulls last`, asc(messengerChats.id))
+        .limit(limit);
+    if (!position) return ordered([], batch);
+    if (!position.at)
+      return ordered(
+        [sql`${messengerChats.lastMessageAt} is null`, gt(messengerChats.id, position.id)],
+        batch,
+      );
+    const at = position.at.toISOString();
+    const timed = await ordered(
+      [
+        sql`${messengerChats.lastMessageAt} <= ${at}::timestamptz`,
+        or(sql`${messengerChats.lastMessageAt} < ${at}::timestamptz`, gt(messengerChats.id, position.id))!,
+      ],
+      batch,
+    );
+    if (timed.length === batch) return timed;
+    return [
+      ...timed,
+      ...(await ordered([sql`${messengerChats.lastMessageAt} is null`], batch - timed.length)),
+    ];
   }
 
   /** Messages, newest first, filtered by the blind index and verified after decryption. */
@@ -482,7 +561,7 @@ export class MessageStore {
     const tokens = terms.map((t) => this.keys.indexToken(accountId, t));
     if (tokens.length) conditions.push(sql`${messengerMessages.searchIndex} @> ${sqlIntArray(tokens)}`);
 
-    let position = decodeCursor(query.cursor);
+    let position = messagePosition(query.cursor);
     const chats = new Map<string, StoredChat | undefined>();
     const items: MessageView[] = [];
     let more = false;
@@ -521,7 +600,18 @@ export class MessageStore {
   ): Promise<{ chat: StoredChat; messages: MessageView[]; nextCursor?: string } | undefined> {
     const chat = await this.getChat(accountId, query.chatId);
     if (!chat) return undefined;
-    const position = decodeCursor(query.before);
+    // `before` is a cursor, or the id of a message of this chat (from search or an earlier read).
+    let position: string[] | undefined;
+    if (query.before) {
+      const message = query.before.startsWith('msg_')
+        ? await this.getMessage(accountId, query.before)
+        : undefined;
+      if (message && message.chatId !== chat.id)
+        throw new ConnectorError('invalid_input', 'That message belongs to another chat.');
+      position = message
+        ? [String(message.sentAt.getTime()), String(message.seq)]
+        : messagePosition(query.before);
+    }
     const rows = await this.db
       .select()
       .from(messengerMessages)

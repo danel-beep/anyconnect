@@ -77,7 +77,12 @@ export interface TelegramDriverOptions {
   /** How often to check that the login is still valid (and the connection alive). */
   watchdogMs?: number;
   /** First sync after a login: how many recent chats and messages per chat to load. */
-  initialSync?: { chats: number; messagesPerChat: number; gapMs: number };
+  /**
+   * What a session loads when it starts: the newest `chats` chats with their last `messagesPerChat`
+   * messages, and once per account the titles of up to `titles` chats, so the AI can find any chat
+   * by name (older messages are loaded when a chat is read, see `backfill`).
+   */
+  initialSync?: { chats: number; messagesPerChat: number; gapMs: number; titles?: number };
   /** Largest file the AI can download through the gateway. */
   maxDownloadBytes?: number;
   /**
@@ -90,12 +95,14 @@ export interface TelegramDriverOptions {
 
 const DEFAULTS = {
   watchdogMs: 4 * 60_000,
-  initialSync: { chats: 40, messagesPerChat: 20, gapMs: 400 },
+  initialSync: { chats: 40, messagesPerChat: 20, gapMs: 400, titles: 2000 },
   maxDownloadBytes: 50 * 1024 * 1024,
   catchUpAfterMs: 30 * 60_000,
 };
 
 const SYNCED_KEY = 'tg:synced';
+/** Set once the titles of all chats (up to `initialSync.titles`) were loaded. */
+const TITLES_KEY = 'tg:titles';
 /** When the session was last seen working (ms since epoch): written on connect and by the watchdog. */
 const ALIVE_KEY = 'tg:alive';
 
@@ -354,10 +361,14 @@ export function telegramUserDriver(options: TelegramDriverOptions): SessionDrive
           ...(attachment.name ? { name: attachment.name } : {}),
         };
       },
-      async backfill(chatExternalId: string, limit: number): Promise<number> {
+      async backfill(chatExternalId: string, limit: number, before?: string): Promise<number> {
         const peer = peerOf(chatExternalId);
         const [dialog] = await client.getPeerDialogs(peer).catch(() => [null]);
-        const messages = await client.getHistory(peer, { limit: Math.min(100, Math.max(1, limit)) });
+        const older = before && /^\d+$/.test(before) ? { offset: { id: Number(before), date: 0 } } : {};
+        const messages = await client.getHistory(peer, {
+          limit: Math.min(100, Math.max(1, limit)),
+          ...older,
+        });
         const inbound = historyMessages(messages, selfId, dialog?.unreadCount);
         await session.ingest(inbound);
         return inbound.length;
@@ -612,12 +623,15 @@ async function syncChats(
   client: TelegramClientLike,
   session: DriverSession,
   selfId: number,
-  limits: { chats: number; messagesPerChat: number; gapMs: number },
+  limits: { chats: number; messagesPerChat: number; gapMs: number; titles?: number },
   since?: Date,
 ): Promise<void> {
+  const titlesDone = await session.state.get<boolean>(TITLES_KEY);
+  // The first time, every chat's title (Telegram pages dialogs by 100); later, only the newest.
+  const scan = titlesDone ? limits.chats : Math.max(limits.chats, limits.titles ?? 0);
   const chats: InboundChat[] = [];
   const changed: InboundChat[] = [];
-  for await (const dialog of client.iterDialogs({ limit: limits.chats })) {
+  for await (const dialog of client.iterDialogs({ limit: scan })) {
     if (session.signal.aborted) return;
     const chat = toInboundChat(dialog.peer, { selfId, unread: dialog.unreadCount });
     chats.push(chat);
@@ -625,13 +639,15 @@ async function syncChats(
     if (since && last && last > since) changed.push(chat);
   }
   await session.upsertChats(chats);
+  if (!titlesDone) await session.state.set(TITLES_KEY, true);
+  const recent = chats.slice(0, limits.chats);
   if (await session.state.get<boolean>(SYNCED_KEY)) {
     if (changed.length)
       session.logger.info({ chats: changed.length }, 'loading what Telegram missed while down');
     await loadHistory(client, session, selfId, limits, changed);
     return;
   }
-  await loadHistory(client, session, selfId, limits, chats);
+  await loadHistory(client, session, selfId, limits, recent);
   await session.state.set(SYNCED_KEY, true);
 }
 

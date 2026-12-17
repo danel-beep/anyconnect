@@ -271,15 +271,17 @@ export function messengerActions<TConfig, TCredentials>(
       capability: {
         id: 'messages.read_chat',
         mapOutput: (result) => {
-          const { chat, messages, next_cursor } = result as {
+          const { chat, messages, next_cursor, note } = result as {
             chat: ChatOut;
             messages: MessageOut[];
             next_cursor?: string;
+            note?: string;
           };
           return {
             chat: canonicalChat(chat),
             messages: messages.map(canonicalMessage),
             ...(next_cursor ? { nextCursor: next_cursor } : {}),
+            ...(note ? { note } : {}),
           };
         },
       },
@@ -293,6 +295,7 @@ export function messengerActions<TConfig, TCredentials>(
           chat: chatItem(result.chat),
           messages: result.messages.map(messageItem),
           ...(result.nextCursor ? { next_cursor: result.nextCursor } : {}),
+          ...(result.note ? { note: result.note } : {}),
         };
       },
     }),

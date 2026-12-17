@@ -191,25 +191,6 @@ export function fitAccounts(
   return { data: attempt([], 0), errors: whole.errors };
 }
 
-function sortKey(item: unknown, field: string): string | undefined {
-  const value = (item as Record<string, unknown>)[field];
-  return typeof value === 'string' && value ? value : undefined;
-}
-
-/** Sorts by an ISO date-like field; items without it go last. Stable. */
-export function sortItems(items: unknown[], field: string, order: 'asc' | 'desc'): unknown[] {
-  return items
-    .map((item, index) => ({ item, index, key: sortKey(item, field) }))
-    .sort((a, b) => {
-      if (a.key === b.key) return a.index - b.index;
-      if (a.key === undefined) return 1;
-      if (b.key === undefined) return -1;
-      const cmp = Date.parse(a.key) - Date.parse(b.key) || a.key.localeCompare(b.key);
-      return order === 'asc' ? cmp : -cmp;
-    })
-    .map((x) => x.item);
-}
-
 /**
  * Validates capability output against its schema (unknown fields are dropped, so unified results
  * stay compact and uniform). Returns `undefined` for output that does not match.
@@ -220,39 +201,4 @@ export function canonicalItem(
 ): Record<string, unknown> | undefined {
   const parsed = capability.output.safeParse(value);
   return parsed.success ? (parsed.data as Record<string, unknown>) : undefined;
-}
-
-/** Merges unified list results: canonical items from every account, sorted and limited. */
-export function mergeCapabilityList(
-  capability: CapabilityDefinition,
-  outcomes: Array<UnitOutcome & { items?: unknown[] }>,
-  limit: number | undefined,
-): { data?: unknown; errors: UnitError[] } {
-  const errors = errorsOf(outcomes);
-  const ok = outcomes.filter((o) => !o.result.isError);
-  if (ok.length === 0) return { errors };
-  let invalid = 0;
-  const lists = ok.map((o) =>
-    (o.items ?? []).flatMap((raw) => {
-      const item = canonicalItem(capability, raw);
-      if (!item) {
-        invalid++;
-        return [];
-      }
-      return [tag(item, o.account, o.service)];
-    }),
-  );
-  let items = interleave(lists);
-  if (capability.sortBy) items = sortItems(items, capability.sortBy, capability.sortOrder ?? 'desc');
-  const total = items.length;
-  if (limit !== undefined && items.length > limit) items = items.slice(0, limit);
-  return {
-    data: {
-      items,
-      ...(total > items.length ? { more: total - items.length } : {}),
-      ...(errors.length ? { errors } : {}),
-      ...(invalid ? { skipped: `${invalid} items in an unexpected format were left out` } : {}),
-    },
-    errors,
-  };
 }

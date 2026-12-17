@@ -10,7 +10,9 @@ import type { FakeInternet } from '../fake-internet.js';
  * with the refresh token; the API answers 401 to anything but a live access token.
  *
  * Gmail is just enough for the hub's connector: profile, history (new mail), search (a substring
- * match over from/to/subject/body), metadata and raw messages, send and labels.
+ * match over from/to/subject/body), metadata and raw messages, send and labels. Lists page like
+ * Gmail's: `nextPageToken` is a position in the result, so mail that arrives between two pages
+ * shifts the next page (as on the real service). Mailboxes of 100k messages stay fast.
  */
 
 /** History ids of the fake Gmail start here; an older start answers 404, as an expired one does. */
@@ -36,6 +38,8 @@ export interface GmailMessage {
   body: string;
   date: string;
   labels: string[];
+  /** Files attached (only their size is real: Gmail's full format leaves the bytes out). */
+  attachments?: { filename: string; mimeType: string; size: number }[];
 }
 
 interface IssuedCode {
@@ -70,6 +74,9 @@ export class FakeGoogle {
   private readonly refreshTokens = new Map<string, Omit<IssuedToken, 'expiresAt'>>();
   readonly revoked: string[] = [];
   private nextId = 1;
+  /** Requests to the Gmail API, by path (e.g. `messages`, `messages/:id`), for cost assertions. */
+  readonly gmailCalls = new Map<string, number>();
+  private readonly indexes = new WeakMap<GmailMessage[], { size: number; byId: Map<string, GmailMessage> }>();
 
   /** Env for the hub: one Google client for sign-in and for Gmail/Calendar/Drive (as in production). */
   get env(): Record<string, string> {
@@ -96,6 +103,25 @@ export class FakeGoogle {
     };
     this.users.set(created.email, created);
     return created;
+  }
+
+  /** Adds mail that just arrived (newest), with a fresh id. */
+  deliver(user: GoogleUser, ...messages: Omit<GmailMessage, 'id' | 'threadId'>[]): GmailMessage[] {
+    return messages.map((m) => {
+      const id = `m${this.nextId++}`;
+      const message = { ...m, id, threadId: `t${id}` };
+      user.mailbox.push(message);
+      return message;
+    });
+  }
+
+  private find(user: GoogleUser, id: string): GmailMessage | undefined {
+    let index = this.indexes.get(user.mailbox);
+    if (!index || index.size !== user.mailbox.length) {
+      index = { size: user.mailbox.length, byId: new Map(user.mailbox.map((m) => [m.id, m])) };
+      this.indexes.set(user.mailbox, index);
+    }
+    return index.byId.get(id);
   }
 
   /** Makes every issued access token expire now (the next API call gets a 401). */
@@ -254,6 +280,10 @@ export class FakeGoogle {
         );
       }
       c.set('user', issued.user);
+      const path = c.req.path
+        .replace(/^\/gmail\/v1\/users\/me\//, '')
+        .replace(/^messages\/[^/]+$/, 'messages/:id');
+      this.gmailCalls.set(path, (this.gmailCalls.get(path) ?? 0) + 1);
       await next();
     });
     app.get('/profile', (c) => {
@@ -281,8 +311,12 @@ export class FakeGoogle {
             ]
           : [],
       );
+      const max = Math.min(Number(c.req.query('maxResults') ?? 100), 500);
+      const offset = Number(c.req.query('pageToken') ?? 0) || 0;
+      const page = history.slice(offset, offset + max);
       return c.json({
-        ...(history.length ? { history } : {}),
+        ...(page.length ? { history: page } : {}),
+        ...(offset + max < history.length ? { nextPageToken: String(offset + max) } : {}),
         historyId: String(HISTORY_BASE + mailbox.length),
       });
     });
@@ -299,20 +333,24 @@ export class FakeGoogle {
         .split(/\s+/)
         .filter((w) => w && !w.includes(':'))
         .map((w) => w.toLowerCase());
-      const max = Number(c.req.query('maxResults') ?? 100);
+      const max = Math.min(Number(c.req.query('maxResults') ?? 100), 500);
+      const offset = Number(c.req.query('pageToken') ?? 0) || 0;
       const found = c
         .get('user')
-        .mailbox.filter((m) =>
-          words.every((w) => `${m.from} ${m.to} ${m.subject} ${m.body}`.toLowerCase().includes(w)),
+        .mailbox.filter(
+          (m) =>
+            words.length === 0 ||
+            words.every((w) => `${m.from} ${m.to} ${m.subject} ${m.body}`.toLowerCase().includes(w)),
         )
-        .sort((a, b) => b.date.localeCompare(a.date));
+        .sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? 1 : -1));
       return c.json({
-        messages: found.slice(0, max).map((m) => ({ id: m.id, threadId: m.threadId })),
+        messages: found.slice(offset, offset + max).map((m) => ({ id: m.id, threadId: m.threadId })),
+        ...(offset + max < found.length ? { nextPageToken: String(offset + max) } : {}),
         resultSizeEstimate: found.length,
       });
     });
     app.get('/messages/:id', (c) => {
-      const message = c.get('user').mailbox.find((m) => m.id === c.req.param('id'));
+      const message = this.find(c.get('user'), c.req.param('id'));
       if (!message) return c.json({ error: { code: 404, message: 'Requested entity was not found.' } }, 404);
       const base = {
         id: message.id,
@@ -322,6 +360,7 @@ export class FakeGoogle {
         internalDate: String(Date.parse(message.date)),
       };
       if (c.req.query('format') === 'raw') return c.json({ ...base, raw: rawOf(message) });
+      if (c.req.query('format') === 'full') return c.json({ ...base, payload: fullPayload(message) });
       return c.json({
         ...base,
         payload: {
@@ -356,6 +395,35 @@ export class FakeGoogle {
     });
     return app;
   }
+}
+
+/** A message in Gmail's full format: every part, attachments by id and size only. */
+function fullPayload(message: GmailMessage) {
+  const headers = [
+    { name: 'From', value: message.from },
+    { name: 'To', value: message.to },
+    { name: 'Subject', value: message.subject },
+    { name: 'Date', value: new Date(message.date).toUTCString() },
+    { name: 'Message-ID', value: `<${message.id}@mail.example>` },
+  ];
+  const text = {
+    mimeType: 'text/plain',
+    headers: [{ name: 'Content-Type', value: 'text/plain; charset=utf-8' }],
+    body: { size: Buffer.byteLength(message.body), data: Buffer.from(message.body).toString('base64url') },
+  };
+  if (!message.attachments?.length) return { ...text, headers: [...headers, ...text.headers] };
+  return {
+    mimeType: 'multipart/mixed',
+    headers,
+    parts: [
+      text,
+      ...message.attachments.map((a, n) => ({
+        mimeType: a.mimeType,
+        filename: a.filename,
+        body: { size: a.size, attachmentId: `att${n}` },
+      })),
+    ],
+  };
 }
 
 /** RFC 822 source of a message, base64url-encoded as Gmail returns it. */

@@ -12,7 +12,13 @@ import { createGatewayRuntime } from '../src/gateway/runtime.js';
 import { LeaseLostError } from '../src/gateway/state.js';
 import { createLogger } from '../src/logger.js';
 import { messengerSessionsCheck, outboxCheck } from '../src/messaging/health.js';
-import { createFakeLog, type FakeLog, fakeDriver, registryWithFakeChat } from './fake-messenger.js';
+import {
+  createFakeLog,
+  type FakeLog,
+  fakeDriver,
+  historyMessage,
+  registryWithFakeChat,
+} from './fake-messenger.js';
 import {
   resetDatabase,
   startTestHub,
@@ -356,6 +362,45 @@ describe('messenger gateway: one session per account, login, reconnects, deliver
     expect(await call('fakechat_send', { to: '+79991112233', text: 'Буду через час' })).toMatchObject({
       status: 'sent',
     });
+  });
+
+  it('reads a long chat back past what the hub keeps, from the messenger, and stops at its start', async () => {
+    const account = await addLoggedInAccount();
+    log.histories.set('chat-long', 95);
+    // What the session's first sync stored: the last 5 messages.
+    await hub.services.messaging.store.ingest(
+      account.id,
+      [91, 92, 93, 94, 95].map((n) => historyMessage('chat-long', n, 95)),
+    );
+    const chat = (await call('fakechat_list_chats', {})).chats[0].id as string;
+    const texts: string[] = [];
+    let before: string | undefined;
+    for (let page = 0; page < 10; page++) {
+      const read = await call('fakechat_read_chat', { chat, limit: 30, ...(before ? { before } : {}) });
+      texts.unshift(...read.messages.map((m: { text: string }) => m.text));
+      before = read.next_cursor;
+      if (!before) break;
+    }
+    expect(before).toBeUndefined();
+    expect(texts).toEqual(Array.from({ length: 95 }, (_, i) => `message number ${i + 1}`));
+    // Asked the messenger only past the stored copy, each time from the oldest message the hub had.
+    expect(log.backfills[0]).toEqual({ chat: 'chat-long', limit: 30, before: 'h91' });
+    const asked = log.backfills.length;
+    // At the start of the chat a second read does not ask the messenger again.
+    const oldest = await hub.services.messaging.store.readChat(account.id, { chatId: chat, limit: 200 });
+    await call('fakechat_read_chat', { chat, limit: 10, before: oldest!.messages[0]!.id });
+    expect(log.backfills.length).toBe(asked);
+  });
+
+  it('says so when older messages cannot be loaded because the messenger is offline', async () => {
+    const account = await addLoggedInAccount();
+    log.histories.set('chat-long', 50);
+    await hub.services.messaging.store.ingest(account.id, [historyMessage('chat-long', 50, 50)]);
+    const chat = (await call('fakechat_list_chats', {})).chats[0].id as string;
+    await gatewayA.close();
+    const read = await call('fakechat_read_chat', { chat });
+    expect(read.messages).toHaveLength(1);
+    expect(read.note).toMatch(/could not be loaded/);
   });
 
   it('delivers queued messages through the session with typing first', async () => {

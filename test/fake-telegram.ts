@@ -88,6 +88,14 @@ export interface FakeTelegramState {
   read: { peer: unknown; maxId?: number }[];
   /** Chats whose history was fetched (getHistory), in order. */
   history: number[];
+  /** getHistory requests with their paging (limit, offset id). */
+  historyRequests: { peer: number; limit?: number; offsetId?: number }[];
+  /** More private chats after Anna and the group (users 2001…), never written to. */
+  extraDialogs: number;
+  /** How many dialogs iterDialogs was asked for, per call. */
+  dialogLimits: (number | undefined)[];
+  /** Messages in the chat with Anna (ids 1…n, newest last) when set; otherwise two. */
+  annaHistory?: number;
   typing: number;
   /** Set to make the login ask for the cloud password ("secret-pass"). */
   twoFactor: boolean;
@@ -109,6 +117,9 @@ export function createFakeTelegram(): FakeTelegramState {
     media: [],
     read: [],
     history: [],
+    historyRequests: [],
+    extraDialogs: 0,
+    dialogLimits: [],
     typing: 0,
     twoFactor: false,
     scan: () => {},
@@ -155,21 +166,44 @@ function fakeClient(state: FakeTelegramState, storage: StateStorage) {
     },
     async startUpdatesLoop() {},
     async stopUpdatesLoop() {},
-    async *iterDialogs() {
+    async *iterDialogs(params?: { limit?: number }) {
+      state.dialogLimits.push(params?.limit);
+      let given = 0;
+      const limit = params?.limit ?? Number.POSITIVE_INFINITY;
+      if (++given > limit) return;
       yield {
         peer: new User(anna),
         unreadCount: 2,
         lastMessage: fakeMessage(2, 'see you tomorrow?', { out: true }),
       };
+      if (++given > limit) return;
       yield {
         peer: new Chat(group),
         unreadCount: 0,
         lastMessage: fakeMessage(7, 'standup at 10', { group: true }),
       };
+      for (let n = 1; n <= state.extraDialogs; n++) {
+        if (++given > limit) return;
+        const user = rawUser(2000 + n, `Contact ${n}`);
+        yield { peer: new User(user), unreadCount: 0 };
+      }
     },
-    async getHistory(peer: number) {
+    async getHistory(peer: number, params?: { limit?: number; offset?: { id: number; date: number } }) {
       state.history.push(peer);
+      state.historyRequests.push({
+        peer,
+        ...(params?.limit ? { limit: params.limit } : {}),
+        ...(params?.offset ? { offsetId: params.offset.id } : {}),
+      });
       if (peer === GROUP_ID) return [fakeMessage(7, 'standup at 10', { group: true })];
+      if (state.annaHistory) {
+        // Newest first, older than the offset message, as Telegram pages back.
+        const top = Math.min(state.annaHistory, (params?.offset?.id ?? state.annaHistory + 1) - 1);
+        const messages = [];
+        for (let id = top; id >= 1 && messages.length < (params?.limit ?? 100); id--)
+          messages.push(fakeMessage(id, `message ${id}`, { out: id % 2 === 0 }));
+        return messages;
+      }
       return [fakeMessage(1, 'hello'), fakeMessage(2, 'see you tomorrow?', { out: true })];
     },
     async getPeerDialogs(peer: number) {

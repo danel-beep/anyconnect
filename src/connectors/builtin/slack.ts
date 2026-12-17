@@ -519,7 +519,8 @@ export default defineConnector({
       hints: { readOnly: true, idempotent: true },
       capability: {
         id: 'messages.search',
-        mapInput: ({ query, from, since, until, limit }) => ({
+        mapInput: ({ query, from, since, until, limit, cursor }) => ({
+          ...(typeof cursor === 'string' && /^\d+$/.test(cursor) ? { page: Number(cursor) } : {}),
           query: [
             query,
             typeof from === 'string' && `from:${from.startsWith('@') ? from : `@${from}`}`,
@@ -531,14 +532,18 @@ export default defineConnector({
           limit,
         }),
         mapOutput: (result, input) => {
-          const { messages } = result as {
+          const { messages, nextPage } = result as {
             messages: (Formatted & { channel?: string; channelId?: string })[];
+            nextPage?: number;
           };
           const since = typeof input.since === 'string' ? Date.parse(input.since) : -Infinity;
           const until = typeof input.until === 'string' ? Date.parse(input.until) : Infinity;
-          return messages
-            .map((m) => messageItem(m, m.channelId, m.channel))
-            .filter((m) => !m.date || (Date.parse(m.date) >= since && Date.parse(m.date) <= until));
+          return {
+            items: messages
+              .map((m) => messageItem(m, m.channelId, m.channel))
+              .filter((m) => !m.date || (Date.parse(m.date) >= since && Date.parse(m.date) <= until)),
+            ...(nextPage ? { nextCursor: String(nextPage) } : {}),
+          };
         },
       },
       run: async ({ query, sort, limit, page }, ctx) => {
