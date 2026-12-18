@@ -25,7 +25,7 @@ import {
 import type { DataKey } from '../lib/crypto.js';
 import { AppError, badRequest, conflict, notFound } from '../lib/errors.js';
 import { newId } from '../lib/ids.js';
-import type { NetworkPolicy } from '../lib/network.js';
+import { boundFetch, type NetworkPolicy } from '../lib/network.js';
 import { checkRevision, nextRevision, untilWritten } from '../lib/revisions.js';
 import { slugify } from '../lib/slug.js';
 import { type AccountKeyring, oauthTokensContext } from './account-keys.js';
@@ -820,7 +820,7 @@ export class AccountService {
       signal: options.signal,
       logger: options.logger,
       oauth: await this.oauthAccess(connector, row, options.signal),
-      fetch: this.network.fetch,
+      fetch: boundFetch(this.network.fetch, options.signal),
       network: { lookup: this.network.lookup, assertHostAllowed: this.network.assertHostAllowed },
       files: this.files?.forWorkspace(row.workspaceId),
     };
