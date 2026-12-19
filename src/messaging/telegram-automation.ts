@@ -1040,10 +1040,10 @@ function codeHash(linkId: string, code: string): string {
   return hashToken(`${linkId}:${code.replace(/\s+/g, '')}`);
 }
 
-function linkContext(linkId: string): string {
+export function linkContext(linkId: string): string {
   return `telegram-link:${linkId}`;
 }
 
-function connectionContext(userKey: string): string {
+export function connectionContext(userKey: string): string {
   return `telegram-connection:${userKey}`;
 }

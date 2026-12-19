@@ -10,7 +10,7 @@ export interface TotpEnrollment {
   uri: string;
 }
 
-const aad = (userId: string) => `user:${userId}:totp`;
+export const aad = (userId: string) => `user:${userId}:totp`;
 
 /** Authenticator-app codes: enrollment (active only after a valid code), verification, removal. */
 export class TotpService {

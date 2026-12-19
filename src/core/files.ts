@@ -22,7 +22,7 @@ export const DEFAULT_FILE_LIMITS: FileStoreLimits = {
   ttlMs: 24 * 3_600_000,
 };
 
-const keyContext = (id: string) => `file:${id}:dek`;
+export const keyContext = (id: string) => `file:${id}:dek`;
 const dataContext = (id: string) => `file:${id}:data`;
 const nameContext = (id: string) => `file:${id}:name`;
 

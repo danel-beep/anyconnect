@@ -140,7 +140,7 @@ describe('Telegram through the hub bot (Chat Automation)', () => {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        [TELEGRAM_SECRET_HEADER]: hub.services.telegramWebhookSecret,
+        [TELEGRAM_SECRET_HEADER]: hub.services.telegramWebhook.secret,
       },
       body: JSON.stringify(update),
     });

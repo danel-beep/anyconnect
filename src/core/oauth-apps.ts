@@ -55,7 +55,7 @@ function providerOf(connector: ConnectorDefinition): OAuthProviderSpec {
   if (!connector.oauth) throw badRequest(`${connector.name} is not connected through OAuth`);
   return resolveProvider(connector.oauth);
 }
-const secretContext = (appId: string) => `oauth_app:${appId}:secret`;
+export const secretContext = (appId: string) => `oauth_app:${appId}:secret`;
 
 export class OAuthAppService {
   constructor(

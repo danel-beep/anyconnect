@@ -1,6 +1,7 @@
 import type { ConnectorResolver } from '../connectors/registry.js';
 import type { FetchLike } from '../connectors/sdk.js';
 import type { AccountService } from '../core/accounts.js';
+import type { DataKeys } from '../core/data-keys.js';
 import type { OwnerNotifier } from '../core/owner-notices.js';
 import type { Db } from '../db/client.js';
 import type { DbListener } from '../db/listener.js';
@@ -52,6 +53,8 @@ export function createTriggers(deps: {
   db: Db;
   secrets: SecretBox;
   messaging: Messaging;
+  /** The hub's long-lived keys (event hashes). */
+  dataKeys: DataKeys;
   accounts: AccountService;
   connectors: ConnectorResolver;
   aiClients: AiClientService;
@@ -76,7 +79,13 @@ export function createTriggers(deps: {
   /** Who the hub writes as (its bot, its email): what arrives from them never fires a trigger. */
   hubSenders?: HubSenders;
 }): Triggers {
-  const store = new TriggerStore(deps.db, deps.secrets, deps.messaging.ciphers, deps.scanSlots);
+  const store = new TriggerStore(
+    deps.db,
+    deps.secrets,
+    deps.messaging.ciphers,
+    () => deps.dataKeys.get('trigger-keys'),
+    deps.scanSlots,
+  );
   const keys = new AiKeyStore(deps.db, deps.secrets);
   const hub: AgentHub = {
     getCatalog: (principal) => deps.hub().getCatalog(principal),

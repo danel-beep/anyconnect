@@ -7,6 +7,7 @@ import { runMigrations } from '../db/migrate.js';
 import { generateKey } from '../lib/crypto.js';
 import { createLogger } from '../logger.js';
 import { migrationState } from '../ops/builtin-checks.js';
+import { formatKeyStatus } from '../ops/key-rotation.js';
 import { formatRestoreReport } from '../ops/restore-check.js';
 import { createServices, type Services } from '../services.js';
 import { verifyBackup } from './backup-verify.js';
@@ -16,8 +17,11 @@ const HELP = `Manyplug admin CLI
 Usage: npm run cli -- <command> [options]
 
   keys:generate                          Print a new ENCRYPTION_KEY
-  keys:rotate                            Re-wrap account data keys with the current ENCRYPTION_KEY
-                                         (run after moving the old key to ENCRYPTION_KEYS_PREVIOUS)
+  keys:status                            Which keys stored secrets are under; whether a previous
+                                         key can be removed (docs/OPERATIONS.md, key rotation)
+  keys:rotate                            Re-encrypt every stored secret with the current ENCRYPTION_KEY
+                                         now (run after moving the old key to ENCRYPTION_KEYS_PREVIOUS;
+                                         safe to repeat or interrupt, goes on where it stopped)
   db:migrate                             Apply database migrations
   db:status                              Migrations applied vs. shipped with this build
   health                                 Run the health checks (exit code 1 when one is down)
@@ -216,12 +220,24 @@ async function main() {
         }
         break;
       }
+      case 'keys:status': {
+        const status = await services.keyRotation.status();
+        console.log(formatKeyStatus(status));
+        if (Object.keys(status.unknown).length) process.exitCode = 1;
+        break;
+      }
       case 'keys:rotate': {
         const result = await services.accounts.upgradeEncryption();
         console.log(
           `Accounts upgraded to their own data key: ${result.upgraded}; data keys re-wrapped: ${result.rewrapped}; unreadable: ${result.failed}.`,
         );
-        if (result.failed) process.exitCode = 1;
+        const pass = await services.keyRotation.run({ restart: true });
+        for (const column of pass.columns.filter((c) => c.rotated || c.unreadable))
+          console.log(`  ${column.target}: re-encrypted ${column.rotated}, unreadable ${column.unreadable}`);
+        console.log(
+          `Re-encrypted with key ${pass.keyId}: ${pass.rotated}; unreadable: ${pass.unreadable}. Now run keys:status.`,
+        );
+        if (result.failed || pass.unreadable) process.exitCode = 1;
         break;
       }
       case 'users:create': {

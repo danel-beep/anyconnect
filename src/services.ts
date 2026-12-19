@@ -26,6 +26,7 @@ import { ConnectService } from './core/connect.js';
 import { CustomConnectorStore, WorkspaceConnectorResolver } from './core/custom-connectors.js';
 import { CustomServiceManager } from './core/custom-services.js';
 import { DataExportService } from './core/data-export.js';
+import { DataKeys } from './core/data-keys.js';
 import { ExternalLoginService, googleLoginSpec, OidcLoginProvider } from './core/external-login.js';
 import { FileStore } from './core/files.js';
 import { AccountHealthService } from './core/health.js';
@@ -59,7 +60,7 @@ import { builtinJobs } from './jobs/builtin.js';
 import { JobQueue } from './jobs/queue.js';
 import { CircuitBreaker } from './lib/circuit-breaker.js';
 import { Semaphore } from './lib/concurrency.js';
-import { parseKey, SecretBox } from './lib/crypto.js';
+import { type MacKeys, parseKey, SecretBox } from './lib/crypto.js';
 import { createNetworkPolicy, type NetworkPolicy } from './lib/network.js';
 import { RateLimiter } from './lib/rate-limit.js';
 import { S3Client } from './lib/s3.js';
@@ -69,7 +70,6 @@ import { createLogger, type Logger } from './logger.js';
 import { createMailer, type Mailer } from './mail/mailer.js';
 import { createHubMcpHandler, createVisitorMcpHandler } from './mcp/handler.js';
 import { createMessaging, type Messaging } from './messaging/index.js';
-import { DataKeys } from './messaging/keys.js';
 import { TelegramAutomation } from './messaging/telegram-automation.js';
 import { BillingNotices } from './notices/billing-notices.js';
 import { NoticeService } from './notices/notices.js';
@@ -79,6 +79,7 @@ import { OAuthServer } from './oauth/server.js';
 import { OpsAlerts } from './ops/alerts.js';
 import { BackupService, type DumpTools } from './ops/backups.js';
 import { createOps, type Ops, watchConnections, watchJobs } from './ops/index.js';
+import { KeyRotation } from './ops/key-rotation.js';
 import { AiAppService } from './security/apps.js';
 import { UserSecurityTools, WorkspaceAppTools, WorkspaceProfileTools } from './security/assistant.js';
 import { AiClientService } from './security/clients.js';
@@ -125,6 +126,10 @@ export interface Services {
   database: Database;
   db: Db;
   secrets: SecretBox;
+  /** The hub's long-lived keys (hashes, tags), wrapped by the master key. */
+  dataKeys: DataKeys;
+  /** Re-encrypts stored secrets after an ENCRYPTION_KEY rotation (`keys.reencrypt`, `keys:rotate`). */
+  keyRotation: KeyRotation;
   /** Outbound network for connectors (`ctx.fetch`, `ctx.network`). */
   network: NetworkPolicy;
   /** Built-in connectors plus the services users defined in their workspaces. */
@@ -204,8 +209,11 @@ export interface Services {
   telegramUpdates: BotUpdateHandler;
   /** Connecting accounts by confirming in the service's own app (`core/quick-connect.ts`). */
   quickConnects: QuickConnects;
-  /** Secret Telegram must send with webhook updates (derived from the master key). */
-  telegramWebhookSecret: string;
+  /**
+   * Secret Telegram must send with webhook updates (derived from the master key): `secret` is set at
+   * startup, and the secret of a previous key is still accepted while it is configured.
+   */
+  telegramWebhook: MacKeys;
   sessions: SessionService;
   /** Which browsers a user has signed in from (a cookie), for the new sign-in notice. */
   knownDevices: KnownDevices;
@@ -374,10 +382,11 @@ export function createServices(
   const emailOwnerNotifier = new EmailOwnerNotifier({ db, mailer, publicUrl: config.publicUrl, logger });
   const billingNotices = new BillingNotices({ db, notices, entitlements, publicUrl: config.publicUrl });
   const referrals = new ReferralService({ db, entitlements, notices, publicUrl: config.publicUrl });
-  const startClaimKey = new DataKeys(db, secrets);
+  const dataKeys = new DataKeys(db, secrets);
+  const keyRotation = new KeyRotation({ pool: database.pool, secrets });
   const startClaims = new StartClaims({
     db,
-    key: () => startClaimKey.get('start-claims'),
+    key: () => dataKeys.get('start-claims'),
     personalConnectors: () => builtin.all().flatMap((c) => (c.personalIdentity ? [c.id] : [])),
   });
   entitlements.listen(billingNotices);
@@ -454,6 +463,7 @@ export function createServices(
     listener,
     db,
     secrets,
+    dataKeys,
     keyring,
     accounts,
     connectors,
@@ -586,7 +596,7 @@ export function createServices(
       policies,
       pending: pendingCalls,
       center: confirmations,
-      stateKey: secrets.deriveKey('confirm-state'),
+      stateKey: secrets.macKeys('confirm-state'),
       waitMs: config.confirmations.waitMs,
       retain: retainVault,
       approvals,
@@ -643,6 +653,7 @@ export function createServices(
   const triggers = createTriggers({
     db,
     secrets,
+    dataKeys,
     messaging,
     accounts,
     connectors,
@@ -698,6 +709,7 @@ export function createServices(
       startClaims,
       analytics,
       files,
+      keyRotation,
     }),
     ...messaging.jobs,
     ...triggers.jobs,
@@ -855,6 +867,8 @@ export function createServices(
     database,
     db,
     secrets,
+    dataKeys,
+    keyRotation,
     network,
     connectors,
     customServices,
@@ -898,9 +912,9 @@ export function createServices(
     telegramAutomation,
     telegramUpdates,
     quickConnects,
-    telegramWebhookSecret: secrets.deriveKey('telegram-webhook').toString('base64url'),
+    telegramWebhook: secrets.macKeys('telegram-webhook'),
     sessions,
-    knownDevices: new KnownDevices(secrets.deriveKey('known-device')),
+    knownDevices: new KnownDevices(() => dataKeys.get('known-device')),
     securityNotices: new SecurityNotices({ notifier: ownerNotifier, publicUrl: config.publicUrl, logger }),
     users,
     teams,

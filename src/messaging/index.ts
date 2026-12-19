@@ -1,6 +1,7 @@
 import type { ConnectorRegistry, ConnectorResolver } from '../connectors/registry.js';
 import type { AccountKeyring } from '../core/account-keys.js';
 import type { AccountService } from '../core/accounts.js';
+import { DataKeys } from '../core/data-keys.js';
 import type { FileStore } from '../core/files.js';
 import type { Db } from '../db/client.js';
 import type { DbListener } from '../db/listener.js';
@@ -16,7 +17,7 @@ import { Dispatcher } from './dispatcher.js';
 import { type GatewayApi, HttpGatewayClient } from './gateway-client.js';
 import { messengerSessionsCheck, outboxCheck } from './health.js';
 import { InboundSignal } from './inbound-signal.js';
-import { DataKeys, MessengerKeys } from './keys.js';
+import { MessengerKeys } from './keys.js';
 import { Outbox } from './outbox.js';
 import { MessagingService } from './service.js';
 import { MessageStore } from './store.js';
@@ -59,6 +60,8 @@ export function createMessaging(deps: {
   db: Db;
   /** Wraps the per-account data keys (data_keys for blind indexes stays on the master key). */
   secrets: SecretBox;
+  /** The hub's long-lived keys (one instance per process shares their cache). */
+  dataKeys?: DataKeys;
   keyring: AccountKeyring;
   accounts: AccountService;
   /** Resolves connectors of a workspace (built-in and custom). */
@@ -74,7 +77,7 @@ export function createMessaging(deps: {
   shutdown?: AbortSignal;
 }): Messaging {
   const { db, secrets, logger } = deps;
-  const keys = new MessengerKeys(new DataKeys(db, secrets));
+  const keys = new MessengerKeys(deps.dataKeys ?? new DataKeys(db, secrets));
   const ciphers = new AccountCiphers(db, deps.keyring);
   const inbound = new InboundSignal(db, deps.listener);
   const store = new MessageStore(db, ciphers, keys, inbound);

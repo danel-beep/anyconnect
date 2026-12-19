@@ -4,7 +4,7 @@ import type { Principal } from '../core/principal.js';
 import type { CatalogAllow } from '../hub/catalog.js';
 import type { CallContext, Middleware } from '../hub/executor.js';
 import { type ExecResult, errorResult, type HubQuestion, markUntrusted } from '../hub/result.js';
-import { hmac, safeEqual } from '../lib/crypto.js';
+import type { MacKeys } from '../lib/crypto.js';
 import type { ConfirmationCenter } from './confirmations.js';
 import type { PendingCallInput, PendingCallRow, PendingCallService, StoredResult } from './pending-calls.js';
 import { accessAllows, type PolicyDecision, type PolicyTarget } from './policy.js';
@@ -90,7 +90,7 @@ export interface ConfirmStageDeps {
   pending: PendingCallService;
   center: ConfirmationCenter;
   /** Signs the chat question state so it cannot be forged or moved to another call. */
-  stateKey: Buffer;
+  stateKey: MacKeys;
   /** How long a call waits inline for a Telegram/web decision before returning "pending". */
   waitMs: number;
   /**
@@ -117,13 +117,14 @@ function fromStored(stored: StoredResult): ExecResult {
 export function confirmStage(deps: ConfirmStageDeps): Middleware {
   const { pending, center } = deps;
   const load = policyLoader(deps.policies);
-  const sign = (id: string, principal: Principal) =>
-    hmac(deps.stateKey, `${id}|${principal.workspaceId}|${principal.credentialId ?? principal.userId}`);
+  const stateData = (id: string, principal: Principal) =>
+    `${id}|${principal.workspaceId}|${principal.credentialId ?? principal.userId}`;
+  const sign = (id: string, principal: Principal) => deps.stateKey.sign(stateData(id, principal));
 
   const verifyState = (state: string | undefined, principal: Principal): string | undefined => {
     if (!state) return undefined;
     const [id, mac] = state.split('.');
-    if (!id || !mac || !safeEqual(mac, sign(id, principal))) return undefined;
+    if (!id || !mac || !deps.stateKey.verify(stateData(id, principal), mac)) return undefined;
     return id;
   };
 

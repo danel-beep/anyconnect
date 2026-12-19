@@ -111,6 +111,8 @@ executor, call resolution · `core/` users, accounts, auth, teams, vaults · `co
 - `src/oauth/server.ts` is framework-free; HTTP lives in `src/routes/`.
 - Secrets only via env vars. Credentials are encrypted with `SecretBox` (AAD = account id).
   Tokens are stored as SHA-256 hashes. Never log arguments, tokens or credentials.
+  A new `*_encrypted` column goes into `SECRET_BOX_COLUMNS` / `DATA_KEY_COLUMNS` (`src/ops/key-rotation.ts`);
+  keys for lasting hashes come from `DataKeys`, not `secrets.deriveKey` (rotation, docs/OPERATIONS.md).
 - Imports use `.js` extensions (NodeNext). Validate external input with zod.
 - The product name lives in `src/brand.ts` (`BRAND.name` / `BRAND.slug`); use it in new strings and
   identifiers. The product was called AnyConnect until Nov 2026: crypto key-derivation labels, the

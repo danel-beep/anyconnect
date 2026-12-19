@@ -1,6 +1,5 @@
 import { Hono } from 'hono';
 import { getDefaultWorkspace } from '../core/identity.js';
-import { safeEqual } from '../lib/crypto.js';
 import { argumentFields } from '../security/confirmations.js';
 import type { PendingCallRow } from '../security/pending-calls.js';
 import { RetryBudget, RetryUpdateError } from '../security/telegram.js';
@@ -167,7 +166,7 @@ export function confirmRoutes() {
   app.post('/telegram/webhook', async (c) => {
     const s = c.get('services');
     const secret = c.req.header(TELEGRAM_SECRET_HEADER) ?? '';
-    if (!s.telegramBot || !safeEqual(secret, s.telegramWebhookSecret)) return c.body(null, 401);
+    if (!s.telegramBot || !s.telegramWebhook.acceptsSecret(secret)) return c.body(null, 401);
     const update = await c.req.json().catch(() => undefined);
     try {
       await s.telegramUpdates(update);

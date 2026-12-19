@@ -169,6 +169,11 @@ export class SecretBox implements KeyWrapper {
     return this.primary.id;
   }
 
+  /** Ids of every key the box can open, the primary first. */
+  get keyIds(): string[] {
+    return [...this.keys.keys()];
+  }
+
   /** True when an envelope made with key `id` (the second part of `v1.<id>.…`) can be opened. */
   knowsKey(id: string): boolean {
     return this.keys.has(id);
@@ -241,6 +246,46 @@ export class SecretBox implements KeyWrapper {
    */
   deriveKeys(purpose: string): Buffer[] {
     return [...this.keys.values()].map((entry) => derive(entry.master, purpose));
+  }
+
+  /** A keyed MAC for `purpose` that keeps verifying across a master-key rotation ({@link MacKeys}). */
+  macKeys(purpose: string): MacKeys {
+    return new MacKeys(this.deriveKeys(purpose));
+  }
+}
+
+/**
+ * Signs with the sub-key of the primary master key and accepts the sub-key of any key the hub
+ * still knows (ENCRYPTION_KEYS_PREVIOUS): what was signed before a rotation, or by an instance
+ * still on the old key during a deploy, keeps verifying until the old key is removed. For
+ * short-lived signatures only (confirmation state, webhook secrets); a value stored for good
+ * belongs under a data key (`DataKeys`), which a rotation does not change.
+ */
+export class MacKeys {
+  constructor(private readonly keys: Buffer[]) {
+    if (keys.length === 0) throw new Error('MacKeys needs at least one key');
+  }
+
+  /** The secret itself for the primary key (for a party that compares secrets, e.g. a webhook). */
+  get secret(): string {
+    return this.keys[0]!.toString('base64url');
+  }
+
+  /** True when `value` is the secret of any known key. */
+  acceptsSecret(value: string): boolean {
+    let ok = false;
+    for (const key of this.keys) ok = safeEqual(value, key.toString('base64url')) || ok;
+    return ok;
+  }
+
+  sign(data: string): string {
+    return hmac(this.keys[0]!, data);
+  }
+
+  verify(data: string, mac: string): boolean {
+    let ok = false;
+    for (const key of this.keys) ok = safeEqual(mac, hmac(key, data)) || ok;
+    return ok;
   }
 }
 

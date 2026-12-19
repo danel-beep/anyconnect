@@ -11,6 +11,8 @@ export async function bootstrap(services: Services): Promise<void> {
     logger.info('database migrations applied');
   }
   await services.messaging.init();
+  // Before anything hashes with them; see SEEDED_FROM_MASTER_KEY.
+  await services.dataKeys.warm();
   if (services.secrets.usingDevelopmentKey) {
     logger.warn('ENCRYPTION_KEY is not set: using an insecure development key. Never do this in production.');
   }
@@ -99,7 +101,7 @@ async function setupTelegram(services: Services): Promise<void> {
     return;
   }
   try {
-    await bot.setWebhook(`${config.publicUrl}/telegram/webhook`, services.telegramWebhookSecret);
+    await bot.setWebhook(`${config.publicUrl}/telegram/webhook`, services.telegramWebhook.secret);
     logger.info({ bot: await bot.getUsername() }, 'telegram bot connected');
   } catch (error) {
     // Confirmations still work on the web page, but Telegram ones stay off until the next start.
