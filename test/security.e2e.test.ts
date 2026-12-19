@@ -319,7 +319,7 @@ describe('data protection in the running hub', () => {
     const code = /https:\/\/t\.me\/manyplug_test_bot\?start=([\w-]+)/.exec(linkPage)?.[1];
     expect(code).toBeDefined();
 
-    const webhook = (update: unknown, secret = s.telegramWebhookSecret) =>
+    const webhook = (update: unknown, secret = s.telegramWebhook.secret) =>
       fetch(`${hub.baseUrl}/telegram/webhook`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', [TELEGRAM_SECRET_HEADER]: secret },
@@ -377,7 +377,7 @@ describe('data protection in the running hub', () => {
     const webhook = (chatId: number, text: string, language_code?: string) =>
       fetch(`${hub.baseUrl}/telegram/webhook`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', [TELEGRAM_SECRET_HEADER]: s.telegramWebhookSecret },
+        headers: { 'content-type': 'application/json', [TELEGRAM_SECRET_HEADER]: s.telegramWebhook.secret },
         body: JSON.stringify({
           update_id: 10,
           message: {

@@ -112,7 +112,7 @@ const COUNTED: TriggerEventStatus[] = [
 ];
 const MAX_TRIGGERS = 50;
 const RETENTION_DAYS = 30;
-const specContext = (id: string) => `trigger:${id}`;
+export const specContext = (id: string) => `trigger:${id}`;
 const eventContext = (id: string) => `trigger:event:${id}`;
 
 /**
@@ -122,24 +122,25 @@ const eventContext = (id: string) => `trigger:event:${id}`;
  * hashes, enough to never handle one item twice and to notice a loop.
  */
 export class TriggerStore {
-  private readonly hashKey: Buffer;
-
   constructor(
     private readonly db: Db,
     private readonly secrets: SecretBox,
     private readonly ciphers: CipherSource,
     /**
+     * Key of {@link hash}: a hub data key (`DataKeys`), so a master-key rotation does not change the
+     * keys of events already seen (which would run a trigger twice on the same message).
+     */
+    private readonly hashKey: () => Promise<Buffer>,
+    /**
      * How many scans may hold their lock at once (see {@link exclusive}): each keeps a database
      * connection for the lock while its queries use others, so it must stay well below the pool.
      */
     private readonly scanSlots = new Semaphore(2),
-  ) {
-    this.hashKey = secrets.deriveKey('trigger-keys');
-  }
+  ) {}
 
   /** Keyed hash of a source item or a counterpart (never the value itself). */
-  hash(value: string): string {
-    return hmac(this.hashKey, value);
+  async hash(value: string): Promise<string> {
+    return hmac(await this.hashKey(), value);
   }
 
   // --- Triggers ----------------------------------------------------------------

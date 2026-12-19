@@ -24,7 +24,7 @@ import type { TokenManager } from './oauth-tokens.js';
  */
 
 const STATE_TTL_MS = 15 * 60_000;
-const stateContext = (stateHash: string) => `oauth_connect:${stateHash}`;
+export const stateContext = (stateHash: string) => `oauth_connect:${stateHash}`;
 
 export const StartConnectInput = z.object({
   connectorId: z.string().min(1),

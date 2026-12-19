@@ -1114,6 +1114,26 @@ export const dataKeys = pgTable('data_keys', {
 });
 
 /**
+ * Progress of re-encrypting SecretBox values with the current ENCRYPTION_KEY (`src/ops/key-rotation.ts`),
+ * one row per encrypted column: which key the pass is for, how far it got (keyset cursor on the
+ * column's key), so a pass cut short by a crash or a deploy goes on where it stopped.
+ */
+export const keyRotations = pgTable('key_rotations', {
+  /** `table.column`. */
+  target: text().primaryKey(),
+  /** Id of the key values are re-encrypted with; another id starts the pass over. */
+  keyId: text().notNull(),
+  /** Last row key handled; null: from the start. */
+  cursor: text(),
+  rotated: integer().notNull().default(0),
+  /** Values no configured key opens (left as they are). */
+  unreadable: integer().notNull().default(0),
+  startedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp({ withTimezone: true }),
+});
+
+/**
  * User vaults (see `src/lib/vault.ts`, `src/core/vaults.ts`): the public key that sealed accounts
  * are encrypted to. The private key is never stored here, only in `vault_wraps`.
  */

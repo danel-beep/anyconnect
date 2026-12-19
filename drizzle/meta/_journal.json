@@ -260,6 +260,13 @@
       "when": 1797293705157,
       "tag": "0036_edit_revisions",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797639437138,
+      "tag": "0037_key_rotations",
+      "breakpoints": true
     }
   ]
 }

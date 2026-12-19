@@ -14,20 +14,24 @@ const TAG = /^[\w-]{22}$/;
  * names no one, cannot be made without the hub's key and needs no table.
  */
 export class KnownDevices {
-  constructor(private readonly key: Buffer) {}
+  /**
+   * The tag key: a hub data key (`DataKeys`), so rotating ENCRYPTION_KEY does not make every
+   * browser look new to everyone.
+   */
+  constructor(private readonly key: () => Promise<Buffer>) {}
 
-  private tag(userId: string): string {
-    return hmac(this.key, `known-device|${userId}`).slice(0, 22);
+  private async tag(userId: string): Promise<string> {
+    return hmac(await this.key(), `known-device|${userId}`).slice(0, 22);
   }
 
-  knows(cookie: string | undefined, userId: string): boolean {
-    const tag = this.tag(userId);
+  async knows(cookie: string | undefined, userId: string): Promise<boolean> {
+    const tag = await this.tag(userId);
     return (cookie ?? '').split('.').some((candidate) => safeEqual(candidate, tag));
   }
 
   /** The cookie value once the user has signed in from this browser. */
-  remember(cookie: string | undefined, userId: string): string {
-    const tag = this.tag(userId);
+  async remember(cookie: string | undefined, userId: string): Promise<string> {
+    const tag = await this.tag(userId);
     const others = (cookie ?? '').split('.').filter((x) => TAG.test(x) && !safeEqual(x, tag));
     return [...others, tag].slice(-MAX_USERS).join('.');
   }

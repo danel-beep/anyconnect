@@ -12,6 +12,10 @@ import type { SecretBox } from '../lib/crypto.js';
 import { notFound } from '../lib/errors.js';
 import { newId } from '../lib/ids.js';
 
+/** AADs of `pending_calls.args_encrypted` / `result_encrypted`. */
+export const pendingArgsContext = (id: string) => `pending:${id}:args`;
+export const pendingResultContext = (id: string) => `pending:${id}:result`;
+
 /** Postgres NOTIFY channel: a call was scheduled (the runners of all instances listen on it). */
 export const PENDING_CALLS_CHANNEL = 'pending_calls';
 
@@ -97,16 +101,16 @@ export class PendingCallService {
   ) {}
 
   private encryptArgs(id: string, args: unknown): string {
-    return this.secrets.encryptJson(args, `pending:${id}:args`);
+    return this.secrets.encryptJson(args, pendingArgsContext(id));
   }
 
   args(row: PendingCallRow): Record<string, unknown> {
-    return this.secrets.decryptJson(row.argsEncrypted, `pending:${row.id}:args`);
+    return this.secrets.decryptJson(row.argsEncrypted, pendingArgsContext(row.id));
   }
 
   result(row: PendingCallRow): StoredResult | undefined {
     return row.resultEncrypted
-      ? this.secrets.decryptJson<StoredResult>(row.resultEncrypted, `pending:${row.id}:result`)
+      ? this.secrets.decryptJson<StoredResult>(row.resultEncrypted, pendingResultContext(row.id))
       : undefined;
   }
 
@@ -379,7 +383,7 @@ export class PendingCallService {
       .update(pendingCalls)
       .set({
         status: result.isError ? 'failed' : 'succeeded',
-        resultEncrypted: this.secrets.encryptJson(result, `pending:${id}:result`),
+        resultEncrypted: this.secrets.encryptJson(result, pendingResultContext(id)),
       })
       .where(and(eq(pendingCalls.id, id), eq(pendingCalls.status, 'running')))
       .returning();

@@ -6,6 +6,9 @@ import { standingApprovals } from '../db/schema.js';
 import type { SecretBox } from '../lib/crypto.js';
 import { newId } from '../lib/ids.js';
 
+/** AAD of `standing_approvals.purpose_encrypted`. */
+export const approvalPurposeContext = (id: string) => `approval:${id}:purpose`;
+
 export type StandingApprovalRow = typeof standingApprovals.$inferSelect;
 
 /** Upper bounds whatever a connector asks for: an approval is for a task, not a permanent rule. */
@@ -80,7 +83,7 @@ export class StandingApprovals {
         scope: spec.scope,
         grantedBy: target.grantedBy,
         purposeEncrypted: spec.purpose
-          ? this.secrets.encryptJson({ purpose: spec.purpose }, `approval:${id}:purpose`)
+          ? this.secrets.encryptJson({ purpose: spec.purpose }, approvalPurposeContext(id))
           : null,
         maxUses,
         expiresAt: new Date(Date.now() + minutes * 60_000),
@@ -206,7 +209,7 @@ export class StandingApprovals {
 
   private view(row: StandingApprovalRow): StandingApprovalView {
     const purpose = row.purposeEncrypted
-      ? this.secrets.decryptJson<{ purpose: string }>(row.purposeEncrypted, `approval:${row.id}:purpose`)
+      ? this.secrets.decryptJson<{ purpose: string }>(row.purposeEncrypted, approvalPurposeContext(row.id))
           .purpose
       : undefined;
     return {

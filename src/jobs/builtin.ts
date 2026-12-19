@@ -8,8 +8,9 @@ import type { AccountHealthService } from '../core/health.js';
 import type { BillingNotices } from '../notices/billing-notices.js';
 import type { OpsAlerts } from '../ops/alerts.js';
 import type { BackupService } from '../ops/backups.js';
+import type { KeyRotation } from '../ops/key-rotation.js';
 import type { StatusService } from '../ops/status.js';
-import type { JobDefinition } from './queue.js';
+import type { JobContext, JobDefinition } from './queue.js';
 
 /** Jobs every hub runs. New recurring work is added here (or registered by a feature module). */
 export function builtinJobs(deps: {
@@ -30,11 +31,34 @@ export function builtinJobs(deps: {
   analytics?: Analytics | undefined;
   /** Files tools pass between each other (`ctx.files`). */
   files?: Pick<FileStore, 'prune'> | undefined;
+  /** Re-encrypts secrets under the current ENCRYPTION_KEY after a rotation. */
+  keyRotation?: Pick<KeyRotation, 'run'> | undefined;
 }): JobDefinition[] {
   const analytics = deps.analytics;
   const backups = deps.backups;
   const files = deps.files;
+  const keyRotation = deps.keyRotation;
   return [
+    ...(keyRotation
+      ? [
+          {
+            name: 'keys.reencrypt',
+            description: 'Re-encrypt stored secrets with the current ENCRYPTION_KEY after a key rotation',
+            // Once a rotation is over this is one small read per column.
+            cron: '*/10 * * * *',
+            run: async (_data: unknown, ctx: JobContext) => {
+              const result = await keyRotation.run({ signal: ctx.signal });
+              if (result.rotated) ctx.logger.info({ rotated: result.rotated }, 'secrets re-encrypted');
+              if (result.unreadable) {
+                // Reported once: the columns are marked done and the next runs skip them.
+                throw new Error(
+                  `${result.unreadable} stored secret(s) open with no configured key (run keys:status)`,
+                );
+              }
+            },
+          },
+        ]
+      : []),
     ...(files
       ? [
           {

@@ -399,8 +399,8 @@ export class TriggerEngine {
       trigger,
       accountId: account.id,
       item,
-      eventKey: store.hash(options.test ? `test:${crypto.randomUUID()}:${key}` : key),
-      counterpartKey: store.hash(counterpartOf(item)),
+      eventKey: await store.hash(options.test ? `test:${crypto.randomUUID()}:${key}` : key),
+      counterpartKey: await store.hash(counterpartOf(item)),
     };
     const aiKey =
       action.kind === 'ai' && trigger.aiKeyId

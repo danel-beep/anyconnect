@@ -127,11 +127,12 @@ async function finishSignIn(c: AppContext, userId: string, amr: AuthMethod[]): P
   // A browser is known by its cookie, or (cookies get cleared) by a session from the same address
   // and browser. Checked before the old session goes.
   const devices = readCookie(c, DEVICE_COOKIE, opts);
-  const known = s.knownDevices.knows(devices, userId) || (await s.sessions.seenFrom(userId, ip, userAgent));
+  const known =
+    (await s.knownDevices.knows(devices, userId)) || (await s.sessions.seenFrom(userId, ip, userAgent));
   await s.sessions.destroy(readCookie(c, SESSION_COOKIE, opts));
   const token = await s.sessions.create(userId, { amr, ip, userAgent });
   setSecureCookie(c, SESSION_COOKIE, token, { ...opts, maxAge: s.config.sessionTtlSeconds });
-  setSecureCookie(c, DEVICE_COOKIE, s.knownDevices.remember(devices, userId), {
+  setSecureCookie(c, DEVICE_COOKIE, await s.knownDevices.remember(devices, userId), {
     ...opts,
     maxAge: DEVICE_COOKIE_MAX_AGE,
   });

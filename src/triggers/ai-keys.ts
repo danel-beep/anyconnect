@@ -41,7 +41,7 @@ export interface AiKeyInput {
 }
 
 const MAX_KEYS = 10;
-const context = (id: string) => `aikey:${id}`;
+export const context = (id: string) => `aikey:${id}`;
 
 /**
  * The user's own AI API keys (`/app/ai`): triggers wake the AI with them, so the hub spends nothing

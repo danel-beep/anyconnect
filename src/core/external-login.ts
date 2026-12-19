@@ -10,6 +10,9 @@ import type { Logger } from '../logger.js';
 import { pkcePair } from './oauth-client.js';
 import type { ExternalProfile } from './users.js';
 
+/** AAD of `login_states.secrets_encrypted`. */
+export const loginStateContext = (stateHash: string) => `login_state:${stateHash}`;
+
 /**
  * "Sign in with …": the hub as an OpenID Connect relying party. One `OidcLoginProvider` per
  * provider (Google today; Yandex ID, Microsoft, Apple are the same class with other endpoints).
@@ -236,7 +239,7 @@ export class ExternalLoginService {
       provider: provider.id,
       secretsEncrypted: this.deps.secrets.encryptJson(
         { verifier: pkce.verifier, nonce },
-        `login_state:${stateHash}`,
+        loginStateContext(stateHash),
       ),
       next,
       expiresAt: new Date(Date.now() + STATE_TTL_MS),
@@ -283,7 +286,7 @@ export class ExternalLoginService {
       throw new ExternalLoginError(`${provider.name} did not return an authorization code`, { next });
     const secrets = this.deps.secrets.decryptJson<{ verifier: string; nonce: string }>(
       row.secretsEncrypted,
-      `login_state:${stateHash}`,
+      loginStateContext(stateHash),
     );
     try {
       const profile = await provider.complete({

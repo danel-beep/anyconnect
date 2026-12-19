@@ -153,25 +153,25 @@ describe('security notices', () => {
 });
 
 describe('known devices', () => {
-  const devices = new KnownDevices(Buffer.alloc(32, 1));
+  const devices = new KnownDevices(async () => Buffer.alloc(32, 1));
 
-  it('knows a browser only for the users who signed in from it', () => {
-    const cookie = devices.remember(undefined, 'usr_a');
-    expect(devices.knows(cookie, 'usr_a')).toBe(true);
-    expect(devices.knows(cookie, 'usr_b')).toBe(false);
-    expect(devices.knows(undefined, 'usr_a')).toBe(false);
+  it('knows a browser only for the users who signed in from it', async () => {
+    const cookie = await devices.remember(undefined, 'usr_a');
+    expect(await devices.knows(cookie, 'usr_a')).toBe(true);
+    expect(await devices.knows(cookie, 'usr_b')).toBe(false);
+    expect(await devices.knows(undefined, 'usr_a')).toBe(false);
     // Another hub's key (or a made-up value) proves nothing.
-    expect(new KnownDevices(Buffer.alloc(32, 2)).knows(cookie, 'usr_a')).toBe(false);
-    expect(devices.knows('x.y.z', 'usr_a')).toBe(false);
+    expect(await new KnownDevices(async () => Buffer.alloc(32, 2)).knows(cookie, 'usr_a')).toBe(false);
+    expect(await devices.knows('x.y.z', 'usr_a')).toBe(false);
   });
 
-  it('keeps the last few users of a shared computer and drops junk', () => {
+  it('keeps the last few users of a shared computer and drops junk', async () => {
     let cookie: string | undefined = 'junk.<script>';
-    for (const user of ['a', 'b', 'c', 'd', 'e', 'f', 'a']) cookie = devices.remember(cookie, user);
+    for (const user of ['a', 'b', 'c', 'd', 'e', 'f', 'a']) cookie = await devices.remember(cookie, user);
     expect(cookie!.split('.')).toHaveLength(5);
-    expect(devices.knows(cookie, 'a')).toBe(true);
-    expect(devices.knows(cookie, 'f')).toBe(true);
-    expect(devices.knows(cookie, 'b')).toBe(false);
+    expect(await devices.knows(cookie, 'a')).toBe(true);
+    expect(await devices.knows(cookie, 'f')).toBe(true);
+    expect(await devices.knows(cookie, 'b')).toBe(false);
   });
 });
 
