@@ -114,6 +114,9 @@ executor, call resolution · `core/` users, accounts, auth, teams, vaults · `co
   A new `*_encrypted` column goes into `SECRET_BOX_COLUMNS` / `DATA_KEY_COLUMNS` (`src/ops/key-rotation.ts`);
   keys for lasting hashes come from `DataKeys`, not `secrets.deriveKey` (rotation, docs/OPERATIONS.md).
 - Imports use `.js` extensions (NodeNext). Validate external input with zod.
+- Build and CI (`Dockerfile`, `.github/`, `.npmrc`, lockfile): actions pinned by SHA, images by digest,
+  no install scripts, `persist-credentials: false`, no `${{ }}` inside `run:`, non-root read-only image;
+  `test/supply-chain.test.ts` and zizmor enforce it (docs/ARCHITECTURE.md, «Цепочка поставки»).
 - The product name lives in `src/brand.ts` (`BRAND.name` / `BRAND.slug`); use it in new strings and
   identifiers. The product was called AnyConnect until Nov 2026: crypto key-derivation labels, the
   migration lock and Render resource names keep that name on purpose (`LEGACY_SLUGS`).

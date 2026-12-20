@@ -9,3 +9,14 @@ coverage
 test
 docs
 *.md
+# Nothing secret or local ever goes into the build context (the Dockerfile copies named files only,
+# this is the second fence).
+*.pem
+*.key
+*.p12
+.npmrc
+.claude
+.vscode
+.idea
+visual-failures
+*.log

@@ -125,14 +125,60 @@ export function checkoutCsp(sources: { script: string[]; frame: string[]; connec
   ].join('; ');
 }
 
-/** Strict headers for the hub's own HTML pages (login, consent, home). */
+/**
+ * Policy for every response that is not an HTML page (JSON, scripts, styles, images, downloads).
+ * Browsers ignore it where the response is used as a script, style or image; it only takes effect
+ * if such a response is opened as a document of its own (an SVG, a JSON error, a download shown
+ * inline), and then that document can run nothing, load nothing and be framed by no one.
+ */
+const NON_HTML_CSP = "default-src 'none'; frame-ancestors 'none'; sandbox";
+
+/**
+ * Device features no page of the hub uses, so neither can a script that got in. `payment` stays as
+ * it is (the payment provider's checkout frame needs it), and so do `publickey-credentials-*`
+ * (passkeys) and `clipboard-write` (copy buttons).
+ */
+const PERMISSIONS_POLICY = [
+  'accelerometer=()',
+  'bluetooth=()',
+  'browsing-topics=()',
+  'camera=()',
+  'display-capture=()',
+  'geolocation=()',
+  'gyroscope=()',
+  'hid=()',
+  'magnetometer=()',
+  'microphone=()',
+  'midi=()',
+  'serial=()',
+  'usb=()',
+].join(', ');
+
+/**
+ * Security headers on every response: the strict policy for the hub's own HTML pages (login,
+ * consent, dashboard, site), a document-less one for everything else, and HSTS on all of them.
+ *
+ * Deliberately absent: `Cross-Origin-Opener-Policy`. AI apps open the sign-in and consent pages in
+ * a popup and learn the result through `window.opener` once the popup reaches their callback; any
+ * COOP value on our pages cuts that link and the connection never completes.
+ */
 export function pageSecurityHeaders(opts: { hsts: boolean }): MiddlewareHandler {
   return async (c, next) => {
     await next();
+    // Subdomains too: none of ours is served over plain http, and a stray one must not downgrade the
+    // site's cookies. On every response (redirects and API answers too), so the first one a browser
+    // sees already pins https.
+    const hsts: Record<string, string> = opts.hsts
+      ? { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' }
+      : {};
     const type = c.res.headers.get('content-type') ?? '';
     if (!type.includes('text/html')) {
       // JSON, scripts, styles and text are never to be guessed into something else by a browser.
-      setResponseHeaders(c, { 'X-Content-Type-Options': 'nosniff' });
+      setResponseHeaders(c, {
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': c.res.headers.get('Content-Security-Policy') ?? NON_HTML_CSP,
+        ...hsts,
+      });
       return;
     }
     setResponseHeaders(c, {
@@ -143,12 +189,9 @@ export function pageSecurityHeaders(opts: { hsts: boolean }): MiddlewareHandler 
       'X-Frame-Options': 'DENY',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
-      // The pages use none of these device features; a script that got in could not either.
-      // (`payment` stays as it is: the payment provider's checkout frame needs it.)
-      'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), browsing-topics=()',
+      'Permissions-Policy': PERMISSIONS_POLICY,
       'Cache-Control': 'no-store',
-      // Subdomains too: none of ours is served over plain http, and a stray one must not downgrade the site's cookies.
-      ...(opts.hsts ? { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' } : {}),
+      ...hsts,
     });
   };
 }

@@ -39,3 +39,12 @@ updates:
       timezone: Europe/Moscow
     cooldown:
       default-days: 7
+  # docker-compose.yml: the local PostgreSQL image (its digest is also used by CI, see ci.yml).
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Europe/Moscow
+    cooldown:
+      default-days: 7

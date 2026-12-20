@@ -445,12 +445,17 @@ IDF по всем искомым инструментам: редкое «unread
 - Cookie `__Host-` (Secure, HttpOnly, SameSite=Lax), CSRF: double-submit + Origin.
 - CSP разрешает только собственные скрипты (`script-src 'self'`, `connect-src 'self'`): единственный
   скрипт — `/assets/webauthn.js` для passkey, без inline-кода. Запрет фреймов на страницах
-  входа/согласия, `Referrer-Policy: no-referrer`, `Permissions-Policy` без камеры, микрофона и
-  геолокации (`payment` не трогаем: он нужен окну оплаты провайдера). `X-Content-Type-Options:
-  nosniff` стоит на всех ответах, не только на страницах. `Cross-Origin-Opener-Policy` не ставим
+  входа/согласия, `Referrer-Policy: no-referrer`, `Permissions-Policy` запрещает устройства и API,
+  которые страницам не нужны (камера, микрофон, геолокация, USB, Bluetooth, датчики и т. п.;
+  `payment` не трогаем: он нужен окну оплаты провайдера, passkey и копирование тоже разрешены).
+  `X-Content-Type-Options: nosniff` стоит на всех ответах, не только на страницах; у ответов не-HTML
+  (JSON, картинки, SVG, выгрузки) своя CSP `default-src 'none'; frame-ancestors 'none'; sandbox`:
+  если такой ответ откроют как отдельный документ, он ничего не выполнит и не встроится в чужой
+  сайт. Список заголовков проверяет `test/security-headers.test.ts`. `Cross-Origin-Opener-Policy` не ставим
   намеренно: ИИ-приложения открывают согласие во всплывающем окне и после возврата на свой адрес
   обращаются к `window.opener`, а этот заголовок разорвал бы связь.
-- HSTS (`Strict-Transport-Security: max-age=31536000; includeSubDomains`) на год и для поддоменов:
+- HSTS (`Strict-Transport-Security: max-age=31536000; includeSubDomains`) на год и для поддоменов,
+  на всех ответах (редиректы и API тоже):
   у домена нет поддоменов без HTTPS (`www` обслуживает Render). Поддомен только по http после
   этого завести нельзя: браузеры, уже видевшие сайт, откроют его только по https.
 - `/.well-known/security.txt` (RFC 9116, `routes/directories.ts`): куда сообщать об уязвимости
@@ -630,16 +635,47 @@ IDF по всем искомым инструментам: редкое «unread
 письменности). Почтовые коннекторы делают сниппеты через `snippetText`: одна чистая строка до
 200 символов.
 
-**Цепочка поставки.** Dependabot (npm, Actions, Docker), CodeQL, gitleaks по всей истории,
-`npm audit` и проверка подписей пакетов в CI; у workflow минимальные права. Чужой код закреплён:
-GitHub Actions указаны по SHA коммита (версия в комментарии рядом), базовый образ в `Dockerfile` —
-по digest; Dependabot обновляет и то и другое. Пакеты ставятся без install-скриптов
-(`npm ci --ignore-scripts` в CI и в образе: хабу они не нужны), а новую версию Dependabot предлагает
-только через неделю после выхода (`cooldown`), когда отравленные релизы обычно уже отозваны. Ручное
-обновление держится того же правила: `npm install <пакет>@<версия> --ignore-scripts
---before=<неделю назад>`. Уязвимую вложенную зависимость, которую родитель закрепил жёстко,
-поднимают через `overrides` в `package.json` (сейчас `smtp-server` у тестового `hoodiecrow-imap` и
-`esbuild` у загрузчика конфигурации `drizzle-kit`); override снимают, когда родитель обновится.
+**Цепочка поставки.** Dependabot (npm, Actions, Docker, Compose), CodeQL, gitleaks по всей
+истории, `npm audit` и проверка подписей пакетов в CI. Чужой код закреплён: GitHub Actions указаны
+по SHA коммита (версия в комментарии рядом), базовый образ в `Dockerfile` и образы в workflow — по
+digest; Dependabot обновляет действия, `Dockerfile` и `docker-compose.yml` (digest тестовой базы в
+`ci.yml` переносят оттуда, образ gitleaks — вручную). Пакеты ставятся без install-скриптов:
+`ignore-scripts=true` в `.npmrc` (и локально, и у Dependabot), `npm ci --ignore-scripts` в CI и в
+образе; хабу они не нужны. Новую версию Dependabot предлагает только через неделю после выхода
+(`cooldown`), когда отравленные релизы обычно уже отозваны. Ручное обновление держится того же
+правила: `npm install <пакет>@<версия> --ignore-scripts --before=<неделю назад>`. Уязвимую
+вложенную зависимость, которую родитель закрепил жёстко, поднимают через `overrides` в
+`package.json` (сейчас `smtp-server` у тестового `hoodiecrow-imap`, `esbuild` у загрузчика
+конфигурации `drizzle-kit` и `cross-spawn`); override снимают, когда родитель обновится.
+
+Правила проверяет `test/supply-chain.test.ts` (падает с объяснением, если правило ослабили):
+
+- **lockfile** — все пакеты только из `https://registry.npmjs.org/` с хэшем sha512, в
+  `package.json` нет зависимостей по git/URL/файлу; пакет с install-скриптом допускается только из
+  списка `INSTALL_SCRIPTS_OK` (сейчас esbuild и fsevents: оба работают без скрипта). Новый такой
+  пакет — проверить, что он работает без скрипта, и добавить в список.
+- **образ** — базовые образы по digest, `npm ci/prune` с `--ignore-scripts`, никаких `curl`/`wget`
+  и `ADD <url>` (ключ репозитория PostgreSQL лежит в `docker/apt.postgresql.org.asc`, отпечаток
+  `B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8`), нет секретов в `ARG`/`ENV`. Процесс работает от
+  пользователя `node`, файлы приложения принадлежат root и для него только на чтение; в образе нет
+  npm/npx/corepack. Хаб пишет только в `/tmp` (резервные копии), поэтому CI запускает образ с
+  `--read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges` и проверяет
+  `/healthz` и `/readyz`; так же настроен `hub` в `docker-compose.yml`.
+- **workflow** — действия по SHA, образы по digest, права токена на уровне workflow только на
+  чтение (запись — у конкретной задачи, например `issues: write` у монитора доступности), нет
+  `pull_request_target`/`workflow_run`, `actions/checkout` с `persist-credentials: false`
+  (токен не остаётся в `.git/config` для последующих шагов), в `run:` нет `${{ … }}` (значения
+  идут через `env:`), у каждой задачи `timeout-minutes`. Сверху — [zizmor](https://docs.zizmor.sh)
+  в workflow Security (задача «Workflow audit»).
+
+**SBOM.** Задача `docker` в CI на каждый PR и коммит в `main` сохраняет артефакт `sbom` (90 дней):
+npm-пакеты рантайма в формате CycloneDX (`npm.cdx.json`), пакеты Debian образа, версию Node и слои
+образа. Render собирает прод из того же `Dockerfile` и lockfile, поэтому SBOM коммита в `main` —
+это состав того, что работает в проде для этого коммита. Когда объявляют уязвимость: GitHub →
+Actions → запуск CI нужного коммита → **Artifacts** → `sbom`. Подписанный провенанс (attestation)
+образа сейчас не делаем: прод-образ собирает Render, а не CI, и подписать можно было бы только
+образ, который не деплоится. Это станет возможным, если перейти на деплой готового образа из
+реестра (настройка Render, отложено).
 
 ### Вход и второй фактор
 

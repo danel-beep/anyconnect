@@ -2,7 +2,7 @@
 # Or run the whole hub in containers: `docker compose up --build`.
 services:
   db:
-    image: postgres:17
+    image: postgres:17@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -19,6 +19,11 @@ services:
   hub:
     build: .
     profiles: ["full"]
+    # Run the way production should: read-only filesystem except /tmp, no Linux capabilities.
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     depends_on:
       db:
         condition: service_healthy
