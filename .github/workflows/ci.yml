@@ -16,8 +16,11 @@ jobs:
   # Lint, types, build and the migration check: no database needed, done in seconds.
   static:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
@@ -37,13 +40,16 @@ jobs:
   test:
     name: test (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
+    # Test databases: the same PostgreSQL major as production (Render), pinned by digest like every
+    # other image. Dependabot updates the digest in docker-compose.yml; copy it here with it.
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: manyplug_test
@@ -54,6 +60,8 @@ jobs:
       TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/manyplug_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
@@ -66,7 +74,9 @@ jobs:
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y > /dev/null
           sudo apt-get install -y -qq postgresql-client-17 > /dev/null
           pg_dump --version
-      - run: npm test -- --shard=${{ matrix.shard }}/3
+      - run: npm test -- --shard="$SHARD/3"
+        env:
+          SHARD: ${{ matrix.shard }}
 
   # One result for the whole suite, under the name the job always had (`check`), so a required
   # status check on `main` does not depend on how many shards there are.
@@ -74,19 +84,24 @@ jobs:
     if: always()
     needs: [static, test]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Lint, types, build and every test shard passed
+        env:
+          STATIC: ${{ needs.static.result }}
+          TEST: ${{ needs.test.result }}
         run: |
-          [ "${{ needs.static.result }}" = success ] || { echo "static: ${{ needs.static.result }}"; exit 1; }
-          [ "${{ needs.test.result }}" = success ] || { echo "test: ${{ needs.test.result }}"; exit 1; }
+          [ "$STATIC" = success ] || { echo "static: $STATIC"; exit 1; }
+          [ "$TEST" = success ] || { echo "test: $TEST"; exit 1; }
 
   # Every page in a real browser (light/dark, desktop/phone, EN/RU): nothing wider than the screen,
   # no text glued to a card's edge, nothing sticking out of its card. See test/visual/.
   visual:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: manyplug_test
@@ -97,6 +112,8 @@ jobs:
       TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/manyplug_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
@@ -115,9 +132,10 @@ jobs:
 
   docker:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: manyplug
@@ -126,6 +144,8 @@ jobs:
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -136,17 +156,52 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       # The image only has production dependencies: start it for real so a runtime import that
-      # lives in devDependencies fails here, not on the first deploy.
-      - name: Image starts and answers /healthz
+      # lives in devDependencies fails here, not on the first deploy. Locked down the way a careful
+      # host would run it: read-only root filesystem (only /tmp is writable), no Linux
+      # capabilities, no privilege escalation.
+      - name: Image starts locked down and answers /healthz and /readyz
         run: |
           docker run -d --name hub --network host \
+            --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
             -e NODE_ENV=production -e PORT=3000 -e PUBLIC_URL=http://localhost:3000 \
             -e DATABASE_URL=postgres://postgres:postgres@localhost:5432/manyplug \
             -e ENCRYPTION_KEY="$(openssl rand -base64 32)" \
             manyplug:ci
           for i in $(seq 1 30); do
-            if curl -fsS http://localhost:3000/healthz; then docker rm -f hub >/dev/null; exit 0; fi
+            if curl -fsS http://localhost:3000/healthz && curl -fsS http://localhost:3000/readyz; then
+              docker rm -f hub >/dev/null
+              exit 0
+            fi
             sleep 2
           done
           docker logs hub
           exit 1
+      - name: Image runs as an unprivileged user without npm or dev tools
+        run: |
+          run() { docker run --rm --entrypoint "$1" manyplug:ci "${@:2}"; }
+          [ "$(run id -u)" != 0 ] || { echo "runs as root"; exit 1; }
+          # The app's own files are not writable by the user it runs as.
+          run sh -c 'test ! -w /app/dist/index.js && test ! -w /app/node_modules' || { echo "app files are writable"; exit 1; }
+          run sh -c 'for tool in npm npx corepack curl wget; do command -v "$tool" && exit 1; done; exit 0' || { echo "found a tool the runtime does not need"; exit 1; }
+          run sh -c 'test ! -e /app/node_modules/vitest && test ! -e /app/node_modules/typescript && test ! -e /app/.env' || { echo "dev dependency or .env in the image"; exit 1; }
+      # What exactly went into this build, for "are we affected?" when a vulnerability is announced:
+      # the npm packages of the runtime (CycloneDX) and the image's Debian packages. Render builds
+      # the deployed image from the same Dockerfile and lockfile, so the list for a commit on main
+      # is the list of what runs in production for that commit.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: Software bill of materials
+        run: |
+          mkdir sbom
+          npm sbom --package-lock-only --omit=dev --sbom-format cyclonedx --sbom-type application > sbom/npm.cdx.json
+          docker run --rm --entrypoint dpkg-query manyplug:ci -W -f '${Package} ${Version}\n' > sbom/debian-packages.txt
+          docker run --rm --entrypoint node manyplug:ci --version > sbom/node-version.txt
+          docker image inspect manyplug:ci --format '{{json .RootFS.Layers}}' > sbom/image-layers.json
+          jq -r '.components | length' sbom/npm.cdx.json | xargs echo "npm components:"
+          wc -l < sbom/debian-packages.txt | xargs echo "Debian packages:"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom
+          retention-days: 90
