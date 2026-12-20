@@ -19,6 +19,9 @@ const read = (path: string) => readFileSync(join(root, path), 'utf8');
  */
 const INSTALL_SCRIPTS_OK = new Set(['esbuild', 'fsevents']);
 
+/** Container registries whose images a workflow script may run. */
+const REGISTRIES = ['ghcr.io', 'docker.io', 'quay.io', 'mcr.microsoft.com', 'public.ecr.aws'];
+
 describe('npm dependencies', () => {
   const lock = JSON.parse(read('package-lock.json')) as {
     lockfileVersion: number;
@@ -179,7 +182,8 @@ describe('GitHub Actions workflows', () => {
         ...lines(text)
           .filter((l) => /^\s*image:/.test(l))
           .map((l) => l.replace(/^\s*image:\s*/, '')),
-        ...(text.match(/\b(?:ghcr\.io|docker\.io|quay\.io|mcr\.microsoft\.com)\/\S+/g) ?? []),
+        // Images named in scripts (`docker run <registry>/<image>`).
+        ...text.split(/\s+/).filter((word) => REGISTRIES.some((registry) => word.startsWith(`${registry}/`))),
       ];
       for (const image of images) expect(image, `${name}: ${image}`).toMatch(/@sha256:[0-9a-f]{64}/);
     }
