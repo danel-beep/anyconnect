@@ -197,8 +197,11 @@ export class UnlockedVault implements KeyWrapper {
 }
 
 /** True for a data key sealed to a user vault (as opposed to one wrapped by `ENCRYPTION_KEY`). */
+/** How every sealed data key starts (also matched in SQL, see `AccountService.attention`). */
+export const SEALED_KEY_PREFIX = `${SEALED_VERSION}.`;
+
 export function isSealedKey(wrapped: string): boolean {
-  return wrapped.startsWith(`${SEALED_VERSION}.`);
+  return wrapped.startsWith(SEALED_KEY_PREFIX);
 }
 
 function wrapKeyFrom(secret: Buffer, salt: Buffer): Buffer {

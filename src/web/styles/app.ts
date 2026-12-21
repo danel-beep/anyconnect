@@ -11,7 +11,7 @@ export const APP_SHELL_CSS = `
 .side-link:hover{color:var(--text);background:var(--card);text-decoration:none}
 .side-link[aria-current=page]{color:var(--text);background:var(--card);box-shadow:inset 0 0 0 1px var(--border)}
 .side-link .count{margin-left:auto;font:650 11px/1 ${SANS};font-variant-numeric:tabular-nums;background:var(--accent);color:var(--accent-text);border-radius:99px;padding:4px 7px}
-.side-link .count.bad{background:var(--danger);color:#fff}
+.side-link .count.bad{background:var(--danger);color:var(--danger-text)}
 .side-foot{margin-top:auto;padding-top:16px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:10px}
 .who{display:flex;align-items:center;gap:10px;padding:4px 6px;min-width:0}
 .avatar{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent-ink);font-weight:650;font-size:13px;flex:none;text-transform:uppercase}
@@ -493,6 +493,11 @@ input[type=checkbox].switch:focus-visible{outline:2px solid var(--accent-ink);ou
 .acc-group{padding:14px 20px 6px;font:600 13px/1 ${SANS};color:var(--muted);border-top:1px solid var(--border);background:var(--bg-subtle)}
 .acc-group:first-child{border-top:0}
 .acc-group+.acc{border-top:0}
+.acc-set{display:contents}
+.acc-set[hidden]{display:none}
+.acc-set+.acc-set>.acc-group{border-top:1px solid var(--border)}
+.list-filter{padding:4px 24px 14px}
+.list-none{margin:12px 0 0}
 a.acc-more{display:block;text-align:center;color:var(--muted);font-size:13.5px;padding:12px 20px;text-decoration:none}
 a.acc-more:hover{color:var(--text);background:var(--bg-subtle)}
 .attention ul{list-style:none;margin:8px 0 0;padding:0}
@@ -517,7 +522,7 @@ a.acc-more:hover{color:var(--text);background:var(--bg-subtle)}
 .problem-raw[open]{display:block;margin:6px 0 0}
 .problem-raw code{display:block;margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted)}
 .call-why{color:var(--danger);overflow-wrap:anywhere}
-.calls .when .took{display:block;font-size:12px;opacity:.8}
+.calls .when .took{display:block;font-size:12px}
 /* Account page: risk, then what the rule makes of it */
 .tool-flags{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex:none}
 .tool-flags .badge svg{width:12px;height:12px}

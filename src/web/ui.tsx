@@ -426,6 +426,55 @@ export const Tabs: FC<{
   </div>
 );
 
+/** A list with at least this many items gets a filter field (`ListFilter`); shorter ones read at a glance. */
+export const FILTER_FROM = 8;
+
+/**
+ * A field that narrows a long list while the user types (site.js "Live filter"): items in `target`
+ * with `data-search` that lack a typed word are hidden, and `data-filter-group` blocks left empty go
+ * too. It may sit inside a live block (`data-poll`): it never holds a refresh back and keeps its
+ * words through one (`data-live-keep`). `empty` is shown when nothing matches.
+ */
+export const ListFilter: FC<{ t: Translate; id: string; target: string; label: string; empty: string }> = ({
+  t,
+  id,
+  target,
+  label,
+  empty,
+}) => (
+  <div class="list-filter">
+    <div class="search-box">
+      <Icon name="search" />
+      <input
+        type="search"
+        id={id}
+        placeholder={label}
+        aria-label={label}
+        data-filter={target}
+        data-filter-clear={`#${id}-clear`}
+        data-filter-count={`#${id}-count`}
+        data-filter-empty={`#${id}-none`}
+        data-live-keep=""
+        autocomplete="off"
+      />
+      <button
+        type="button"
+        class="search-clear"
+        id={`${id}-clear`}
+        aria-label={t('app.services.clear')}
+        title={t('app.services.clear')}
+        hidden
+      >
+        <Icon name="x" />
+      </button>
+    </div>
+    <p class="sr-only" id={`${id}-count`} aria-live="polite" data-template={t('list.found')} />
+    <p class="muted list-none" id={`${id}-none`} hidden>
+      {empty}
+    </p>
+  </div>
+);
+
 export const Hidden: FC<{ values: Record<string, string> }> = ({ values }) => (
   <>
     {Object.entries(values).map(([name, value]) => (

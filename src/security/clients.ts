@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { aiClients, apiTokens, oauthClients, oauthGrants } from '../db/schema.js';
 import { conflict, notFound } from '../lib/errors.js';
@@ -80,6 +80,15 @@ export class AiClientService {
       .limit(1);
     if (!row) throw notFound('AI client');
     return row;
+  }
+
+  /** Clients by id, in whichever workspaces they are (callers check the workspace). */
+  async byIds(ids: string[]): Promise<AiClientRow[]> {
+    if (ids.length === 0) return [];
+    return this.db
+      .select()
+      .from(aiClients)
+      .where(inArray(aiClients.id, [...new Set(ids)]));
   }
 
   async findByKey(workspaceId: string, matchKey: string): Promise<AiClientRow | undefined> {

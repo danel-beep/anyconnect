@@ -19,28 +19,27 @@ import { renderInApp } from './page-helpers.js';
 
 export const TELEGRAM_SECRET_HEADER = 'x-telegram-bot-api-secret-token';
 
-export async function pendingCallView(c: AppContext, row: PendingCallRow): Promise<PendingCallView> {
-  const s = c.get('services');
-  const locale = c.get('locale');
-  const [d, account] = await Promise.all([
-    s.confirmations.describe(row, locale),
-    row.accountId ? s.accounts.get(row.workspaceId, row.accountId).catch(() => undefined) : undefined,
-  ]);
-  return {
-    id: row.id,
-    status: row.status,
-    client: d.client,
-    connectorId: row.connectorId,
-    service: d.service,
-    account: account?.label ?? d.account,
-    action: d.action,
-    risk: row.risk,
-    reason: row.reason ?? undefined,
-    fields: argumentFields(d.arguments),
-    createdAt: row.createdAt,
-    expiresAt: row.expiresAt,
-    executeAt: row.executeAt,
-  };
+/** What the confirmation pages show of held-back calls, described together (see `describeAll`). */
+export async function pendingCallViews(c: AppContext, rows: PendingCallRow[]): Promise<PendingCallView[]> {
+  const described = await c.get('services').confirmations.describeAll(rows, c.get('locale'));
+  return rows.map((row, i) => {
+    const d = described[i]!;
+    return {
+      id: row.id,
+      status: row.status,
+      client: d.client,
+      connectorId: row.connectorId,
+      service: d.service,
+      account: d.accountLabel ?? d.account,
+      action: d.action,
+      risk: row.risk,
+      reason: row.reason ?? undefined,
+      fields: argumentFields(d.arguments),
+      createdAt: row.createdAt,
+      expiresAt: row.expiresAt,
+      executeAt: row.executeAt,
+    };
+  });
 }
 
 /**
@@ -76,7 +75,7 @@ export function confirmRoutes() {
       s.notificationChannels.status(auth.user.id),
       s.admin.security(auth.workspace.id),
     ]);
-    const calls = await Promise.all(rows.map((row) => pendingCallView(c, row)));
+    const calls = await pendingCallViews(c, rows);
     return renderInApp(
       c,
       auth.user,
@@ -112,7 +111,7 @@ export function confirmRoutes() {
       <ConfirmPage
         t={c.get('t')}
         lang={c.get('locale')}
-        call={await pendingCallView(c, row)}
+        call={(await pendingCallViews(c, [row]))[0]!}
         csrf={csrfToken(c, { secure: s.config.secureCookies })}
       />,
     );

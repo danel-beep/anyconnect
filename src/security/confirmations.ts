@@ -17,6 +17,8 @@ export interface CallDescription {
   service: string;
   action: string;
   account: string;
+  /** The account's own label, without its name (undefined when it is gone or the call has none). */
+  accountLabel?: string | undefined;
   client: string;
   risk: RiskLevel;
   /** Why the action is risky (e.g. "first message to a new contact"), if known. */
@@ -26,7 +28,11 @@ export interface CallDescription {
 }
 
 /** Describes a call with service and action names in `locale` where the connector has them. */
-export type DescribeCall = (row: PendingCallRow, locale: Locale) => Promise<CallDescription>;
+/**
+ * Describes calls in one go, in their order: the accounts and AI apps they name are read together,
+ * so a list of confirmations costs the same few statements however long it is.
+ */
+export type DescribeCalls = (rows: PendingCallRow[], locale: Locale) => Promise<CallDescription[]>;
 
 /** The first of the candidates that is a supported language ("ru-RU" counts as "ru"), else the default. */
 export function pickLocale(...candidates: (string | null | undefined)[]): Locale {
@@ -98,7 +104,7 @@ export class ConfirmationCenter {
       channels: NotificationChannels;
       bot: TelegramBot | undefined;
       publicUrl: string;
-      describe: DescribeCall;
+      describe: DescribeCalls;
       /** Texts in a language: bot messages go out in the owner's language. */
       t: (locale: Locale) => Translate;
       logger: Logger;
@@ -120,8 +126,14 @@ export class ConfirmationCenter {
   }
 
   /** Human description of a call (service, action, account, AI client), by default in English. */
-  describe(row: PendingCallRow, locale: Locale = DEFAULT_LOCALE): Promise<CallDescription> {
-    return this.deps.describe(row, locale);
+  async describe(row: PendingCallRow, locale: Locale = DEFAULT_LOCALE): Promise<CallDescription> {
+    const [description] = await this.deps.describe([row], locale);
+    return description!;
+  }
+
+  /** Descriptions of many calls (a list page), in their order. */
+  describeAll(rows: PendingCallRow[], locale: Locale = DEFAULT_LOCALE): Promise<CallDescription[]> {
+    return this.deps.describe(rows, locale);
   }
 
   confirmUrl(id: string): string {
@@ -136,7 +148,7 @@ export class ConfirmationCenter {
 
   private async render(row: PendingCallRow, locale: Locale): Promise<string> {
     const t = this.deps.t(locale);
-    const d = await this.deps.describe(row, locale);
+    const d = await this.describe(row, locale);
     const heading =
       row.status === 'awaiting_confirmation'
         ? t('confirm.tg.ask')
@@ -204,7 +216,7 @@ export class ConfirmationCenter {
   private async notifyElsewhere(row: PendingCallRow): Promise<void> {
     const { fallback } = this.deps;
     if (!fallback || row.principal.kind !== 'automation' || row.status !== 'awaiting_confirmation') return;
-    const d = await this.deps.describe(row, DEFAULT_LOCALE);
+    const d = await this.describe(row, DEFAULT_LOCALE);
     await fallback.notify(row.principal.userId, {
       kind: 'confirmation_waiting',
       action: d.action,

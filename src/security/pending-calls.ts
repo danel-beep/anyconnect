@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, desc, eq, gt, inArray, isNull, lt, min, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gt, inArray, isNull, lt, min, sql } from 'drizzle-orm';
 import type { Principal } from '../core/principal.js';
 import type { Db } from '../db/client.js';
 import {
@@ -278,6 +278,25 @@ export class PendingCallService {
         ),
       )
       .orderBy(pendingCalls.createdAt);
+  }
+
+  /**
+   * How many held-back calls wait for an answer (the dashboard menu's count): the user's own in every
+   * workspace, or a workspace's when no user is known.
+   */
+  async countAwaiting(owner: { userId: string } | { workspaceId: string }): Promise<number> {
+    const [row] = await this.db
+      .select({ n: count() })
+      .from(pendingCalls)
+      .where(
+        and(
+          'userId' in owner
+            ? sql`${pendingCalls.principal}->>'userId' = ${owner.userId}`
+            : eq(pendingCalls.workspaceId, owner.workspaceId),
+          eq(pendingCalls.status, 'awaiting_confirmation'),
+        ),
+      );
+    return row?.n ?? 0;
   }
 
   /** One of the user's own held-back calls (an action someone else asked for is not theirs to decide). */

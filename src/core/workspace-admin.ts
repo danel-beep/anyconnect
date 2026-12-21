@@ -206,14 +206,15 @@ export class WorkspaceAdmin {
     filter?: string,
     caller?: Principal,
   ): Promise<ServiceEntry[]> {
-    const [connectors, all, custom, view] = workspaceId
+    const [connectors, all, custom, view, ownApps] = workspaceId
       ? await Promise.all([
           this.deps.connectors.list(workspaceId),
           this.deps.accounts.list(workspaceId),
           this.deps.customServices.list(workspaceId),
           caller ? this.teamView(caller) : undefined,
+          this.deps.apps.workspaceProviders(workspaceId),
         ])
-      : [this.deps.builtin.all(), [], [], undefined];
+      : [this.deps.builtin.all(), [], [], undefined, undefined];
     const accounts = view ? all.filter((a) => a.id in view.access.access) : all;
     const customIds = new Set(custom.map((c) => c.connectorId));
     const query = filter?.trim().toLowerCase();
@@ -226,7 +227,7 @@ export class WorkspaceAdmin {
         continue;
       }
       // How it connects now: optional OAuth without an app takes a personal token in the form.
-      const route = connector.oauth ? await this.oauthRoute(workspaceId, connector) : undefined;
+      const route = connector.oauth ? await this.oauthRoute(workspaceId, connector, ownApps) : undefined;
       const method = route?.via ?? this.connectMethod(connector);
       const gap = route?.problem ? undefined : await this.setupGap(connector);
       const problem = route?.problem ?? gap?.problem;
@@ -260,10 +261,13 @@ export class WorkspaceAdmin {
   private async oauthRoute(
     workspaceId: string | undefined,
     connector: ConnectorDefinition,
+    /** Providers with an app of the workspace's own, when read once for a list of services. */
+    ownApps?: Set<string>,
   ): Promise<{ via: 'oauth' | 'form'; problem?: string }> {
     const provider = resolveProvider(connector.oauth!);
-    const app = workspaceId
-      ? await this.deps.apps.pick(workspaceId, connector).catch(() => undefined)
+    const own = workspaceId !== undefined && (ownApps?.has(provider.id) ?? true);
+    const app = own
+      ? await this.deps.apps.pick(workspaceId!, connector).catch(() => undefined)
       : this.deps.apps.hasHubApp(connector);
     if (app) return { via: 'oauth' };
     if (connector.oauth!.optional) return { via: 'form' };

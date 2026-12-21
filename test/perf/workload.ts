@@ -12,6 +12,8 @@ import { type LoggedQuery, recordQueries } from './query-log.js';
 const SKIP =
   /^\/(assets|auth|logout|prefs|oauth|billing|mcp|api|\.well-known)\b|\.(xml|txt|json|png|svg|ico)$|^\/connect\/callback|\/(export|download)\b/;
 const WITHIN = /^\/(app|security|confirm)\b/;
+/** With `admin`, the admin panel too (the owner must have a second factor for it). */
+const WITHIN_ADMIN = /^\/(app|admin|security|confirm)\b/;
 /** REST API reads that list what grows with use (the API itself has no links to follow). */
 const REST_READS = ['/me', '/accounts', '/services', '/usage', '/tools', '/tool-calls', '/grants', '/tokens'];
 
@@ -19,9 +21,20 @@ const REST_READS = ['/me', '/accounts', '/services', '/usage', '/tools', '/tool-
 function shape(url: string): string {
   const [path = '', query = ''] = url.split('?');
   const parts = path.split('/').filter(Boolean);
-  const fixed = parts[0] === 'app' ? 2 : 1;
+  const fixed = parts[0] === 'app' || parts[0] === 'admin' ? 2 : 1;
   const tab = new URLSearchParams(query).get('tab');
   return `/${parts.map((p, i) => (i < fixed ? p : '*')).join('/')}${tab ? `?tab=${tab}` : ''}`;
+}
+
+/** One page as the crawl saw it on the measured run. */
+export interface PageVisit {
+  path: string;
+  shape: string;
+  queries: LoggedQuery[];
+  /** Server time of the measured run, in ms (response read in full). */
+  ms: number;
+  /** Uncompressed HTML. */
+  bytes: number;
 }
 
 export interface Workload {
@@ -32,8 +45,11 @@ export interface Workload {
   token: string;
   /** Statements of a request on its second run. */
   measure(request: () => Promise<unknown>): Promise<LoggedQuery[]>;
-  /** Every signed-in page by URL shape, with the statements it sent. */
-  pages(): Promise<Map<string, LoggedQuery[]>>;
+  /** Every signed-in page by URL shape (the admin panel too with `admin`), with the statements it sent. */
+  pages(options?: {
+    admin?: boolean;
+    onPage?: (page: PageVisit) => void;
+  }): Promise<Map<string, LoggedQuery[]>>;
   /** The MCP requests of an AI app and the REST API reads, with the statements each sent. */
   apiRequests(): Promise<Map<string, LoggedQuery[]>>;
   close(): Promise<void>;
@@ -71,24 +87,29 @@ export async function startWorkload(): Promise<Workload> {
     mcp,
     token,
     measure,
-    async pages() {
+    async pages(options = {}) {
+      const within = options.admin ? WITHIN_ADMIN : WITHIN;
       const found = new Map<string, LoggedQuery[]>();
-      const queue = ['/app', '/security', '/confirm'];
+      const queue = ['/app', '/security', '/confirm', ...(options.admin ? ['/admin'] : [])];
       while (queue.length > 0 && found.size < 80) {
         const path = queue.shift()!;
         const key = shape(path);
         if (found.has(key)) continue;
         let html = '';
+        let ms = 0;
         const queries = await measure(async () => {
+          const started = performance.now();
           const response = await browser.request(path);
           const page = response.status < 300 && response.headers.get('content-type')?.includes('text/html');
           html = page ? await response.text() : '';
+          ms = performance.now() - started;
         });
         if (!html) continue;
         found.set(key, queries);
+        options.onPage?.({ path, shape: key, queries, ms, bytes: Buffer.byteLength(html) });
         for (const [, href] of html.matchAll(/href="([^"]+)"/g)) {
           const clean = href!.replaceAll('&amp;', '&').split('#')[0]!;
-          if (!clean.startsWith('/') || clean.startsWith('//') || SKIP.test(clean) || !WITHIN.test(clean))
+          if (!clean.startsWith('/') || clean.startsWith('//') || SKIP.test(clean) || !within.test(clean))
             continue;
           if (!found.has(shape(clean))) queue.push(clean);
         }
@@ -108,19 +129,19 @@ export async function startWorkload(): Promise<Workload> {
           }),
         );
       }
+      // With many accounts the AI app sees services grouped, and calls tools through the hub's own.
+      const direct = (await mcp.listTools()).tools.some((t) => t.name === 'demo_echo');
+      const echo = (args: Record<string, unknown>) =>
+        mcp.callTool(
+          direct
+            ? { name: 'demo_echo', arguments: args }
+            : { name: 'manyplug_call_tool', arguments: { tool: 'demo_echo', arguments: args } },
+        );
       return new Map([
         ...requests,
         ['tools/list', await measure(() => mcp.listTools())],
-        [
-          'tools/call',
-          await measure(() =>
-            mcp.callTool({ name: 'demo_echo', arguments: { account: 'main', text: 'hi' } }),
-          ),
-        ],
-        [
-          'tools/call on every account',
-          await measure(() => mcp.callTool({ name: 'demo_echo', arguments: { text: 'hi' } })),
-        ],
+        ['tools/call', await measure(() => echo({ account: 'main', text: 'hi' }))],
+        ['tools/call on every account', await measure(() => echo({ text: 'hi' }))],
       ]);
     },
     async close() {

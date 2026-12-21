@@ -166,6 +166,15 @@ export class OAuthAppService {
     return this.resolve(workspaceId, `${ENV_PREFIX}${provider.id}`, connector);
   }
 
+  /** Providers the workspace registered apps of its own for, in one read (a list of services). */
+  async workspaceProviders(workspaceId: string): Promise<Set<string>> {
+    const rows = await this.db
+      .selectDistinct({ providerId: oauthApps.providerId })
+      .from(oauthApps)
+      .where(eq(oauthApps.workspaceId, workspaceId));
+    return new Set(rows.map((r) => r.providerId));
+  }
+
   /** Whether the workspace registered an app of its own for the provider. */
   async hasWorkspaceApp(workspaceId: string, providerId: string): Promise<boolean> {
     return Boolean(await this.newestWorkspaceApp(workspaceId, providerId));

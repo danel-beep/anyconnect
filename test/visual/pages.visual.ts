@@ -7,6 +7,7 @@ import { statusIncidents } from '../../src/db/schema.js';
 import { MemoryMailer } from '../../src/mail/mailer.js';
 import { FakeOidc } from '../fake-oidc.js';
 import { ADMIN, enableTotp, resetDatabase, startTestHub, TestBrowser, type TestHub } from '../helpers.js';
+import { growHeavyUser } from '../perf/heavy-user.js';
 import { SoftwareAuthenticator } from '../webauthn-authenticator.js';
 import {
   type A11yProblem,
@@ -211,6 +212,9 @@ async function seed(): Promise<void> {
     { kind: 'session', userId: admin.id, workspaceId: home!.id, scopes: [] },
     { name: 'Bank mail', when: 'mail', account: 'gmail:work', filter: { from: 'bank' }, do: 'check' },
   );
+  // `HEAVY_USER=1`: the owner as a heavy user (dozens of accounts, triggers, a team of twenty…), to
+  // check long lists and names by hand (docs/TESTING.md, «Тяжёлый пользователь»).
+  if (process.env.HEAVY_USER) await owner.inVault(hub.services, () => growHeavyUser(hub));
   personas.push({
     name: 'owner',
     cookies: owner.cookieEntries(),
