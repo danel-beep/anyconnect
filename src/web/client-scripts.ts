@@ -112,9 +112,11 @@ d.addEventListener('keydown',function(e){if(e.key!=='Escape')return;openMenus().
    data-filter-expand opens a <details> while searching (and restores it after), data-filter-hide hides a
    block (e.g. a short "popular" row), data-filter-count announces "{n} found" in a live region,
    data-filter-clear shows a clear button, data-filter-enter opens the first match on Enter. Escape
-   clears. Items inside a group switched off by category chips (data-chip-off) count as hidden. */
+   clears. Items inside a group switched off by category chips (data-chip-off) count as hidden.
+   A field inside a live block (data-live-keep) keeps its words when the block refreshes: the new
+   content is set up again (initFilters) and filtered at once. */
 function shown(el){return !el.hidden&&!(el.closest&&el.closest('[data-chip-off]'))}
-$$('[data-filter]').forEach(function(input){var box=d.querySelector(input.getAttribute('data-filter'));if(!box)return;
+function initFilters(root){$$('[data-filter]',root).forEach(function(input){if(input.filterOn)return;input.filterOn=true;var box=d.querySelector(input.getAttribute('data-filter'));if(!box)return;
 function sel(a){var v=input.getAttribute(a);return v?d.querySelector(v):null}
 var expand=sel('data-filter-expand'),hide=sel('data-filter-hide'),count=sel('data-filter-count'),clear=sel('data-filter-clear'),wasOpen=null;
 function run(){var q=input.value.trim().toLowerCase(),words=q?q.split(/\\s+/):[];
@@ -131,7 +133,9 @@ function changed(){box.dispatchEvent(new Event('filtering'));run()}
 input.addEventListener('input',changed);box.addEventListener('chips',run);
 if(clear)clear.addEventListener('click',function(){input.value='';changed();input.focus()});
 input.addEventListener('keydown',function(e){if(e.key==='Escape'&&input.value){e.preventDefault();input.value='';changed()}
-if(e.key==='Enter'&&input.hasAttribute('data-filter-enter')){e.preventDefault();var first=$$('[data-search]',box).filter(shown).map(function(el){return el.querySelector('a.stretch')}).filter(Boolean)[0];if(first)first.click()}})});
+if(e.key==='Enter'&&input.hasAttribute('data-filter-enter')){e.preventDefault();var first=$$('[data-search]',box).filter(shown).map(function(el){return el.querySelector('a.stretch')}).filter(Boolean)[0];if(first)first.click()}});
+if(input.value)run()})}
+initFilters(d);
 
 /* Category chips: show one category of a list (data-chips="#list", buttons data-chip="<group>", "" for all).
    A row wider than its bar scrolls sideways (touch, trackpad) with arrow buttons at the edges
@@ -194,6 +198,7 @@ localTimes(d);
    what the user changed on it (an open menu, a picked tab) never counts as news and is not reset.
    Keyboard focus on a link or button inside stays on the same link or button in the new content (or on the
    block, if it is gone), and the block's data-live-summary lines that are new are read out by screen readers.
+   A field marked data-live-keep (a list filter) never holds a refresh back and keeps its value through it.
    A block with unsaved edits (a field that differs from what the server sent) is never replaced: when what
    it edits changed elsewhere (its revision field differs) its data-stale-note shows, and when the page
    answers 410 (deleted elsewhere) every data-gone-note does. Saving is checked on the server anyway. */
@@ -204,14 +209,15 @@ function sig(el){var f=el.closest('form');return [el.tagName,el.getAttribute('hr
 function summaries(el){return $$('[data-live-summary]',el).map(function(x){return x.textContent.replace(/\\s+/g,' ').trim()})}
 function edited(x){var k=x.type;if(k==='hidden'||k==='submit'||k==='button')return false;if(k==='checkbox'||k==='radio')return x.checked!==x.defaultChecked;
 if(x.tagName==='SELECT'){var o=$$('option',x),def=o.filter(function(y){return y.defaultSelected});return x.multiple?o.some(function(y){return y.selected!==y.defaultSelected}):x.selectedIndex!==(def.length?o.indexOf(def[def.length-1]):0)}return x.value!==x.defaultValue}
-function dirty(b){return $$('input,select,textarea',b).some(edited)}
+function dirty(b){return $$('input,select,textarea',b).some(function(x){return !x.hasAttribute('data-live-keep')&&edited(x)})}
 function revs(el){return $$('input[name="revision"]',el).map(function(x){return x.value}).join(',')}
 function show(el,sel){$$(sel,el).forEach(function(n){if(n.hidden){n.hidden=false;say(n.textContent)}})}
 function swap(html){var next=new DOMParser().parseFromString(html,'text/html');
 $$('[data-poll][id]').forEach(function(b){var fresh=next.getElementById(b.id);if(!fresh||fresh.innerHTML===last[b.id])return;if(dirty(b)){if(revs(fresh)!==revs(b))show(b,'[data-stale-note]');return}
 var a=d.activeElement;if(a&&b.contains(a)&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))return;if(b.querySelector('details[data-menu][open]'))return;
 var had=summaries(b),focused=a&&a!==b&&b.contains(a)?{id:a.id,sig:sig(a)}:null;
-var open=$$('details[id]',b).map(function(x){return [x.id,x.open]});b.innerHTML=last[b.id]=fresh.innerHTML;localTimes(b);open.forEach(function(o){var x=d.getElementById(o[0]);if(x)x.open=o[1]});
+var open=$$('details[id]',b).map(function(x){return [x.id,x.open]}),kept=$$('[data-live-keep][id]',b).map(function(x){return [x.id,x.value]});
+b.innerHTML=last[b.id]=fresh.innerHTML;kept.forEach(function(k){var x=d.getElementById(k[0]);if(x)x.value=k[1]});localTimes(b);initFilters(b);open.forEach(function(o){var x=d.getElementById(o[0]);if(x)x.open=o[1]});
 if(focused){var to=(focused.id&&d.getElementById(focused.id))||$$('a[href],button,summary,[tabindex]',b).filter(function(x){return sig(x)===focused.sig})[0];if(!to||!b.contains(to)){to=b;b.tabIndex=-1}to.focus({preventScroll:true})}
 say(summaries(b).filter(function(x){return had.indexOf(x)<0}).join('. '))})}
 function tick(){if(busy||d.hidden)return;busy=true;fetch(location.pathname+location.search,{credentials:'same-origin',headers:{'x-live-update':'1'}}).then(function(r){if(r.status===410)show(d,'[data-gone-note]');return r.ok&&!r.redirected?r.text():null}).then(function(html){busy=false;if(html)swap(html)},function(){busy=false})}

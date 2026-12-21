@@ -17,6 +17,8 @@ export const THEME_TOKENS = [
   'accent-text',
   'accent-ink',
   'danger',
+  /** Text on a `danger` fill (a count of problems). */
+  'danger-text',
   'danger-soft',
   'ok',
   'ok-soft',
@@ -47,6 +49,7 @@ export const THEMES = {
     /** Orange tint behind accent-ink text (badges, highlights). */
     'accent-soft': '#fff0e5',
     danger: '#c62828',
+    'danger-text': '#ffffff',
     'danger-soft': '#fdeeee',
     ok: '#1f7a4a',
     'ok-soft': '#e7f4ec',
@@ -69,6 +72,7 @@ export const THEMES = {
     'accent-ink': '#ff9a5c',
     'accent-soft': '#3b2a20',
     danger: '#ff7070',
+    'danger-text': '#1c1c1e',
     'danger-soft': '#3d2627',
     ok: '#5cc98a',
     'ok-soft': '#213429',
@@ -90,6 +94,7 @@ export const TEXT_PAIRS: ReadonlyArray<readonly [ThemeToken, ThemeToken]> = [
   ['accent-ink', 'bg'],
   ['accent-ink', 'card'],
   ['danger', 'card'],
+  ['danger-text', 'danger'],
   ['ok', 'card'],
   ['text', 'bg-subtle'],
   ['muted', 'bg-subtle'],

@@ -28,6 +28,7 @@ import { newId } from '../lib/ids.js';
 import { boundFetch, type NetworkPolicy } from '../lib/network.js';
 import { checkRevision, nextRevision, untilWritten } from '../lib/revisions.js';
 import { slugify } from '../lib/slug.js';
+import { SEALED_KEY_PREFIX } from '../lib/vault.js';
 import { type AccountKeyring, oauthTokensContext } from './account-keys.js';
 import type { FileStore } from './files.js';
 import type { TokenManager } from './oauth-tokens.js';
@@ -223,6 +224,25 @@ export class AccountService {
       .from(accounts)
       .where(eq(accounts.workspaceId, workspaceId))
       .orderBy(asc(accounts.connectorId), asc(accounts.createdAt));
+  }
+
+  /**
+   * What the dashboard menu shows of a workspace's accounts, counted in the database (every page
+   * asks, and a workspace may have many): how many switched-on accounts need a fix, and whether any
+   * is sealed in a vault.
+   */
+  async attention(workspaceId: string): Promise<{ broken: number; sealed: boolean }> {
+    const [row] = await this.db
+      .select({
+        broken:
+          sql<number>`count(*) filter (where ${accounts.enabled} and ${accounts.status} <> 'active')`.mapWith(
+            Number,
+          ),
+        sealed: sql<boolean>`coalesce(bool_or(${accounts.dataKeyEncrypted} like ${`${SEALED_KEY_PREFIX}%`}), false)`,
+      })
+      .from(accounts)
+      .where(eq(accounts.workspaceId, workspaceId));
+    return { broken: row?.broken ?? 0, sealed: row?.sealed ?? false };
   }
 
   async get(workspaceId: string, accountId: string): Promise<AccountRow> {

@@ -271,4 +271,116 @@ describe('live updates', () => {
       .toBe(true);
     await again.context.close();
   }, 45_000);
+
+  it('keeps the words in a list filter through a refresh and filters the new rows too', async () => {
+    const s = hub.services;
+    await s.entitlements.setPlan(principal.workspaceId, 'unlimited');
+    for (const name of ['Support', 'Billing', 'Sales US', 'Legal', 'Press', 'Jobs', 'Partners'])
+      await s.accounts.create(principal.workspaceId, {
+        connectorId: 'inbox',
+        name: name.toLowerCase().replace(' ', '-'),
+        label: name,
+      });
+    const { page, context } = await openPage('/app/services');
+    const rows = () =>
+      page
+        .locator('#acc-list .acc')
+        .evaluateAll((els) => els.filter((e) => !e.closest('[hidden]')).map((e) => e.id));
+    const visibleLabels = () =>
+      page
+        .locator('#acc-list .acc .acc-link')
+        .evaluateAll((els) => els.filter((e) => !e.closest('[hidden]')).map((e) => e.textContent?.trim()));
+    await page.locator('#acc-q').fill('sales');
+    await expect(visibleLabels()).resolves.toEqual(['Sales US']);
+
+    // An account connected elsewhere while the list is filtered: the words stay and still apply.
+    await s.accounts.create(principal.workspaceId, {
+      connectorId: 'inbox',
+      name: 'sales-eu',
+      label: 'Sales EU',
+    });
+    await s.accounts.create(principal.workspaceId, {
+      connectorId: 'inbox',
+      name: 'archive',
+      label: 'Archive',
+    });
+    await page.locator('h1').click();
+    await refreshNow(page);
+    await expect
+      .poll(async () => (await visibleLabels()).sort(), { timeout: 15_000 })
+      .toEqual(['Sales EU', 'Sales US']);
+    await expect(page.locator('#acc-q').inputValue()).resolves.toBe('sales');
+    // Clearing the field shows them all again, the one added meanwhile included.
+    await page.locator('#acc-q-clear').click();
+    await expect.poll(async () => (await rows()).length).toBeGreaterThanOrEqual(10);
+    await expect(visibleLabels()).resolves.toContain('Archive');
+    await context.close();
+  }, 45_000);
+
+  it('asks once per tick however often the AI acts, and does not grow in memory', async () => {
+    const s = hub.services;
+    await s.accounts.create(principal.workspaceId, {
+      connectorId: 'demo',
+      name: 'loop',
+      label: 'Loop',
+      credentials: { secret: 'demo-secret' },
+    });
+    const context = await browser.newContext();
+    const url = new URL(hub.baseUrl);
+    await context.addCookies(
+      cookies.map(([name, value]) => ({ name, value, domain: url.hostname, path: '/' })),
+    );
+    const page = await context.newPage();
+    // The page's clock is ours: each "10 seconds" below is one tick of the live refresh.
+    await page.clock.install();
+    await page.goto(`${hub.baseUrl}/app`);
+    let refreshes = 0;
+    page.on('request', (r) => {
+      if (r.headers()['x-live-update']) refreshes++;
+    });
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Performance.enable');
+    const measure = async () => {
+      await cdp.send('HeapProfiler.collectGarbage');
+      const { metrics } = await cdp.send('Performance.getMetrics');
+      const metric = (name: string) => metrics.find((m) => m.name === name)?.value ?? 0;
+      return {
+        heap: metric('JSHeapUsedSize'),
+        nodes: metric('Nodes'),
+        listeners: metric('JSEventListeners'),
+      };
+    };
+    const tick = async (burst: number) => {
+      // A burst of calls between two ticks, as an AI app working through a task makes them.
+      for (let i = 0; i < burst; i++) await call('demo_echo', { account: 'loop', text: `step ${i}` });
+      const answered = page.waitForResponse((r) => Boolean(r.request().headers()['x-live-update']));
+      await page.clock.runFor(10_000);
+      await (await answered).text();
+      await page.waitForTimeout(50);
+    };
+
+    for (let i = 0; i < 5; i++) await tick(5);
+    // Counts the refreshes that brought news (the blocks were replaced), so the numbers below are
+    // about pages that really changed.
+    await page.evaluate(() => {
+      const w = globalThis as any;
+      w.swaps = 0;
+      new w.MutationObserver(() => w.swaps++).observe(w.document.getElementById('overview-lists'), {
+        childList: true,
+      });
+    });
+    const start = await measure();
+    refreshes = 0;
+    for (let i = 0; i < 25; i++) await tick(5);
+    const end = await measure();
+
+    // One request per tick: busy ticks are skipped, never stacked up.
+    expect(refreshes).toBe(25);
+    await expect(page.evaluate(() => (globalThis as any).swaps)).resolves.toBeGreaterThan(5);
+    // Swapped blocks leave nothing behind: the page stays the same size and keeps no old content.
+    expect(end.nodes).toBeLessThan(start.nodes * 1.2 + 50);
+    expect(end.listeners).toBeLessThanOrEqual(start.listeners + 5);
+    expect(end.heap - start.heap).toBeLessThan(2_000_000);
+    await context.close();
+  }, 90_000);
 });

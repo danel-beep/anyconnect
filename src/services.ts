@@ -15,7 +15,7 @@ import { describeFileArguments } from './connectors/file-input.js';
 import { type BuiltinDeps, createBuiltinRegistry } from './connectors/index.js';
 import type { MessagingPort } from './connectors/messaging.js';
 import type { ConnectorRegistry } from './connectors/registry.js';
-import { actionText, connectorText } from './connectors/sdk.js';
+import { actionText, type ConnectorDefinition, connectorText } from './connectors/sdk.js';
 import { AccountAlerts } from './core/account-alerts.js';
 import { AccountKeyring } from './core/account-keys.js';
 import { AccountService } from './core/accounts.js';
@@ -83,7 +83,7 @@ import { KeyRotation } from './ops/key-rotation.js';
 import { AiAppService } from './security/apps.js';
 import { UserSecurityTools, WorkspaceAppTools, WorkspaceProfileTools } from './security/assistant.js';
 import { AiClientService } from './security/clients.js';
-import { ConfirmationCenter, type DescribeCall } from './security/confirmations.js';
+import { ConfirmationCenter, type DescribeCalls } from './security/confirmations.js';
 import { isTeamAdmin } from './security/members.js';
 import { NotificationChannels } from './security/notifications.js';
 import { TelegramOwnerNotifier } from './security/owner-notifier.js';
@@ -513,26 +513,42 @@ export function createServices(
         ...(overrides.telegramFetch ? { fetch: overrides.telegramFetch } : {}),
       })
     : undefined;
-  const describeCall: DescribeCall = async (row, locale) => {
-    const [connector, account, client] = await Promise.all([
-      row.connectorId === SETUP_CONNECTOR.id
-        ? SETUP_CONNECTOR
-        : connectors.get(row.workspaceId, row.connectorId),
-      row.accountId ? accounts.get(row.workspaceId, row.accountId).catch(() => undefined) : undefined,
-      row.principal.aiClientId
-        ? aiClients.get(row.workspaceId, row.principal.aiClientId).catch(() => undefined)
-        : undefined,
+  const describeCalls: DescribeCalls = async (rows, locale) => {
+    // What the calls name, read once for the whole list (a page of confirmations is one read each).
+    const [accountRows, clientRows] = await Promise.all([
+      accounts.byIds([...new Set(rows.flatMap((r) => (r.accountId ? [r.accountId] : [])))]),
+      aiClients.byIds(rows.flatMap((r) => (r.principal.aiClientId ? [r.principal.aiClientId] : []))),
     ]);
-    const action = connector?.actions.find((a) => a.name === row.action);
-    return {
-      service: connector ? connectorText(connector, locale).name : row.connectorId,
-      action: connector && action ? actionText(connector, action, locale).title : row.action,
-      account: account ? `${account.label} (${account.name})` : (row.accountId ?? 'settings'),
-      client: client?.name ?? (row.principal.kind === 'api_token' ? 'API token' : 'AI app'),
-      risk: row.risk,
-      reason: row.reason ?? undefined,
-      arguments: await describeFileArguments(pendingCalls.args(row), files.forWorkspace(row.workspaceId)),
+    // Only what belongs to the call's own workspace counts.
+    const account = (row: PendingCallRow) =>
+      accountRows.find((a) => a.id === row.accountId && a.workspaceId === row.workspaceId);
+    const client = (row: PendingCallRow) =>
+      clientRows.find((c) => c.id === row.principal.aiClientId && c.workspaceId === row.workspaceId);
+    const connectorsByKey = new Map<string, Promise<ConnectorDefinition | undefined>>();
+    const connectorOf = (row: PendingCallRow) => {
+      if (row.connectorId === SETUP_CONNECTOR.id) return Promise.resolve(SETUP_CONNECTOR);
+      const key = `${row.workspaceId}\n${row.connectorId}`;
+      if (!connectorsByKey.has(key))
+        connectorsByKey.set(key, connectors.get(row.workspaceId, row.connectorId));
+      return connectorsByKey.get(key)!;
     };
+    return Promise.all(
+      rows.map(async (row) => {
+        const connector = await connectorOf(row);
+        const action = connector?.actions.find((a) => a.name === row.action);
+        const named = account(row);
+        return {
+          service: connector ? connectorText(connector, locale).name : row.connectorId,
+          action: connector && action ? actionText(connector, action, locale).title : row.action,
+          account: named ? `${named.label} (${named.name})` : (row.accountId ?? 'settings'),
+          accountLabel: named?.label,
+          client: client(row)?.name ?? (row.principal.kind === 'api_token' ? 'API token' : 'AI app'),
+          risk: row.risk,
+          reason: row.reason ?? undefined,
+          arguments: await describeFileArguments(pendingCalls.args(row), files.forWorkspace(row.workspaceId)),
+        };
+      }),
+    );
   };
   // People who open the bot from an ad or a plain link get a short pitch and a tagged site link.
   const telegramLanding = telegramBot
@@ -550,7 +566,7 @@ export function createServices(
     channels: notificationChannels,
     bot: telegramBot,
     publicUrl: config.publicUrl,
-    describe: describeCall,
+    describe: describeCalls,
     t: translator,
     logger,
     ...(telegramLanding ? { onOtherStart: telegramLanding.handle } : {}),

@@ -108,8 +108,11 @@ export function checkLayout(boxesSelector: string): LayoutProblem[] {
       const control = parent.closest(CONTROL);
       const target = control && box.contains(control) ? control : parent;
       if (reported.has(target)) continue;
+      // Text its own element cuts off (a long name ending in an ellipsis) is drawn only within that
+      // element: measure the element.
+      const cut = ['hidden', 'clip'].includes(getComputedStyle(parent).overflowX);
       const rects =
-        target === parent
+        target === parent && !cut
           ? Array.from(
               (() => {
                 const range = document.createRange();

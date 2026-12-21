@@ -9,7 +9,19 @@ import {
 import { AppShell, Flash, PageHead, type SetupStep, SetupSteps, type ShellInfo } from './app.js';
 import type { Key } from './i18n.js';
 import type { PageCtx } from './page-context.js';
-import { AskAi, Fold, fmtAgo, fmtNumber, Hidden, Icon, LiveEditNotes, Meter, SectionHead } from './ui.js';
+import {
+  AskAi,
+  FILTER_FROM,
+  Fold,
+  fmtAgo,
+  fmtNumber,
+  Hidden,
+  Icon,
+  ListFilter,
+  LiveEditNotes,
+  Meter,
+  SectionHead,
+} from './ui.js';
 
 /**
  * Triggers in the dashboard (`/app/triggers`): the rules "when a message, an email or a calendar
@@ -97,11 +109,24 @@ const TriggerList: FC<{ ctx: PageCtx; view: TriggersView }> = ({ ctx, view }) =>
       <div class="card-head pad">
         <h2>{t('triggers.list')}</h2>
       </div>
-      <ul class="plain pad-x">
+      {view.triggers.length >= FILTER_FROM ? (
+        <ListFilter
+          t={t}
+          id="trigger-q"
+          target="#triggers"
+          label={t('triggers.find')}
+          empty={t('triggers.noMatch')}
+        />
+      ) : null}
+      <ul class="plain pad-x" id="triggers">
         {view.triggers.map((tr) => {
           const on = tr.enabled && !tr.paused;
           return (
-            <li class="trigger-row" id={`trigger-${tr.id}`}>
+            <li
+              class="trigger-row"
+              id={`trigger-${tr.id}`}
+              data-search={`${tr.name} ${tr.everyAccount ? '' : tr.accounts} ${filterText(ctx, tr.filter)}`}
+            >
               <span class="grow">
                 <strong>{tr.name}</strong>{' '}
                 {on ? (

@@ -14,6 +14,7 @@ import {
   CodeBlock,
   CopyField,
   CopyText,
+  FILTER_FROM,
   fmtAgo,
   fmtDate,
   fmtDay,
@@ -23,6 +24,7 @@ import {
   Icon,
   type IconName,
   initials,
+  ListFilter,
   LocalTime,
   Meter,
   Prefs,
@@ -1012,7 +1014,7 @@ const AccountRow: FC<{ ctx: PageCtx; a: AccountView }> = ({ ctx, a }) => {
   const base = `/app/accounts/${a.id}`;
   const broken = needsFix(a);
   return (
-    <div class="acc" id={`acc-${a.id}`}>
+    <div class="acc" id={`acc-${a.id}`} data-search={`${a.label} ${a.name} ${a.identity ?? ''} ${a.service}`}>
       <ServiceLogo icon={meta?.icon} glyph={meta?.glyph} name={a.service} />
       <div class="grow">
         <div class="title">
@@ -1233,17 +1235,26 @@ export const ServicesAppPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: Service
             ) : null}
           </div>
           {real.length === 0 ? <p class="muted pad-x">{t('app.services.none')}</p> : null}
+          {real.length >= FILTER_FROM ? (
+            <ListFilter
+              t={t}
+              id="acc-q"
+              target="#acc-list"
+              label={t('app.services.findAccount')}
+              empty={t('app.services.noAccountMatch')}
+            />
+          ) : null}
           {real.length || samples.length ? (
-            <div class="acc-list">
+            <div class="acc-list" id="acc-list">
               {groupByService(real).map(([service, accounts]) => (
-                <>
+                <div class="acc-set" data-filter-group="">
                   <div class="acc-group">
                     {service} <span class="muted">· {accounts.length}</span>
                   </div>
                   {accounts.map((a) => (
                     <AccountRow ctx={ctx} a={a} />
                   ))}
-                </>
+                </div>
               ))}
               <SampleAccounts ctx={ctx} accounts={samples} />
             </div>
