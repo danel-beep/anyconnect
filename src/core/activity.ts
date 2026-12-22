@@ -1,8 +1,8 @@
 import { and, count, desc, eq, exists, gte, inArray, isNotNull, lt, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
-import { toolCalls, workspaces } from '../db/schema.js';
+import { type auditEvents, toolCalls, workspaces } from '../db/schema.js';
 
-const DAY = 86_400_000;
+export const DAY = 86_400_000;
 
 export interface ActivitySummary {
   /** Calls per UTC day, oldest first, one entry for each of the last `days` days. */
@@ -21,6 +21,8 @@ export interface ActivityFilter {
   principalIds?: readonly string[] | undefined;
   /** Only calls to a connected account: not the hub's own setup tools, which have none. */
   onAccount?: boolean | undefined;
+  /** Only the calls of this person's AI apps and tokens (a team member's own part of the log). */
+  userId?: string | undefined;
 }
 
 /**
@@ -35,55 +37,62 @@ export interface ActivityRetention {
 }
 
 /**
+ * Deletes rows of a workspace log (`tool_calls`, `audit_events`) older than each workspace's
+ * retention. Only workspaces with rows past the shortest retention are looked up. One failing
+ * workspace does not stop the others; the failures are thrown together at the end.
+ *
+ * The candidates are found per workspace (one index probe each on `(workspace_id, created_at)`),
+ * not by reading the old part of the log: on a quiet day that part is most of the table.
+ */
+export async function pruneByRetention(
+  db: Db,
+  log: typeof toolCalls | typeof auditEvents,
+  retention: ActivityRetention,
+  now = new Date(),
+): Promise<{ workspaces: number }> {
+  const floor = new Date(now.getTime() - retention.minimumHistoryDays * DAY);
+  const candidates = await db
+    .select({ workspaceId: workspaces.id })
+    .from(workspaces)
+    .where(
+      exists(
+        db
+          .select({ one: sql`1` })
+          .from(log)
+          .where(and(eq(log.workspaceId, workspaces.id), lt(log.createdAt, floor))),
+      ),
+    );
+  const failures: unknown[] = [];
+  let pruned = 0;
+  for (const { workspaceId } of candidates) {
+    try {
+      const days = await retention.historyDays(workspaceId);
+      if (days === null) continue;
+      await db
+        .delete(log)
+        .where(
+          and(eq(log.workspaceId, workspaceId), lt(log.createdAt, new Date(now.getTime() - days * DAY))),
+        );
+      pruned++;
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length)
+    throw new AggregateError(failures, `Activity log pruning failed for ${failures.length} workspace(s)`);
+  return { workspaces: pruned };
+}
+
+/**
  * What the AI did in a workspace, for the dashboard: counts by day and by service over the
  * audit log (`tool_calls`). Only metadata is stored there, never arguments or results.
  */
 export class ActivityService {
   constructor(private readonly db: Db) {}
 
-  /**
-   * Deletes log entries older than each workspace's retention. Only workspaces with entries past
-   * the shortest retention are looked up. One failing workspace does not stop the others; the
-   * failures are thrown together at the end.
-   *
-   * The candidates are found per workspace (one index probe each), not by reading the old part of
-   * the log: on a quiet day that part is most of the table.
-   */
-  async prune(retention: ActivityRetention, now = new Date()): Promise<{ workspaces: number }> {
-    const floor = new Date(now.getTime() - retention.minimumHistoryDays * DAY);
-    const candidates = await this.db
-      .select({ workspaceId: workspaces.id })
-      .from(workspaces)
-      .where(
-        exists(
-          this.db
-            .select({ one: sql`1` })
-            .from(toolCalls)
-            .where(and(eq(toolCalls.workspaceId, workspaces.id), lt(toolCalls.createdAt, floor))),
-        ),
-      );
-    const failures: unknown[] = [];
-    let pruned = 0;
-    for (const { workspaceId } of candidates) {
-      try {
-        const days = await retention.historyDays(workspaceId);
-        if (days === null) continue;
-        await this.db
-          .delete(toolCalls)
-          .where(
-            and(
-              eq(toolCalls.workspaceId, workspaceId),
-              lt(toolCalls.createdAt, new Date(now.getTime() - days * DAY)),
-            ),
-          );
-        pruned++;
-      } catch (error) {
-        failures.push(error);
-      }
-    }
-    if (failures.length)
-      throw new AggregateError(failures, `Activity log pruning failed for ${failures.length} workspace(s)`);
-    return { workspaces: pruned };
+  /** Deletes log entries older than each workspace's retention (see {@link pruneByRetention}). */
+  prune(retention: ActivityRetention, now = new Date()): Promise<{ workspaces: number }> {
+    return pruneByRetention(this.db, toolCalls, retention, now);
   }
 
   async summary(workspaceId: string, days: number, now = new Date()): Promise<ActivitySummary> {
@@ -143,7 +152,8 @@ export class ActivityService {
     now = new Date(),
   ) {
     const conditions = [eq(toolCalls.workspaceId, workspaceId)];
-    const { accountId, connectorId, status, principalIds, onAccount } = opts.filter ?? {};
+    const { accountId, connectorId, status, principalIds, onAccount, userId } = opts.filter ?? {};
+    if (userId) conditions.push(eq(toolCalls.userId, userId));
     if (principalIds) {
       // An app that never connected has no calls (an empty IN list is not valid SQL).
       if (principalIds.length === 0) return [];

@@ -519,6 +519,11 @@ export const toolCalls = pgTable(
     toolName: text().notNull(),
     principalType: text().$type<'oauth' | 'api_token' | 'session' | 'automation'>().notNull(),
     principalId: text(),
+    /**
+     * The person whose AI app or token made the call: who did it in a team. Kept while they are a
+     * user; set null when they delete their profile (the team keeps the action, not the name).
+     */
+    userId: text().references(() => users.id, { onDelete: 'set null' }),
     clientId: text(),
     /** Hashed end-user id at the AI provider, when the client sends one (see `Principal.aiSubject`). */
     aiSubject: text(),
@@ -550,7 +555,38 @@ export const toolCalls = pgTable(
     ),
     index().on(t.accountId, t.createdAt),
     index().on(t.createdAt),
+    // A team member's own actions (the team's log for a member) and the profile deletion's set null.
+    index().on(t.userId, t.createdAt),
   ],
+);
+
+/**
+ * What people did in the panel and the REST API, apart from AI actions (those are `tool_calls`):
+ * sign-ins, setting changes, connected and removed accounts and apps, team invitations and
+ * members. One row per successful request (see `src/routes/audit-trail.ts`). Only the kind of
+ * change is stored, never what was typed: no names, addresses, arguments or tokens.
+ */
+export const auditEvents = pgTable(
+  'audit_events',
+  {
+    id: bigint({ mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    /** Where it happened: the team for team changes, else the person's own workspace. */
+    workspaceId: text()
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    /** Who did it; their events go with their profile. */
+    userId: text()
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** One of `AUDIT_EVENT_KINDS` (`src/core/audit-events.ts`). */
+    kind: text().notNull(),
+    /** `web` (the panel) or `api` (a personal access token). */
+    via: text().$type<'web' | 'api'>().notNull(),
+    /** How a sign-in was confirmed (RFC 8176 values: `pwd`, `otp`, `hwk`...), for sign-ins only. */
+    methods: text().array(),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.workspaceId, t.createdAt), index().on(t.userId, t.createdAt), index().on(t.createdAt)],
 );
 
 /**
@@ -699,6 +735,8 @@ export interface PendingCallPrincipal {
   scopes: string[];
   clientId?: string;
   credentialId?: string;
+  /** Hashed end-user id at the AI provider (see `Principal.aiSubject`), for the activity log. */
+  aiSubject?: string;
   aiClientId?: string;
   personaId?: string;
   /** A team's shared connection (see `Principal.shared`). */

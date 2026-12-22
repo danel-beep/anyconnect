@@ -48,6 +48,7 @@ import {
 import { restrictionsFor } from './client-policies.js';
 import { searchTools } from './discovery.js';
 import {
+  type AuditRecord,
   type CallContext,
   type ExecuteOptions,
   Executor,
@@ -364,9 +365,18 @@ export class Hub {
   async runApproved(
     principal: Principal,
     /** `accountId` null: a setup tool acting on the workspace. */
-    target: { toolName: string; connectorId: string; action: string; accountId: string | null },
+    target: {
+      toolName: string;
+      connectorId: string;
+      action: string;
+      accountId: string | null;
+      /** Where the user approved it; null: it only waited out its undo window. */
+      decidedVia?: string | null;
+    },
     args: Record<string, unknown>,
   ): Promise<ExecResult> {
+    // The run is the action's entry in the log: "confirmed" when the user said yes to it.
+    const audit = target.decidedVia ? { outcome: 'confirmed' } : {};
     try {
       const catalog = await this.getCatalog(principal);
       if (target.accountId === null) {
@@ -379,7 +389,7 @@ export class Hub {
         if (!tool) {
           return errorResult('This action is no longer available, so nothing was done.', 'permission');
         }
-        const outcome = await this.runWorkspaceTool(principal, catalog, tool, args, {}, true);
+        const outcome = await this.runWorkspaceTool(principal, catalog, tool, args, {}, true, audit);
         return 'rejected' in outcome ? outcome.rejected : outcome.result;
       }
       const candidates = catalog.tools.filter(
@@ -411,7 +421,7 @@ export class Hub {
         interaction: undefined,
       });
       if ('rejected' in unit) return unit.rejected;
-      return await this.executor.execute({ ...unit.call, preApproved: true });
+      return await this.executor.execute({ ...unit.call, preApproved: true, audit });
     } catch (error) {
       return this.toErrorResult(error, target.toolName);
     }
@@ -871,6 +881,8 @@ export class Hub {
     options: CallOptions,
     /** The user already approved this call (see `runApproved`). */
     preApproved = false,
+    /** What the log should say about the call from the start (see `runApproved`). */
+    audit: AuditRecord = {},
   ): Promise<{ result: ExecResult } | { rejected: ExecResult }> {
     if (tool.target.kind !== 'workspace') throw new Error('not a workspace tool');
     const setup = this.deps.setup;
@@ -914,7 +926,7 @@ export class Hub {
       signal,
       startedAt: now,
       deadline: now + this.deps.toolTimeoutMs,
-      audit: {},
+      audit: { ...audit },
       locals: {},
       ...(options.interaction ? { interaction: options.interaction } : {}),
       ...(preApproved ? { preApproved } : {}),

@@ -24,6 +24,7 @@ import type { Translate } from '../web/i18n.js';
 import { ErrorPage } from '../web/pages.js';
 import { classifyProblem } from '../web/problems.js';
 import type { SessionUser } from '../web/sessions.js';
+import { audited, auditIn, skipAudit } from './audit-trail.js';
 import { type AppContext, type AppEnv, bodyParams, currentUser } from './context.js';
 import { renderInApp } from './page-helpers.js';
 
@@ -55,7 +56,7 @@ export function connectRoutes() {
     return c.json(hubClientMetadata(s.config.publicUrl, s.connect.redirectUri));
   });
 
-  app.get('/connect/callback', async (c) => {
+  app.get('/connect/callback', audited('account.connect'), async (c) => {
     const s = c.get('services');
     const user = await currentUser(c);
     if (!user) {
@@ -68,6 +69,7 @@ export function connectRoutes() {
       error: c.req.query('error'),
       errorDescription: c.req.query('error_description'),
     });
+    auditIn(c, result.account.workspaceId);
     const connector = await s.connectors.get(result.account.workspaceId, result.account.connectorId);
     const identity =
       typeof result.account.metadata.identity === 'string' ? result.account.metadata.identity : undefined;
@@ -166,7 +168,7 @@ export function connectRoutes() {
   });
 
   /** The form post: creates the account (or updates a reconnected one) and checks it. */
-  app.post('/connect/:connectorId', async (c) => {
+  app.post('/connect/:connectorId', audited('account.connect'), async (c) => {
     const s = c.get('services');
     const t = c.get('t');
     const user = await currentUser(c);
@@ -177,6 +179,7 @@ export function connectRoutes() {
       return c.html(<ErrorPage t={t} lang={c.get('locale')} message={t('error.csrf')} />, 403);
     }
     const { workspace, owner } = await connectTarget(c, user, (key) => form[key] || undefined);
+    auditIn(c, workspace.id);
     const connector = await s.connectors.get(workspace.id, c.req.param('connectorId'));
     if (!connector) throw badRequest(`Unknown service "${c.req.param('connectorId')}"`);
     const gap = await s.admin.setupGap(connector);
@@ -337,6 +340,8 @@ function unavailable(
   connector: ConnectorDefinition,
   why: { reason: 'oauth' } | { reason: 'setup'; env: string[] },
 ) {
+  // Nothing was connected.
+  skipAudit(c);
   const s = c.get('services');
   const lang = c.get('locale');
   return renderInApp(

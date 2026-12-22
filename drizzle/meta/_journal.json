@@ -267,6 +267,13 @@
       "when": 1797639437138,
       "tag": "0037_key_rotations",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797898578531,
+      "tag": "0038_audit_events",
+      "breakpoints": true
     }
   ]
 }

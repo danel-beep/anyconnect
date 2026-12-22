@@ -134,6 +134,13 @@ export async function seedScale(pool: pg.Pool, profile: ScaleProfile): Promise<v
        from generate_series(1, ${p.users * p.toolCallsPerUser}) i,
             lateral (select 1 + floor(power(random(), 2) * ${p.users})::int as u,
                             1 + (i % least(3, ${p.accountsPerUser})) as k) pick`,
+    // Sign-ins and changes: a few a day per person (most of them sign-ins).
+    `insert into audit_events (workspace_id, user_id, kind, via, methods, created_at)
+       select 'w' || lpad(n::text, 5, '0'), 'u' || lpad(n::text, 5, '0'),
+              case when k % 4 = 0 then 'settings.change' else 'signin' end, 'web',
+              case when k % 4 = 0 then null else array['pwd','otp'] end,
+              now() - (random() * interval '${span}')
+       from generate_series(1, ${p.users}) n, generate_series(1, ${p.days * 2}) k`,
     `insert into usage_counters (workspace_id, day, caller, connector_id, action, calls, errors)
        select 'w' || lpad(n::text, 5, '0'), (current_date - d), 'oauth:c' || (1 + (n + d) % 3), c, 'search',
               1 + (n * d) % 60, (n * d) % 3

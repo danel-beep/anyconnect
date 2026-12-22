@@ -17,6 +17,7 @@ import {
   type TriggerFormValues,
   TriggersPage,
 } from '../web/triggers.js';
+import { audited } from './audit-trail.js';
 import type { AppContext, AppEnv } from './context.js';
 import { type AppAuth, appAction, appPage, pageCtx, setFlash, shellInfo, takeFlash } from './page-helpers.js';
 
@@ -293,6 +294,7 @@ export function triggerRoutes() {
 
   app.post(
     '/app/triggers',
+    audited('trigger.change'),
     appAction('/app/triggers', async (c, auth, form) => {
       let input: ReturnType<typeof triggerInput>;
       try {
@@ -366,6 +368,7 @@ export function triggerRoutes() {
 
   app.post(
     '/app/triggers/:id',
+    audited('trigger.change'),
     appAction(
       (_form, c) => `/app/triggers/${encodeURIComponent(c.req.param('id') ?? '')}`,
       async (c, auth, form) => {
@@ -420,6 +423,7 @@ export function triggerRoutes() {
 
   app.post(
     '/app/triggers/:id/toggle',
+    audited('trigger.change'),
     appAction(
       '/app/triggers',
       async (c, auth, form) => {
@@ -436,6 +440,7 @@ export function triggerRoutes() {
 
   app.post(
     '/app/triggers/:id/delete',
+    audited('trigger.change'),
     appAction(
       '/app/triggers',
       async (c, auth) => {
@@ -486,6 +491,7 @@ export function triggerRoutes() {
 
   app.post(
     '/app/ai',
+    audited('ai_key.change'),
     appAction('/app/ai', async (c, auth, form) => {
       const input = KeyForm.parse(form);
       await c.get('services').triggers.keys.create(auth.workspace.id, {
@@ -504,6 +510,7 @@ export function triggerRoutes() {
 
   app.post(
     '/app/ai/:id',
+    audited('ai_key.change'),
     appAction('/app/ai', async (c, auth, form) => {
       const model = z.string().trim().max(100).default('').parse(form.model);
       await c
@@ -521,6 +528,7 @@ export function triggerRoutes() {
 
   app.post(
     '/app/ai/:id/delete',
+    audited('ai_key.change'),
     appAction(
       '/app/ai',
       async (c, auth) => {

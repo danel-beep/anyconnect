@@ -3,7 +3,11 @@ import { PLANS } from '../billing/plans.js';
 import type { MemberRole, ShareLevel, TeamBillingMode } from '../db/schema.js';
 import {
   AppShell,
+  CallsTable,
+  type CallView,
   ConnectAiCard,
+  EventsTable,
+  type EventView,
   Flash,
   PageHead,
   SetupSteps,
@@ -247,6 +251,11 @@ export const TeamPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: TeamPageView }
         title={view.team.name}
         sub={`${roleText(t, view.me.role)} · ${t('team.list.members', { n: view.members.length })}`}
         crumbs={<a href="/app/teams">{t('app.nav.teams')}</a>}
+        actions={
+          <a class="btn" href={`${base}/activity`}>
+            <Icon name="activity" /> {t('team.activity.link')}
+          </a>
+        }
       />
       <Flash flash={view.flash} />
 
@@ -857,3 +866,131 @@ export const InvitePage: FC<{ t: Translate; lang: string; view?: InviteView | un
     </div>
   </Layout>
 );
+
+export interface TeamActivityView {
+  team: { name: string; slug: string };
+  /** An admin sees everyone's part of the log; a member only their own. */
+  admin: boolean;
+  calls: CallView[];
+  events: EventView[];
+  members: { userId: string; name: string }[];
+  /** The member the log is narrowed to (admins only). */
+  member?: string | undefined;
+  errors: boolean;
+  historyDays: number | null;
+  more?: string | undefined;
+  eventsMore?: string | undefined;
+  /** An older page is shown: the way back to the newest rows. */
+  newest?: string | undefined;
+}
+
+/** `/app/team/:slug/activity`: the team's activity log (AI actions, then changes in the team). */
+export const TeamActivityPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: TeamActivityView }> = ({
+  ctx,
+  shell,
+  view,
+}) => {
+  const { t } = ctx;
+  const base = `/app/team/${view.team.slug}`;
+  const filtered = Boolean(view.member || view.errors);
+  return (
+    <AppShell
+      ctx={ctx}
+      shell={shell}
+      section="teams"
+      title={`${t('team.activity.title')} · ${view.team.name}`}
+    >
+      <PageHead
+        title={t('team.activity.title')}
+        sub={t(view.admin ? 'team.activity.sub' : 'team.activity.subMine')}
+        crumbs={
+          <>
+            <a href="/app/teams">{t('app.nav.teams')}</a> / <a href={base}>{view.team.name}</a>
+          </>
+        }
+      />
+      <div class="card flush" id="log">
+        <div class="card-head pad">
+          <div>
+            <h2>{t('team.activity.calls')}</h2>
+            <p class="small muted">
+              {t(view.admin ? 'team.activity.callsText' : 'team.activity.callsTextMine')}
+            </p>
+          </div>
+          <span class="small muted">
+            {view.historyDays ? t('app.activity.kept', { n: view.historyDays }) : null}
+          </span>
+        </div>
+        <form method="get" action={`${base}/activity#log`} class="log-filters pad-x" data-autosubmit>
+          {view.admin ? (
+            <>
+              <label class="sr-only" for="f-member">
+                {t('team.activity.filterMember')}
+              </label>
+              <select id="f-member" name="member">
+                <option value="">{t('team.activity.allMembers')}</option>
+                {view.members.map((m) => (
+                  <option value={m.userId} selected={view.member === m.userId}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </>
+          ) : null}
+          <label class="check">
+            <input type="checkbox" name="status" value="error" checked={view.errors} />{' '}
+            {t('app.activity.errorsOnly')}
+          </label>
+          <button type="submit" class="sm">
+            {t('app.activity.apply')}
+          </button>
+          {filtered ? (
+            <a class="small" href={`${base}/activity#log`}>
+              {t('app.activity.reset')}
+            </a>
+          ) : null}
+        </form>
+        <CallsTable
+          ctx={ctx}
+          calls={view.calls}
+          empty={t(filtered ? 'app.activity.noneFiltered' : 'team.activity.none')}
+          withMember={view.admin}
+          withClient
+        />
+        {view.more || view.newest ? (
+          <div class="actions start pad-x">
+            {view.newest ? (
+              <a class="btn sm" href={view.newest}>
+                {t('app.activity.newest')}
+              </a>
+            ) : null}
+            {view.more ? (
+              <a class="btn sm" href={view.more}>
+                {t('app.activity.more')}
+              </a>
+            ) : null}
+          </div>
+        ) : null}
+        <p class="hint pad-x">
+          <Icon name="lock" /> {t('app.activity.privacy')}
+        </p>
+      </div>
+      <div class="card flush" id="changes">
+        <div class="card-head pad">
+          <div>
+            <h2>{t('team.activity.events')}</h2>
+            <p class="small muted">{t('team.activity.eventsText')}</p>
+          </div>
+        </div>
+        <EventsTable ctx={ctx} events={view.events} empty={t('app.events.none')} withWho={view.admin} />
+        {view.eventsMore ? (
+          <div class="actions start pad-x">
+            <a class="btn sm" href={view.eventsMore}>
+              {t('app.events.more')}
+            </a>
+          </div>
+        ) : null}
+      </div>
+    </AppShell>
+  );
+};

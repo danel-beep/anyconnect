@@ -8,6 +8,7 @@ import type { PendingCallRow } from '../security/pending-calls.js';
 import { ACCESS_LEVELS, CONFIRM_IN, CONFIRM_LEVELS, DEFAULT_SECURITY } from '../security/policy.js';
 import { toRuleView } from '../security/policy-service.js';
 import { json, principal } from './api-helpers.js';
+import { audited } from './audit-trail.js';
 import type { AppEnv } from './context.js';
 
 async function pendingCallJson(s: AppEnv['Variables']['services'], row: PendingCallRow) {
@@ -43,7 +44,7 @@ export function securityRoutes(api: Hono<AppEnv>) {
     return c.json({ ...DEFAULT_SECURITY, ...workspace.settings.security });
   });
 
-  api.patch('/security', async (c) => {
+  api.patch('/security', audited('settings.change'), async (c) => {
     const s = c.get('services');
     const p = principal(c);
     const body = await json(
@@ -64,7 +65,7 @@ export function securityRoutes(api: Hono<AppEnv>) {
     return c.json(rows.map(toAiClientView));
   });
 
-  api.patch('/clients/:id', async (c) => {
+  api.patch('/clients/:id', audited('ai_app.change'), async (c) => {
     const body = await json(c, z.object({ name: z.string().trim().min(1).max(100) }));
     const row = await c
       .get('services')
@@ -74,7 +75,7 @@ export function securityRoutes(api: Hono<AppEnv>) {
 
   // Like the dashboard: an app still signed in must be disconnected first. Removing only the client
   // would leave its sign-ins and tokens working, no longer listed under any app.
-  api.delete('/clients/:id', async (c) => {
+  api.delete('/clients/:id', audited('ai_app.disconnect'), async (c) => {
     await c.get('services').aiApps.forget(principal(c).workspaceId, c.req.param('id'));
     return c.body(null, 204);
   });
@@ -86,7 +87,7 @@ export function securityRoutes(api: Hono<AppEnv>) {
     return c.json(rows.map((row) => s.personas.toView(row)));
   });
 
-  api.post('/personas', async (c) => {
+  api.post('/personas', audited('rules.change'), async (c) => {
     const s = c.get('services');
     const body = await json(c, z.record(z.string(), z.unknown()));
     const row = await s.personas.create(principal(c).workspaceId, body as never);
@@ -98,14 +99,14 @@ export function securityRoutes(api: Hono<AppEnv>) {
     return c.json(s.personas.toView(await s.personas.get(principal(c).workspaceId, c.req.param('id'))));
   });
 
-  api.patch('/personas/:id', async (c) => {
+  api.patch('/personas/:id', audited('rules.change'), async (c) => {
     const s = c.get('services');
     const body = await json(c, z.record(z.string(), z.unknown()));
     const row = await s.personas.update(principal(c).workspaceId, c.req.param('id'), body as never);
     return c.json(s.personas.toView(row));
   });
 
-  api.delete('/personas/:id', async (c) => {
+  api.delete('/personas/:id', audited('rules.change'), async (c) => {
     await c.get('services').personas.delete(principal(c).workspaceId, c.req.param('id'));
     return c.body(null, 204);
   });
@@ -116,13 +117,13 @@ export function securityRoutes(api: Hono<AppEnv>) {
     return c.json(rows.map(toRuleView));
   });
 
-  api.post('/rules', async (c) => {
+  api.post('/rules', audited('rules.change'), async (c) => {
     const body = await json(c, z.record(z.string(), z.unknown()));
     const row = await c.get('services').policies.createRule(principal(c).workspaceId, body as never);
     return c.json(toRuleView(row), 201);
   });
 
-  api.put('/rules/:id', async (c) => {
+  api.put('/rules/:id', audited('rules.change'), async (c) => {
     const body = await json(c, z.record(z.string(), z.unknown()));
     const row = await c
       .get('services')
@@ -130,7 +131,7 @@ export function securityRoutes(api: Hono<AppEnv>) {
     return c.json(toRuleView(row));
   });
 
-  api.delete('/rules/:id', async (c) => {
+  api.delete('/rules/:id', audited('rules.change'), async (c) => {
     await c.get('services').policies.deleteRule(principal(c).workspaceId, c.req.param('id'));
     return c.body(null, 204);
   });

@@ -9,6 +9,7 @@ import { csrfToken, safeNextPath, verifyCsrf } from '../web/http.js';
 import { ErrorPage } from '../web/pages.js';
 import { RecoveryCodesPage, RecoveryKeyPage, SecurityPage, type VaultView } from '../web/security-pages.js';
 import type { WebSession } from '../web/sessions.js';
+import { audited, skipAudit, skipped } from './audit-trail.js';
 import { type AppContext, type AppEnv, bodyParams, currentSession, loginUrl } from './context.js';
 import { renderInApp, setFlash, takeFlash } from './page-helpers.js';
 
@@ -145,6 +146,8 @@ async function guardForm(
     );
   }
   if (!isRecentAuth(session.authenticatedAt)) {
+    // Nothing changes until the person signs in again.
+    skipAudit(c);
     return c.redirect(loginUrl(securityUrl(next), { reauth: true }), 303);
   }
   return { session, form, next };
@@ -201,7 +204,7 @@ export function securityRoutes() {
     return c.redirect(`${securityUrl(guard.next)}#totp`, 303);
   });
 
-  app.post('/security/totp/confirm', async (c) => {
+  app.post('/security/totp/confirm', audited('security.second_factor'), async (c) => {
     const s = c.get('services');
     const t = c.get('t');
     const guard = await guardForm(c);
@@ -232,11 +235,12 @@ export function securityRoutes() {
     return c.redirect(`${securityUrl(next)}#totp`, 303);
   });
 
-  app.post('/security/totp/disable', async (c) => {
+  app.post('/security/totp/disable', audited('security.second_factor'), async (c) => {
     const s = c.get('services');
     const guard = await guardForm(c);
     if (guard instanceof Response) return guard;
     const had = (await s.secondFactors.summary(guard.session.user.id)).totp;
+    if (!had) skipAudit(c);
     await s.secondFactors.disableTotp(guard.session.user.id);
     s.logger.info({ userId: guard.session.user.id }, 'authenticator app disabled');
     if (had) void s.securityNotices.report(guard.session.user.id, 'totp_removed');
@@ -244,12 +248,12 @@ export function securityRoutes() {
   });
 
   // --- Recovery codes ---------------------------------------------------------
-  app.post('/security/recovery-codes', async (c) => {
+  app.post('/security/recovery-codes', audited('security.second_factor'), async (c) => {
     const s = c.get('services');
     const guard = await guardForm(c);
     if (guard instanceof Response) return guard;
     const userId = guard.session.user.id;
-    if (!(await s.secondFactors.hasAny(userId))) return c.redirect(securityUrl(guard.next), 303);
+    if (!(await s.secondFactors.hasAny(userId))) return skipped(c, c.redirect(securityUrl(guard.next), 303));
     const codes = await s.secondFactors.recoveryCodes.regenerate(userId);
     s.logger.info({ userId }, 'recovery codes regenerated');
     return renderInApp(
@@ -270,7 +274,7 @@ export function securityRoutes() {
   // never learns the new browser's secret, and the hub never holds the vault key outside a request.
   // An AI app or personal token is let in the same way: the vault key is sealed to public keys its
   // tokens derive, so the approving browser never sees the tokens either.
-  app.post('/security/vault/requests/:kind/:subject/allow', async (c) => {
+  app.post('/security/vault/requests/:kind/:subject/allow', audited('security.vault'), async (c) => {
     const s = c.get('services');
     const guard = await guardForm(c);
     if (guard instanceof Response) return guard;
@@ -290,7 +294,7 @@ export function securityRoutes() {
     return c.redirect(vaultUrl(guard.next), 303);
   });
 
-  app.post('/security/vault/requests/:kind/:subject/deny', async (c) => {
+  app.post('/security/vault/requests/:kind/:subject/deny', audited('security.vault'), async (c) => {
     const s = c.get('services');
     const guard = await guardForm(c);
     if (guard instanceof Response) return guard;
@@ -314,7 +318,7 @@ export function securityRoutes() {
   });
 
   /** Opens the vault in this browser with the recovery key and keeps it open here. */
-  app.post('/security/vault/unlock', async (c) => {
+  app.post('/security/vault/unlock', audited('security.vault'), async (c) => {
     const s = c.get('services');
     const guard = await guardForm(c);
     if (guard instanceof Response) return guard;
@@ -339,7 +343,7 @@ export function securityRoutes() {
   });
 
   /** Creates (or replaces) the optional recovery key and shows it once. */
-  app.post('/security/vault/recovery-key', async (c) => {
+  app.post('/security/vault/recovery-key', audited('security.vault'), async (c) => {
     const s = c.get('services');
     const guard = await guardForm(c);
     if (guard instanceof Response) return guard;
@@ -375,7 +379,7 @@ export function securityRoutes() {
     return c.json(options, 200, { 'Cache-Control': 'no-store' });
   });
 
-  app.post('/security/passkeys', async (c) => {
+  app.post('/security/passkeys', audited('security.second_factor'), async (c) => {
     const s = c.get('services');
     const t = c.get('t');
     const guard = await guardJson(c);
@@ -407,17 +411,18 @@ export function securityRoutes() {
     return c.json({ redirect: `${securityUrl(optionalNext(body.next))}#pk-${passkeyId}` });
   });
 
-  app.post('/security/passkeys/:id/rename', async (c) => {
+  app.post('/security/passkeys/:id/rename', audited('security.second_factor'), async (c) => {
     const s = c.get('services');
     const guard = await guardForm(c);
     if (guard instanceof Response) return guard;
     const name = PasskeyName.safeParse(guard.form.name ?? '');
     if (name.success)
       await s.secondFactors.passkeys.rename(guard.session.user.id, c.req.param('id'), name.data);
+    else skipAudit(c);
     return c.redirect(`${securityUrl(guard.next)}#pk-${encodeURIComponent(c.req.param('id'))}`, 303);
   });
 
-  app.post('/security/passkeys/:id/delete', async (c) => {
+  app.post('/security/passkeys/:id/delete', audited('security.second_factor'), async (c) => {
     const s = c.get('services');
     const guard = await guardForm(c);
     if (guard instanceof Response) return guard;

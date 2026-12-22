@@ -16,7 +16,11 @@ export const problemsEn = {
   'problem.details': 'Details',
   'problem.call.denied': 'Your rules do not allow this action.',
   'problem.call.unknown': 'The service returned an error without details.',
-  'problem.call.declined': 'Not allowed: declined, cancelled or expired before anyone said yes.',
+  'problem.call.declined': 'You declined this action, so nothing was done.',
+  'problem.call.cancelled': 'You cancelled this action before it ran, so nothing was done.',
+  'problem.call.expired': 'Nobody confirmed this action in time, so nothing was done.',
+  'problem.call.interrupted':
+    'The hub restarted while this action ran; check the service to see if it went through.',
   'problem.call.quota': 'The plan limit for this month is reached.',
   'problem.call.timeout': 'The service did not answer in time.',
   'problem.call.circuit':
@@ -53,7 +57,11 @@ export const problemsRu: Record<keyof typeof problemsEn, string> = {
   'problem.details': 'Подробности',
   'problem.call.denied': 'Ваши правила не разрешают это действие.',
   'problem.call.unknown': 'Сервис вернул ошибку без подробностей.',
-  'problem.call.declined': 'Не разрешено: отклонили, отменили или время вышло.',
+  'problem.call.declined': 'Вы отклонили это действие, ничего не сделано.',
+  'problem.call.cancelled': 'Вы отменили действие до запуска, ничего не сделано.',
+  'problem.call.expired': 'Действие никто не подтвердил вовремя, ничего не сделано.',
+  'problem.call.interrupted':
+    'Хаб перезапустился во время действия; проверьте в сервисе, выполнилось ли оно.',
   'problem.call.quota': 'Лимит тарифа на этот месяц исчерпан.',
   'problem.call.timeout': 'Сервис не ответил вовремя.',
   'problem.call.circuit':

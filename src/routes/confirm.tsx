@@ -7,6 +7,7 @@ import { ConfirmListPage, ConfirmPage, type PendingCallView } from '../web/confi
 import { csrfToken, verifyCsrf } from '../web/http.js';
 import { ErrorPage } from '../web/pages.js';
 import type { SessionUser } from '../web/sessions.js';
+import { audited, skipped } from './audit-trail.js';
 import {
   type AppContext,
   type AppEnv,
@@ -150,13 +151,13 @@ export function confirmRoutes() {
     return renderList(c, `https://t.me/${username}?start=${code}`);
   });
 
-  app.post('/telegram/unlink', async (c) => {
+  app.post('/telegram/unlink', audited('settings.change'), async (c) => {
     const s = c.get('services');
     const form = await bodyParams(c);
     if (!verifyCsrf(c, form.csrf, { secure: s.config.secureCookies, publicUrl: s.config.publicUrl }))
       return csrfFailed(c);
     const auth = await session(c, '/confirm');
-    if ('redirect' in auth) return c.redirect(auth.redirect, 303);
+    if ('redirect' in auth) return skipped(c, c.redirect(auth.redirect, 303));
     await s.notificationChannels.unlinkTelegram(auth.user.id);
     return c.redirect('/confirm', 303);
   });

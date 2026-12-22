@@ -5,6 +5,7 @@ import { REFERRAL_PROVIDER } from '../billing/referrals.js';
 import { BRAND } from '../brand.js';
 import { actionRisk, actionText, connectorGuide, connectorText } from '../connectors/sdk.js';
 import { type AccountRow, MESSAGE_RETENTION_DAYS } from '../core/accounts.js';
+import type { AuditEventKind } from '../core/audit-events.js';
 import { isRecentAuth } from '../core/auth-methods.js';
 import { isSetupConnector } from '../hub/setup-tools.js';
 import { hashToken } from '../lib/crypto.js';
@@ -35,6 +36,7 @@ import { SAMPLE_SERVICES, serviceAlternative } from '../web/catalog.js';
 import { clearCookie } from '../web/http.js';
 import { RulesPage } from '../web/rules.js';
 import { fmtAgo, fmtDate } from '../web/ui.js';
+import { audited, skipAudit } from './audit-trail.js';
 import { type AppContext, type AppEnv, SESSION_COOKIE } from './context.js';
 import {
   type AppAuth,
@@ -43,6 +45,9 @@ import {
   callViews,
   connectionBack,
   cookieOpts,
+  cursorAfter,
+  eventViews,
+  logCursor,
   pageCtx,
   phaseView,
   saveLocale,
@@ -315,10 +320,13 @@ export function appRoutes() {
 
   const accountAction = (
     name: string,
+    /** What the activity log calls it; null: the form changes nothing (a connection test). */
+    kind: AuditEventKind | null,
     run: (c: AppContext, auth: AppAuth, account: AccountRow, form: Record<string, string>) => Promise<void>,
   ) =>
     app.post(
       `/app/accounts/:id/${name}`,
+      kind ? audited(kind) : (_c, next) => next(),
       action(
         (form) => accountBack(form),
         async (c, auth, form) => {
@@ -331,7 +339,7 @@ export function appRoutes() {
     );
 
   /** Turns the account's actions on and off: a checked box keeps the action available to the AI. */
-  accountAction('tools', async (c, auth, account, form) => {
+  accountAction('tools', 'account.change', async (c, auth, account, form) => {
     const s = c.get('services');
     const connector = await s.connectors.get(auth.workspace.id, account.connectorId);
     const disabledActions = (connector?.actions ?? [])
@@ -347,7 +355,7 @@ export function appRoutes() {
     setFlash(c, 'ok', 'app.flash.toolsSaved', { label: account.label });
   });
 
-  accountAction('test', async (c, auth, account) => {
+  accountAction('test', null, async (c, auth, account) => {
     const { test } = await c.get('services').admin.testAccount(auth.workspace.id, account.id);
     if (test.ok)
       setFlash(c, 'ok', account.enabled ? 'app.flash.testOk' : 'app.flash.testOkPaused', {
@@ -359,7 +367,7 @@ export function appRoutes() {
         message: (test.message ?? '').slice(0, 300),
       });
   });
-  accountAction('rename', async (c, auth, account, form) => {
+  accountAction('rename', 'account.change', async (c, auth, account, form) => {
     const label = z
       .string()
       .trim()
@@ -369,7 +377,7 @@ export function appRoutes() {
     await c.get('services').accounts.update(auth.workspace.id, account.id, { label });
     setFlash(c, 'ok', 'app.flash.renamed');
   });
-  accountAction('retention', async (c, auth, account, form) => {
+  accountAction('retention', 'account.change', async (c, auth, account, form) => {
     const days = z
       .union([z.literal(''), z.coerce.number().int()])
       .transform((value) => (value === '' ? null : value))
@@ -379,22 +387,24 @@ export function appRoutes() {
       .accounts.update(auth.workspace.id, account.id, { settings: { keepMessagesDays: days } });
     setFlash(c, 'ok', days ? 'app.flash.keepSaved' : 'app.flash.keepForever', { n: String(days ?? 0) });
   });
-  accountAction('toggle', async (c, auth, account, form) => {
+  accountAction('toggle', 'account.change', async (c, auth, account, form) => {
     // The state the button showed is the one asked for: a "Pause" pressed in a window that missed a
     // pause made elsewhere keeps the account paused instead of turning it back on. (An old page without
     // the field flips it, as before.)
     const enabled = form.enabled === '1' ? true : form.enabled === '0' ? false : !account.enabled;
     if (enabled !== account.enabled)
       await c.get('services').accounts.update(auth.workspace.id, account.id, { enabled });
+    else skipAudit(c);
     setFlash(c, 'ok', enabled ? 'app.flash.enabled' : 'app.flash.disabled', { label: account.label });
   });
-  accountAction('delete', async (c, auth, account) => {
+  accountAction('delete', 'account.remove', async (c, auth, account) => {
     await c.get('services').accounts.delete(auth.workspace.id, account.id);
     setFlash(c, 'ok', 'app.flash.deleted', { label: account.label });
   });
 
   app.post(
     '/app/custom',
+    audited('service.change'),
     action('/app/services', async (c, auth, form) => {
       const s = c.get('services');
       const name = (form.name ?? '').trim().slice(0, 60);
@@ -439,6 +449,7 @@ export function appRoutes() {
   /** Removes the sample accounts a new hub starts with (the Demo service), all at once. */
   app.post(
     '/app/samples/remove',
+    audited('account.remove'),
     action('/app/services', async (c, auth) => {
       const s = c.get('services');
       const samples = (await s.accounts.list(auth.workspace.id)).filter((a) =>
@@ -451,6 +462,7 @@ export function appRoutes() {
 
   app.post(
     '/app/custom/:id/delete',
+    audited('service.change'),
     action('/app/services', async (c, auth) => {
       await c.get('services').customServices.remove(auth.workspace.id, c.req.param('id')!);
       setFlash(c, 'ok', 'app.flash.customDeleted');
@@ -520,6 +532,7 @@ export function appRoutes() {
 
   app.post(
     '/app/tokens',
+    audited('ai_app.connect'),
     action('/app/apps', async (c, auth, form) => {
       const s = c.get('services');
       const input = z
@@ -550,6 +563,7 @@ export function appRoutes() {
 
   app.post(
     '/app/tokens/:id/revoke',
+    audited('ai_app.disconnect'),
     action(connectionBack, async (c, auth) => {
       await c.get('services').apiTokens.revoke(auth.workspace.id, c.req.param('id')!);
       setFlash(c, 'ok', 'app.flash.tokenRevoked');
@@ -565,13 +579,12 @@ export function appRoutes() {
       const entitlements = await s.entitlements.entitlements(ws);
       const historyDays = entitlements.limits.historyDays;
       const days = Math.min(30, historyDays ?? 30);
-      // `?before=<ISO time>~<id>` continues the log after the last row shown (30 per page).
-      const cursor = /^(\d{4}-\d\d-\d\dT[\d:.]+Z)~(\d{1,18})$/.exec(c.req.query('before') ?? '');
-      const before =
-        cursor && !Number.isNaN(Date.parse(cursor[1]!))
-          ? { at: new Date(cursor[1]!), id: Number(cursor[2]) }
-          : undefined;
+      // `?before=<ISO time>~<id>` continues the log after the last row shown (30 per page);
+      // `?events=` does the same for sign-ins and changes (20 per page).
+      const before = logCursor(c.req.query('before'));
+      const eventsBefore = logCursor(c.req.query('events'));
       const PAGE = 30;
+      const EVENTS_PAGE = 20;
       const [connectors, accounts] = await Promise.all([s.connectors.list(ws), accountsOf(c, ws)]);
       // Filters from the address; unknown values are ignored rather than showing an empty log.
       const filter = {
@@ -579,7 +592,7 @@ export function appRoutes() {
         service: connectors.find((x) => x.id === c.req.query('service'))?.id,
         errors: c.req.query('status') === 'error',
       };
-      const [summary, found, shell] = await Promise.all([
+      const [summary, found, shell, foundEvents, teams] = await Promise.all([
         s.activity.summary(ws, days),
         s.activity.recent(ws, {
           limit: PAGE + 1,
@@ -592,8 +605,16 @@ export function appRoutes() {
           },
         }),
         shellInfo(c, ws),
+        // Everything this person did themselves, in their teams too.
+        s.auditEvents.list(
+          { userId: auth.user.id },
+          { limit: EVENTS_PAGE + 1, sinceDays: historyDays, before: eventsBefore },
+        ),
+        s.teams.teamsOf(auth.user.id),
       ]);
       const names = new Map(connectors.map((x) => [x.id, connectorText(x, c.get('locale')).name]));
+      const events = foundEvents.slice(0, EVENTS_PAGE);
+      const lastEvent = events.at(-1);
       const rows = found.slice(0, PAGE);
       const last = rows.at(-1);
       const logUrl = (extra: Record<string, string> = {}) => {
@@ -620,12 +641,18 @@ export function appRoutes() {
             total: summary.total,
             errors: summary.errors,
             historyDays,
-            more:
-              found.length > PAGE && last
-                ? logUrl({ before: `${last.createdAt.toISOString()}~${last.id}` })
-                : undefined,
+            more: found.length > PAGE && last ? logUrl({ before: cursorAfter(last) }) : undefined,
             newest: logUrl(),
             paged: Boolean(before),
+            events: eventViews(c, events, {
+              own: ws,
+              teams: new Map(teams.map(({ team }) => [team.id, team.name])),
+            }),
+            eventsMore:
+              foundEvents.length > EVENTS_PAGE && lastEvent
+                ? `/app/activity?events=${encodeURIComponent(cursorAfter(lastEvent))}#changes`
+                : undefined,
+            eventsPaged: Boolean(eventsBefore),
             filters: {
               // Two accounts with one name ("Todoist" and "Todoist") differ by their address or key.
               accounts: accounts.map((a) => ({
@@ -789,6 +816,7 @@ export function appRoutes() {
 
   app.post(
     '/app/billing/cancel',
+    audited('billing.change'),
     action('/app/billing', async (c, auth, form) => {
       const cancel = form.undo !== '1';
       const sub = await c.get('services').billing.setCancelAtPeriodEnd(auth.workspace.id, cancel);
@@ -801,6 +829,7 @@ export function appRoutes() {
   /** Payments are manual until a `BillingProvider` is wired: the request shows up in the admin panel. */
   app.post(
     '/app/billing/request',
+    audited('billing.change'),
     action('/app/billing', async (c, auth, form) => {
       const input = z
         .object({ plan: z.string().max(40), interval: z.enum(['month', 'year']).default('month') })
@@ -886,6 +915,7 @@ export function appRoutes() {
 
   app.post(
     '/app/rules/defaults',
+    audited('rules.change'),
     action('/app/rules', async (c, auth, form) => {
       const input = z
         .object({ confirm: z.enum(CONFIRM_LEVELS), undo: z.coerce.number().int().min(0).max(3600) })
@@ -901,6 +931,7 @@ export function appRoutes() {
 
   app.post(
     '/app/rules/scoped',
+    audited('rules.change'),
     // An account's own page sets its rule too, and gets the user back there. On the rules page a
     // row saves as soon as a choice changes, so the page comes back at that row, marked "Saved".
     action(
@@ -976,6 +1007,7 @@ export function appRoutes() {
 
   app.post(
     '/app/settings/profile',
+    audited('settings.change'),
     action('/app/settings', async (c, auth, form) => {
       const input = z
         .object({ name: z.string().trim().max(100), locale: z.enum(['', 'ru', 'en']) })
@@ -989,6 +1021,7 @@ export function appRoutes() {
 
   app.post(
     '/app/settings/tools',
+    audited('settings.change'),
     action('/app/settings', async (c, auth, form) => {
       const input = z
         .object({
@@ -1003,6 +1036,7 @@ export function appRoutes() {
 
   app.post(
     '/app/settings/confirmations',
+    audited('settings.change'),
     action('/app/settings', async (c, auth, form) => {
       const { confirmIn } = z.object({ confirmIn: z.enum(CONFIRM_IN) }).parse({ confirmIn: form.confirmIn });
       await c.get('services').admin.updateSecurity(auth.workspace.id, { confirmIn });
@@ -1012,6 +1046,7 @@ export function appRoutes() {
 
   app.post(
     '/app/settings/sessions/others',
+    audited('security.sessions'),
     action('/app/settings', async (c, auth) => {
       const n = await c.get('services').sessions.destroyOthers(auth.user.id, auth.session.token);
       setFlash(c, 'ok', 'app.flash.sessionsEnded', { n: String(n) });
@@ -1020,6 +1055,7 @@ export function appRoutes() {
 
   app.post(
     '/app/settings/sessions/end',
+    audited('security.sessions'),
     action('/app/settings', async (c, auth, form) => {
       const { session } = z.object({ session: z.string().regex(/^[0-9a-f]{64}$/) }).parse(form);
       // This browser signs out with the Sign out button, which also clears its cookie.
@@ -1032,6 +1068,7 @@ export function appRoutes() {
   // The person's own data as a file. Asked with a form (CSRF), answered with a download.
   app.post(
     '/app/settings/export',
+    audited('data.export'),
     action('/app/settings', async (c, auth) => {
       const s = c.get('services');
       if (!(await s.sharedLimiter.consume(`export:user:${auth.user.id}`, 6, 60 * 60_000)).allowed) {
