@@ -1,10 +1,11 @@
 import type { Child, FC } from 'hono/jsx';
 import { type Metric, PLANS, type Plan, yearlyFreeMonths } from '../billing/plans.js';
 import { BRAND } from '../brand.js';
+import { AUTH_METHODS } from '../core/auth-methods.js';
 import { arrangeCatalog, SAMPLE_SERVICES, searchText, serviceMeta } from './catalog.js';
 import { CLIENT_GUIDES, type ClientGuide, clientName, guideForApp, setupPrompt } from './clients.js';
 import { Doc } from './document.js';
-import type { Translate } from './i18n.js';
+import type { Key, Translate } from './i18n.js';
 import type { PageCtx } from './page-context.js';
 import { callReason, classifyProblem, needsReconnect, ProblemText, problemText } from './problems.js';
 import { PlanCard } from './site.js';
@@ -313,6 +314,21 @@ export interface CallView {
   account: string | null;
   /** What the AI was told when the call failed (user-safe text from the connector or the hub). */
   error: string | null;
+  /** In a team's log: whose AI app it was (null: a member who deleted their profile). */
+  member?: string | null;
+}
+
+/** A sign-in or a change made in the panel or the API (`audit_events`), as the log shows it. */
+export interface EventView {
+  kind: string;
+  createdAt: Date;
+  via: 'web' | 'api';
+  /** Sign-ins: how they were confirmed (RFC 8176 values). */
+  methods: string[];
+  /** The team it happened in; undefined for the person's own workspace. */
+  team?: string | undefined;
+  /** In a team's log: who did it. */
+  who?: string | undefined;
 }
 
 export interface UsageView {
@@ -357,12 +373,27 @@ export const AccountStatus: FC<{
   );
 
 const CallStatus: FC<{ t: Translate; call: CallView }> = ({ t, call }) => {
-  if (call.status === 'ok') return <span class="badge ok">{t('app.call.ok')}</span>;
-  if (call.outcome === 'denied') return <span class="badge">{t('app.call.denied')}</span>;
-  if (call.outcome === 'quota_exceeded') return <span class="badge warn">{t('app.call.quota')}</span>;
-  if (call.outcome === 'pending' || call.status === 'pending')
-    return <span class="badge accent">{t('app.call.pending')}</span>;
-  return <span class="badge bad">{t('app.call.error')}</span>;
+  switch (call.outcome) {
+    // Held back for the user: the decision and the run are entries of their own.
+    case 'awaiting_confirmation':
+      return <span class="badge accent">{t('app.call.pending')}</span>;
+    case 'scheduled':
+      return <span class="badge accent">{t('app.call.scheduled')}</span>;
+    case 'declined':
+    case 'cancelled':
+    case 'expired':
+      return <span class="badge">{t(`app.call.${call.outcome}`)}</span>;
+    case 'denied':
+      return <span class="badge">{t('app.call.denied')}</span>;
+    case 'quota_exceeded':
+      return <span class="badge warn">{t('app.call.quota')}</span>;
+  }
+  if (call.status !== 'ok') return <span class="badge bad">{t('app.call.error')}</span>;
+  return call.outcome === 'confirmed' ? (
+    <span class="badge ok">{t('app.call.confirmed')}</span>
+  ) : (
+    <span class="badge ok">{t('app.call.ok')}</span>
+  );
 };
 
 export const CallsTable: FC<{
@@ -370,9 +401,11 @@ export const CallsTable: FC<{
   calls: CallView[];
   empty: string;
   withClient?: boolean;
+  /** A team's log: whose AI app made each call. */
+  withMember?: boolean;
   /** All rows are of one account (its own page): its name under each row would only repeat. */
   oneAccount?: boolean;
-}> = ({ ctx, calls, empty, withClient: wantClient, oneAccount }) => {
+}> = ({ ctx, calls, empty, withClient: wantClient, withMember, oneAccount }) => {
   // The app column only when some row has an app (calls from the dashboard or old tokens have none).
   const withClient = wantClient && calls.some((call) => call.client);
   return calls.length === 0 ? (
@@ -383,6 +416,7 @@ export const CallsTable: FC<{
         <thead>
           <tr>
             <th>{ctx.t('app.call.tool')}</th>
+            {withMember ? <th>{ctx.t('app.call.member')}</th> : null}
             {withClient ? <th>{ctx.t('app.call.client')}</th> : null}
             <th>{ctx.t('app.call.result')}</th>
             <th class="right">{ctx.t('app.call.time')}</th>
@@ -407,6 +441,9 @@ export const CallsTable: FC<{
                     </span>
                   </span>
                 </td>
+                {withMember ? (
+                  <td class="small client">{call.member ?? ctx.t('app.call.formerMember')}</td>
+                ) : null}
                 {withClient ? (
                   <td class={`small client${call.client ? '' : ' empty'}`}>{call.client ?? '—'}</td>
                 ) : null}
@@ -421,6 +458,60 @@ export const CallsTable: FC<{
                   <span class="took">
                     {ctx.t('app.call.took', { ms: fmtNumber(ctx.lang, call.durationMs) })}
                   </span>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+};
+
+/** Sign-ins and changes (see {@link EventView}); with `withWho`, a team's log of its members. */
+export const EventsTable: FC<{ ctx: PageCtx; events: EventView[]; empty: string; withWho?: boolean }> = ({
+  ctx,
+  events,
+  empty,
+  withWho,
+}) => {
+  const { t, lang } = ctx;
+  return events.length === 0 ? (
+    <p class="muted pad-x">{empty}</p>
+  ) : (
+    <div class="table-wrap" data-scroll>
+      <table class="calls">
+        <thead>
+          <tr>
+            <th>{t('app.events.what')}</th>
+            {withWho ? <th>{t('app.events.who')}</th> : null}
+            <th class="right">{t('app.events.time')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {events.map((event) => {
+            const methods = event.methods
+              .filter((m) => (AUTH_METHODS as readonly string[]).includes(m))
+              .map((m) => t(`app.events.method.${m}` as Key));
+            const detail = [
+              methods.length ? t('app.events.with', { methods: methods.join(' + ') }) : undefined,
+              event.team,
+              event.via === 'api' ? t('app.events.api') : undefined,
+            ].filter(Boolean);
+            return (
+              <tr>
+                <td>
+                  <span class="call-what">
+                    <span>{t(`app.events.kind.${event.kind}` as Key)}</span>
+                    {detail.length ? <span class="small muted">{detail.join(' · ')}</span> : null}
+                  </span>
+                </td>
+                {withWho ? <td class="small client">{event.who ?? t('app.call.formerMember')}</td> : null}
+                <td
+                  class="right small muted nowrap when"
+                  title={`${fmtDate(lang, event.createdAt, true)} UTC`}
+                >
+                  {fmtAgo(lang, event.createdAt)}
                 </td>
               </tr>
             );
@@ -1803,6 +1894,12 @@ export interface ActivityView {
   newest?: string | undefined;
   /** This page continues the log (not its newest rows). */
   paged?: boolean;
+  /** Sign-ins and changes the person made themselves, newest first. */
+  events: EventView[];
+  /** Link to older sign-ins and changes, when there are more. */
+  eventsMore?: string | undefined;
+  /** The sign-ins and changes shown are an older page. */
+  eventsPaged?: boolean;
   /** What the log can be narrowed to, and what it is narrowed to now. */
   filters: {
     accounts: { id: string; label: string; service: string; detail?: string | undefined }[];
@@ -2029,6 +2126,30 @@ export const ActivityPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: ActivityVi
             </div>
           </>
         )}
+      </div>
+      {/* Outside the live block: it changes only when the person acts, and keeps its page. */}
+      <div class="card flush" id="changes">
+        <div class="card-head pad">
+          <div>
+            <h2>{t('app.events.title')}</h2>
+            <p class="small muted">{t('app.events.text')}</p>
+          </div>
+        </div>
+        <EventsTable ctx={ctx} events={view.events} empty={t('app.events.none')} />
+        {view.eventsMore || view.eventsPaged ? (
+          <div class="actions start pad-x">
+            {view.eventsPaged ? (
+              <a class="btn sm" href="/app/activity#changes">
+                {t('app.events.newest')}
+              </a>
+            ) : null}
+            {view.eventsMore ? (
+              <a class="btn sm" href={view.eventsMore}>
+                {t('app.events.more')}
+              </a>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </AppShell>
   );

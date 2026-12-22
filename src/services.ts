@@ -21,6 +21,7 @@ import { AccountKeyring } from './core/account-keys.js';
 import { AccountService } from './core/accounts.js';
 import { ActivityService } from './core/activity.js';
 import { ApiTokenService } from './core/api-tokens.js';
+import { AuditEventService } from './core/audit-events.js';
 import { HubTokenVerifier } from './core/auth.js';
 import { ConnectService } from './core/connect.js';
 import { CustomConnectorStore, WorkspaceConnectorResolver } from './core/custom-connectors.js';
@@ -54,7 +55,9 @@ import type { CatalogTeam } from './hub/catalog-types.js';
 import type { StageMap } from './hub/executor.js';
 import { Hub, type HubDeps } from './hub/hub.js';
 import { type IdempotencyStore, MemoryIdempotencyStore } from './hub/idempotency.js';
+import { errorResult } from './hub/result.js';
 import { SETUP_CONNECTOR, teamCatalogFilter } from './hub/setup-tools.js';
+import { recordToolCall } from './hub/stages/index.js';
 import { PgUsageMeter, type UsageMeter } from './hub/usage.js';
 import { builtinJobs } from './jobs/builtin.js';
 import { JobQueue } from './jobs/queue.js';
@@ -92,6 +95,7 @@ import {
   type PendingCallRow,
   PendingCallService,
   principalOf,
+  settledEntry,
 } from './security/pending-calls.js';
 import { PersonaService } from './security/personas.js';
 import { PolicyService } from './security/policy-service.js';
@@ -226,6 +230,8 @@ export interface Services {
   adminPanel: AdminService;
   /** Counts over the audit log for the dashboard. */
   activity: ActivityService;
+  /** Sign-ins and changes made in the panel and the REST API (see `src/routes/audit-trail.ts`). */
+  auditEvents: AuditEventService;
   /** First-party analytics: traffic, funnel, product usage (admin panel → Analytics). */
   analytics: Analytics;
   /** "Sign in with Google" and other OpenID Connect providers. */
@@ -664,6 +670,7 @@ export function createServices(
     logger,
   });
   const activity = new ActivityService(db);
+  const auditEvents = new AuditEventService(db);
   // The hub is built below with the trigger tools in it; triggers reach it only when they run.
   let hubRef: Hub | undefined;
   const triggers = createTriggers({
@@ -710,6 +717,21 @@ export function createServices(
   pendingCalls.onSettled((row) => {
     const scope = row.principal.automation;
     if (scope) void triggers.engine.confirmationSettled(scope.eventId, row.toolName, row.status);
+    // A call that ended without running gets its one log entry here, on the instance that decided it.
+    const ended = settledEntry(row);
+    if (ended) {
+      void recordToolCall(db, logger, {
+        principal: principalOf(row),
+        toolName: row.toolName,
+        connectorId: row.connectorId,
+        action: row.action,
+        accountId: row.accountId,
+        risk: row.risk,
+        outcome: ended.outcome,
+        result: errorResult(ended.message, 'permission'),
+        durationMs: 0,
+      });
+    }
   });
   for (const job of [
     ...builtinJobs({
@@ -719,6 +741,7 @@ export function createServices(
       status: ops.status,
       opsAlerts,
       activity,
+      auditEvents,
       retention: entitlements,
       backups,
       billingNotices,
@@ -937,6 +960,7 @@ export function createServices(
     externalLogin,
     adminPanel,
     activity,
+    auditEvents,
     analytics,
     pendingLogins,
     emailLogins,

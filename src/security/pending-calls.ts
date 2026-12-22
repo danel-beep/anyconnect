@@ -71,11 +71,41 @@ function snapshot(principal: Principal): PendingCallPrincipal {
     scopes: principal.scopes,
     ...(principal.clientId ? { clientId: principal.clientId } : {}),
     ...(principal.credentialId ? { credentialId: principal.credentialId } : {}),
+    ...(principal.aiSubject ? { aiSubject: principal.aiSubject } : {}),
     ...(principal.aiClientId ? { aiClientId: principal.aiClientId } : {}),
     ...(principal.personaId ? { personaId: principal.personaId } : {}),
     ...(principal.shared ? { shared: true } : {}),
     ...(principal.automation ? { automation: principal.automation } : {}),
   };
+}
+
+/**
+ * The activity log's entry for how a held-back call ended without running: the user said no,
+ * cancelled it in its undo window, never answered, or the hub stopped while it ran. Runs are
+ * logged by the run itself. Undefined: nothing to log.
+ */
+export function settledEntry(row: PendingCallRow): { outcome: string; message: string } | undefined {
+  switch (row.status) {
+    case 'denied':
+      return { outcome: 'declined', message: 'The user declined this action, so nothing was done.' };
+    case 'cancelled':
+      return { outcome: 'cancelled', message: 'The user cancelled this action, so nothing was done.' };
+    case 'expired':
+      return {
+        outcome: 'expired',
+        message: 'The user did not confirm this action in time, so nothing was done.',
+      };
+    case 'failed':
+      // With a result, the run itself failed and is logged; without one the hub stopped mid-run.
+      return row.resultEncrypted
+        ? undefined
+        : {
+            outcome: 'interrupted',
+            message: 'The hub stopped while the action ran; its outcome is unknown.',
+          };
+    default:
+      return undefined;
+  }
 }
 
 /** Rebuilds the caller of a pending call, to execute it later exactly as they would have. */

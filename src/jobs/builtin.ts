@@ -2,6 +2,7 @@ import type { Analytics } from '../analytics/index.js';
 import type { StartClaims } from '../billing/start-claims.js';
 import type { AccountAlerts } from '../core/account-alerts.js';
 import type { ActivityRetention, ActivityService } from '../core/activity.js';
+import type { AuditEventService } from '../core/audit-events.js';
 import type { CustomServiceManager } from '../core/custom-services.js';
 import type { FileStore } from '../core/files.js';
 import type { AccountHealthService } from '../core/health.js';
@@ -24,6 +25,8 @@ export function builtinJobs(deps: {
   /** Tells the hub's admins about its own problems. */
   opsAlerts: OpsAlerts;
   activity: ActivityService;
+  /** Sign-ins and changes in the panel: kept as long as the activity log. */
+  auditEvents?: Pick<AuditEventService, 'prune'> | undefined;
   /** How long each workspace keeps its activity log (the plan's `historyDays`). */
   retention: ActivityRetention;
   /** Present when a backup bucket is configured. */
@@ -100,12 +103,14 @@ export function builtinJobs(deps: {
       : []),
     {
       name: 'activity.prune',
-      description: 'Delete activity log entries older than each plan keeps them',
+      description:
+        'Delete activity log entries (AI actions, sign-ins and changes) older than each plan keeps them',
       cron: '47 1 * * *',
       expectEveryMs: 26 * 3_600_000,
       run: async (_data, ctx) => {
         const { workspaces } = await deps.activity.prune(deps.retention);
-        if (workspaces) ctx.logger.info({ workspaces }, 'activity log pruned');
+        const events = (await deps.auditEvents?.prune(deps.retention))?.workspaces ?? 0;
+        if (workspaces || events) ctx.logger.info({ workspaces, events }, 'activity log pruned');
       },
     },
     {

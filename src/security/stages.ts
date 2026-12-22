@@ -170,8 +170,13 @@ export function confirmStage(deps: ConfirmStageDeps): Middleware {
     };
   };
 
-  /** What the caller gets for a held-back call, depending on where it stands. */
+  /**
+   * What the caller gets for a held-back call, depending on where it stands. Reporting on a call
+   * adds no log entry (`audit.repeat`): the call was logged when it was held back, and its decision
+   * and its run are logged when they happen. A first call that is held back says so itself.
+   */
   const outcome = async (call: CallContext, row: PendingCallRow): Promise<ExecResult> => {
+    call.audit.repeat = true;
     switch (row.status) {
       case 'succeeded':
       case 'failed': {
@@ -211,6 +216,17 @@ export function confirmStage(deps: ConfirmStageDeps): Middleware {
         call.audit.outcome = 'awaiting_confirmation';
         return awaiting(row, 'This action is waiting for the user’s confirmation.');
     }
+  };
+
+  /** The first call of a held-back action: logged as held back, whatever happened since. */
+  const held = (
+    call: CallContext,
+    as: 'awaiting_confirmation' | 'scheduled',
+    result: ExecResult,
+  ): ExecResult => {
+    call.audit.repeat = false;
+    call.audit.outcome = as;
+    return result;
   };
 
   /** Runs a call the user has just approved in the chat (now, or after its undo window). */
@@ -322,7 +338,8 @@ export function confirmStage(deps: ConfirmStageDeps): Middleware {
       if (!approved) {
         await pending.decide(row.id, false, 'elicitation');
         await pending.consume(row.id);
-        call.audit.outcome = 'declined';
+        // The refusal is logged once, as a decision (see `pendingCalls.onSettled` in services.ts).
+        call.audit.repeat = true;
         return errorResult('The user declined this action, so nothing was done.', 'permission');
       }
       return runApproved(call, row, 'elicitation', undoWindowSeconds, next);
@@ -342,7 +359,7 @@ export function confirmStage(deps: ConfirmStageDeps): Middleware {
         !call.principal.shared &&
         repeat.channels.includes('elicitation')
       ) {
-        call.audit.outcome = 'awaiting_confirmation';
+        call.audit.repeat = true;
         return {
           ...(await awaiting(repeat, 'This action needs the user’s confirmation.')),
           question: await question(call, repeat),
@@ -362,7 +379,7 @@ export function confirmStage(deps: ConfirmStageDeps): Middleware {
       });
       await deps.retain?.(row);
       await center.notify(row);
-      return outcome(call, row);
+      return held(call, 'scheduled', await outcome(call, row));
     }
 
     // 4. Ask in the chat when the client supports it. Not through a team's shared connection:
@@ -394,7 +411,7 @@ export function confirmStage(deps: ConfirmStageDeps): Middleware {
     await deps.retain?.(row);
     await center.notify(row);
     const final = await pending.waitForOutcome(row.id, deps.waitMs, call.signal);
-    return outcome(call, final ?? row);
+    return held(call, 'awaiting_confirmation', await outcome(call, final ?? row));
   };
 }
 

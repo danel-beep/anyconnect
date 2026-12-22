@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { AppError } from '../lib/errors.js';
 import { AiAppPage } from '../web/ai-app-page.js';
+import { audited } from './audit-trail.js';
 import type { AppContext, AppEnv } from './context.js';
 import { appAction, appPage, callViews, pageCtx, setFlash, shellInfo, takeFlash } from './page-helpers.js';
 
@@ -79,7 +80,7 @@ export function aiAppRoutes() {
     }),
   );
 
-  app.post('/app/apps/:id/rename', (c) =>
+  app.post('/app/apps/:id/rename', audited('ai_app.change'), (c) =>
     appAction(appPath(c), async (c, auth, form) => {
       const name = z
         .string()
@@ -93,7 +94,7 @@ export function aiAppRoutes() {
     })(c),
   );
 
-  app.post('/app/apps/:id/disconnect', (c) =>
+  app.post('/app/apps/:id/disconnect', audited('ai_app.disconnect'), (c) =>
     appAction(appPath(c), async (c, auth) => {
       const s = c.get('services');
       const found = await s.aiApps.get(auth.workspace.id, c.req.param('id')!);
@@ -103,7 +104,7 @@ export function aiAppRoutes() {
     })(c),
   );
 
-  app.post('/app/apps/:id/forget', (c) =>
+  app.post('/app/apps/:id/forget', audited('ai_app.disconnect'), (c) =>
     appAction(appPath(c), async (c, auth) => {
       await c.get('services').aiApps.forget(auth.workspace.id, c.req.param('id')!);
       setFlash(c, 'ok', 'aiapp.flash.removed');

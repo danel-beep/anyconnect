@@ -2,6 +2,7 @@ import type { Child } from 'hono/jsx';
 import { z } from 'zod';
 import type { StartPhase } from '../billing/start.js';
 import { actionText } from '../connectors/sdk.js';
+import type { AuditEventRow } from '../core/audit-events.js';
 import { getDefaultWorkspace } from '../core/identity.js';
 import type { toolCalls } from '../db/schema.js';
 import { SETUP_CONNECTOR } from '../hub/setup-tools.js';
@@ -12,6 +13,7 @@ import {
   AppShell,
   type CallView,
   CONNECTION_BACK,
+  type EventView,
   type ShellInfo,
   type UsageView,
 } from '../web/app.js';
@@ -22,6 +24,7 @@ import type { Key, Locale } from '../web/i18n.js';
 import type { PageCtx } from '../web/page-context.js';
 import { ErrorPage } from '../web/pages.js';
 import type { SessionUser, WebSession } from '../web/sessions.js';
+import { auditIn, skipAudit } from './audit-trail.js';
 import {
   type AppContext,
   bodyParams,
@@ -165,6 +168,8 @@ const FlashCookie = z.object({
 });
 
 export function setFlash(c: AppContext, kind: FlashKind, key: Key, vars?: Record<string, string>): void {
+  // A form that comes back with an error note changed nothing: it is not an activity log entry.
+  if (kind === 'bad') skipAudit(c);
   const value = Buffer.from(JSON.stringify({ kind, key, ...(vars ? { vars } : {}) })).toString('base64url');
   setSecureCookie(c, FLASH_COOKIE, value, { ...cookieOpts(c), maxAge: 120 });
 }
@@ -248,9 +253,17 @@ export const appAction =
   async (c: AppContext) => {
     const form = await bodyParams(c);
     const back = typeof to === 'string' ? to : to(form, c);
-    if (!csrfOk(c, form)) return csrfFailedPage(c);
+    if (!csrfOk(c, form)) {
+      skipAudit(c);
+      return csrfFailedPage(c);
+    }
     const auth = await requireApp(c, back);
-    if ('redirect' in auth) return c.redirect(auth.redirect, 303);
+    if ('redirect' in auth) {
+      skipAudit(c);
+      return c.redirect(auth.redirect, 303);
+    }
+    // Changes are made in the person's own workspace unless the route names a team (`auditIn`).
+    auditIn(c, auth.workspace.id);
     try {
       const response = await run(c, auth, form);
       if (response) return response;
@@ -260,6 +273,7 @@ export const appAction =
         return c.redirect(back, 303);
       }
       if (gone && isNotFound(error)) {
+        skipAudit(c);
         setFlash(c, gone.kind ?? 'bad', gone.flash);
         return c.redirect(gone.to, 303);
       }
@@ -295,6 +309,41 @@ export function uiError(c: AppContext, error: AppError | z.ZodError): string {
 }
 
 type ToolCallRow = typeof toolCalls.$inferSelect;
+
+/** `?before=<ISO time>~<id>` style cursors of the logs (keyset paging); undefined when malformed. */
+export function logCursor(value: string | undefined): { at: Date; id: number } | undefined {
+  const cursor = /^(\d{4}-\d\d-\d\dT[\d:.]+Z)~(\d{1,18})$/.exec(value ?? '');
+  return cursor && !Number.isNaN(Date.parse(cursor[1]!))
+    ? { at: new Date(cursor[1]!), id: Number(cursor[2]) }
+    : undefined;
+}
+
+/** The cursor that continues a log after this row. */
+export const cursorAfter = (row: { createdAt: Date; id: number }) =>
+  `${row.createdAt.toISOString()}~${row.id}`;
+
+/**
+ * Sign-ins and changes as the log shows them. `own`: the person's own workspace (no place shown);
+ * `teams`: names of the teams they are in; `people`: names for a team's log of its members.
+ */
+export function eventViews(
+  c: AppContext,
+  rows: AuditEventRow[],
+  where: { own?: string; teams?: Map<string, string>; people?: Map<string, string> },
+): EventView[] {
+  const t = c.get('t');
+  return rows.map((r) => ({
+    kind: r.kind,
+    createdAt: r.createdAt,
+    via: r.via,
+    methods: r.methods ?? [],
+    team:
+      where.own === undefined || r.workspaceId === where.own
+        ? undefined
+        : (where.teams?.get(r.workspaceId) ?? t('app.events.leftTeam')),
+    who: where.people?.get(r.userId),
+  }));
+}
 
 /** Activity log rows as the dashboard shows them: the app or token, the action and account in words. */
 export async function callViews(

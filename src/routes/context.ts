@@ -19,6 +19,10 @@ export interface AppEnv {
     webSession?: (WebSession & { token: string }) | null;
     /** This browser's device key for the signed-in user's vault (`webVault`). */
     vaultDevice?: VaultSecret;
+    /** The request changed nothing: `audited(...)` logs nothing (see `audit-trail.ts`). */
+    auditSkip?: boolean;
+    /** The workspace the change was made in, when not the person's own (a team). */
+    auditWorkspace?: string;
   };
 }
 

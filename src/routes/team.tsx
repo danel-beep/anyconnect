@@ -6,7 +6,8 @@ import type { MemberRole, ShareLevel } from '../db/schema.js';
 import { AppError, notFound } from '../lib/errors.js';
 import { isTeamAdmin, SHARE_LEVELS } from '../security/members.js';
 import { csrfToken } from '../web/http.js';
-import { InvitePage, TeamPage, type TeamPageView, TeamsPage } from '../web/team.js';
+import { InvitePage, TeamActivityPage, TeamPage, type TeamPageView, TeamsPage } from '../web/team.js';
+import { audited, auditIn, skipAudit } from './audit-trail.js';
 import {
   type AppContext,
   type AppEnv,
@@ -19,8 +20,12 @@ import {
   type AppAuth,
   appAction,
   appPage,
+  callViews,
   csrfFailedPage,
   csrfOk,
+  cursorAfter,
+  eventViews,
+  logCursor,
   pageCtx,
   phaseView,
   setFlash,
@@ -44,6 +49,7 @@ export function teamRoutes() {
     const team = await s.teams.bySlug(c.req.param('slug') ?? '');
     if (!team?.slug) throw notFound('Team');
     const { role } = await s.teams.forMember(team.id, auth.user.id);
+    auditIn(c, team.id);
     return { team: { ...team, slug: team.slug }, role };
   };
   const backToTeam = (_form: Record<string, string>, c: AppContext) =>
@@ -82,8 +88,10 @@ export function teamRoutes() {
 
   app.post(
     '/app/teams',
+    audited('team.create'),
     action('/app/teams', async (c, auth, form) => {
       const team = await c.get('services').teams.create(auth.user, form.name ?? '');
+      auditIn(c, team.id);
       setFlash(c, 'ok', 'team.flash.created', { name: team.name });
       return c.redirect(`/app/team/${team.slug}`, 303);
     }),
@@ -229,8 +237,79 @@ export function teamRoutes() {
     page('/app/teams', (c, auth) => renderTeam(c, auth)),
   );
 
+  /**
+   * The team's activity log: its AI actions with whose app made them, and the changes people made
+   * in the team. Admins see everyone's; a member sees their own part.
+   */
+  app.get(
+    '/app/team/:slug/activity',
+    page('/app/teams', async (c, auth) => {
+      const s = c.get('services');
+      const { team, role } = await teamOf(c, auth);
+      const admin = isTeamAdmin(role);
+      const PAGE = 30;
+      const EVENTS_PAGE = 20;
+      const members = await s.teams.members(team.id);
+      const asked = c.req.query('member');
+      // A member's own part only; an admin may narrow it to one person.
+      const member = admin ? members.find((m) => m.userId === asked)?.userId : auth.user.id;
+      const errors = c.req.query('status') === 'error';
+      const before = logCursor(c.req.query('before'));
+      const eventsBefore = logCursor(c.req.query('events'));
+      const historyDays = await s.entitlements.historyDays(team.id);
+      const [found, foundEvents, shell] = await Promise.all([
+        s.activity.recent(team.id, {
+          limit: PAGE + 1,
+          sinceDays: historyDays,
+          before,
+          filter: { userId: member, status: errors ? 'error' : undefined },
+        }),
+        s.auditEvents.list(
+          { workspaceId: team.id, userId: member },
+          { limit: EVENTS_PAGE + 1, sinceDays: historyDays, before: eventsBefore },
+        ),
+        shellInfo(c, auth.workspace.id),
+      ]);
+      const names = new Map(members.map((m) => [m.userId, m.name]));
+      const rows = found.slice(0, PAGE);
+      const events = foundEvents.slice(0, EVENTS_PAGE);
+      const url = (extra: Record<string, string>, anchor: string) => {
+        const query = new URLSearchParams({
+          ...(admin && member ? { member } : {}),
+          ...(errors ? { status: 'error' } : {}),
+          ...extra,
+        }).toString();
+        return `/app/team/${encodeURIComponent(team.slug)}/activity${query ? `?${query}` : ''}#${anchor}`;
+      };
+      const calls = await callViews(c, team.id, rows);
+      return c.html(
+        <TeamActivityPage
+          ctx={pageCtx(c, auth.user)}
+          shell={shell}
+          view={{
+            team: { name: team.name, slug: team.slug },
+            admin,
+            calls: calls.map((call, i) => ({ ...call, member: names.get(rows[i]!.userId ?? '') ?? null })),
+            events: eventViews(c, events, { people: names }),
+            members: members.map((m) => ({ userId: m.userId, name: m.name })),
+            member: admin ? member : undefined,
+            errors,
+            historyDays,
+            more: found.length > PAGE ? url({ before: cursorAfter(rows.at(-1)!) }, 'log') : undefined,
+            eventsMore:
+              foundEvents.length > EVENTS_PAGE
+                ? url({ events: cursorAfter(events.at(-1)!) }, 'changes')
+                : undefined,
+            newest: before || eventsBefore ? url({}, 'log') : undefined,
+          }}
+        />,
+      );
+    }),
+  );
+
   app.post(
     '/app/team/:slug/invite',
+    audited('team.invite'),
     action(backToTeam, async (c, auth, form) => {
       const s = c.get('services');
       const { team } = await teamOf(c, auth);
@@ -246,6 +325,7 @@ export function teamRoutes() {
 
   app.post(
     '/app/team/:slug/invitations/:id/revoke',
+    audited('team.invite_revoke'),
     action(backToTeam, async (c, auth) => {
       const { team } = await teamOf(c, auth);
       await c.get('services').teams.revokeInvitation(auth.user.id, team.id, c.req.param('id')!);
@@ -256,6 +336,7 @@ export function teamRoutes() {
 
   app.post(
     '/app/team/:slug/members/:userId/role',
+    audited('team.member_role'),
     action(backToTeam, async (c, auth, form) => {
       const { team } = await teamOf(c, auth);
       const role = z.enum(['admin', 'member']).parse(form.role);
@@ -267,6 +348,7 @@ export function teamRoutes() {
 
   app.post(
     '/app/team/:slug/members/:userId/remove',
+    audited('team.member_remove'),
     action(backToTeam, async (c, auth) => {
       const s = c.get('services');
       const { team } = await teamOf(c, auth);
@@ -280,6 +362,7 @@ export function teamRoutes() {
 
   app.post(
     '/app/team/:slug/share',
+    audited('team.share'),
     action(backToTeam, async (c, auth, form) => {
       const s = c.get('services');
       const { team } = await teamOf(c, auth);
@@ -304,6 +387,7 @@ export function teamRoutes() {
 
   app.post(
     '/app/team/:slug/accounts/:id/remove',
+    audited('account.remove'),
     action(backToTeam, async (c, auth) => {
       const s = c.get('services');
       const { team } = await teamOf(c, auth);
@@ -317,6 +401,7 @@ export function teamRoutes() {
 
   app.post(
     '/app/team/:slug/keys',
+    audited('team.key'),
     action(backToTeam, async (c, auth, form) => {
       const s = c.get('services');
       const { team, role } = await teamOf(c, auth);
@@ -339,6 +424,7 @@ export function teamRoutes() {
 
   app.post(
     '/app/team/:slug/keys/:id/revoke',
+    audited('team.key'),
     action(backToTeam, async (c, auth) => {
       const s = c.get('services');
       const { team, role } = await teamOf(c, auth);
@@ -358,6 +444,7 @@ export function teamRoutes() {
    */
   app.post(
     '/app/team/:slug/billing',
+    audited('team.billing'),
     action(backToPlan, async (c, auth, form) => {
       const s = c.get('services');
       const { team } = await teamOf(c, auth);
@@ -384,6 +471,7 @@ export function teamRoutes() {
 
   app.post(
     '/app/team/:slug/leave',
+    audited('team.leave'),
     action(backToTeam, async (c, auth) => {
       const { team } = await teamOf(c, auth);
       await c.get('services').teams.leave(auth.user.id, team.id);
@@ -394,9 +482,12 @@ export function teamRoutes() {
 
   app.post(
     '/app/team/:slug/delete',
+    audited('team.delete'),
     action(backToTeam, async (c, auth) => {
       const { team } = await teamOf(c, auth);
       await c.get('services').teams.deleteTeam(auth.user.id, team.id);
+      // The team's log is gone with it: the deletion goes in the person's own.
+      auditIn(c, auth.workspace.id);
       setFlash(c, 'ok', 'team.flash.deleted');
       return c.redirect('/app/teams', 303);
     }),
@@ -433,7 +524,7 @@ export function teamRoutes() {
 
   app.get('/invite/:token', (c) => invitePage(c));
 
-  app.post('/invite/:token', async (c) => {
+  app.post('/invite/:token', audited('team.join'), async (c) => {
     const s = c.get('services');
     const token = c.req.param('token');
     const next = `/invite/${encodeURIComponent(token)}`;
@@ -442,9 +533,13 @@ export function teamRoutes() {
     const session = await currentSession(c);
     if (!session) return c.redirect(loginUrl(next), 303);
     const gate = await secondFactorRedirect(c, session, next);
-    if (gate) return c.redirect(gate, 303);
+    if (gate) {
+      skipAudit(c);
+      return c.redirect(gate, 303);
+    }
     try {
       const team = await s.teams.accept(token, session.user);
+      auditIn(c, team.id);
       s.logger.info({ teamId: team.id, userId: session.user.id }, 'team invitation accepted');
       setFlash(c, 'ok', 'team.flash.joined', { name: team.name });
       return c.redirect(`/app/team/${team.slug}`, 303);

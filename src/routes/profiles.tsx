@@ -12,6 +12,7 @@ import {
   ProfilePage,
   ProfilesPage,
 } from '../web/profiles.js';
+import { audited } from './audit-trail.js';
 import type { AppContext, AppEnv } from './context.js';
 import {
   type AppAuth,
@@ -112,6 +113,7 @@ export function profileRoutes() {
 
   app.post(
     '/app/profiles',
+    audited('rules.change'),
     appAction('/app/profiles', async (c, auth, form) => {
       const s = c.get('services');
       const t = c.get('t');
@@ -212,7 +214,7 @@ export function profileRoutes() {
 
   const profilePath = (c: AppContext) => `/app/profiles/${encodeURIComponent(c.req.param('id') ?? '')}`;
 
-  app.post('/app/profiles/:id', (c) =>
+  app.post('/app/profiles/:id', audited('rules.change'), (c) =>
     appAction(
       profilePath(c),
       async (c, auth, form) => {
@@ -239,6 +241,7 @@ export function profileRoutes() {
 
   app.post(
     '/app/profiles/:id/delete',
+    audited('rules.change'),
     appAction('/app/profiles', async (c, auth) => {
       await c.get('services').personas.delete(auth.workspace.id, c.req.param('id')!);
       setFlash(c, 'ok', 'profiles.flash.deleted');

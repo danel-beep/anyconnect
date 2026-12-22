@@ -5,6 +5,7 @@ import type { TelegramLinkView } from '../messaging/telegram-automation.js';
 import { csrfToken, safeNextPath, verifyCsrf } from '../web/http.js';
 import { ErrorPage } from '../web/pages.js';
 import { TelegramConnectPage, type TelegramConnectView } from '../web/telegram-connect.js';
+import { audited, skipAudit } from './audit-trail.js';
 import { renderConnected } from './connect.js';
 import { type AppContext, type AppEnv, bodyParams, currentUser } from './context.js';
 import { renderInApp } from './page-helpers.js';
@@ -105,7 +106,7 @@ export function telegramConnectRoutes() {
   });
 
   /** The code the bot sent, typed by the signed-in user who made the link. */
-  app.post('/connect/telegram/link/:linkId/confirm', async (c) => {
+  app.post('/connect/telegram/link/:linkId/confirm', audited('account.connect'), async (c) => {
     const s = c.get('services');
     const user = await currentUser(c);
     if (!user) return signIn(c, 303);
@@ -118,6 +119,8 @@ export function telegramConnectRoutes() {
     const code = typeof form.code === 'string' ? form.code.slice(0, 20) : '';
     const result = await s.telegramAutomation?.confirm(user.id, linkId, code);
     if (!result) throw notFound('Link');
+    // Only a confirmed code connects the account; the page shows every other end.
+    if (result !== 'confirmed') skipAudit(c);
     return c.redirect(result === 'wrong' ? `${base(linkId)}?code=wrong` : base(linkId), 303);
   });
 

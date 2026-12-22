@@ -8,6 +8,7 @@ import {
   aiClients,
   aiKeys,
   apiTokens,
+  auditEvents,
   customConnectors,
   notificationChannels,
   oauthGrants,
@@ -101,7 +102,7 @@ export class DataExportService {
     const personal = memberships.filter((m) => m.role === 'owner' && m.kind === 'personal');
     const teamIds = memberships.filter((m) => !personal.includes(m)).map((m) => m.workspaceId);
 
-    const [identities, sessions, totp, passkeys, channels, grants, referred] = await Promise.all([
+    const [identities, sessions, totp, passkeys, channels, grants, referred, events] = await Promise.all([
       db
         .select({
           provider: userIdentities.provider,
@@ -154,6 +155,19 @@ export class DataExportService {
         .select({ status: referrals.status, reward: referrals.reward, createdAt: referrals.createdAt })
         .from(referrals)
         .where(eq(referrals.referrerUserId, userId)),
+      // Sign-ins and changes made in the panel and the API, everywhere this person acts.
+      db
+        .select({
+          at: auditEvents.createdAt,
+          workspaceId: auditEvents.workspaceId,
+          kind: auditEvents.kind,
+          via: auditEvents.via,
+          signedInWith: auditEvents.methods,
+        })
+        .from(auditEvents)
+        .where(eq(auditEvents.userId, userId))
+        .orderBy(desc(auditEvents.createdAt))
+        .limit(EXPORT_ACTIVITY_LIMIT),
     ]);
 
     const accountColumns = {
@@ -185,7 +199,7 @@ export class DataExportService {
         notes: [
           'Passwords, tokens, service credentials and encryption keys are never exported.',
           'Messenger chats are not included: they are a copy of what the messenger itself keeps.',
-          `Activity and trigger runs hold the newest ${EXPORT_ACTIVITY_LIMIT} entries of each of your workspaces.`,
+          `Activity, trigger runs, and sign-ins and changes hold the newest ${EXPORT_ACTIVITY_LIMIT} entries of each of your workspaces.`,
           'Trigger runs say when each trigger fired and how it ended, without what the message or email said or what the AI answered.',
         ],
       },
@@ -196,6 +210,7 @@ export class DataExportService {
         passkeys,
         sessions,
       },
+      signInsAndChanges: events,
       notificationChannels: channels,
       connectedAiApps: grants,
       invitedPeople: referred,
@@ -333,6 +348,7 @@ export class DataExportService {
                 action: toolCalls.action,
                 accountId: toolCalls.accountId,
                 aiAppId: toolCalls.clientId,
+                userId: toolCalls.userId,
                 status: toolCalls.status,
                 outcome: toolCalls.outcome,
                 risk: toolCalls.risk,

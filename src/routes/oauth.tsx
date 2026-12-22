@@ -7,6 +7,7 @@ import type { AuthorizationRequest } from '../oauth/server.js';
 import { suggestClientIdentity } from '../security/clients.js';
 import { clientRateKey, csrfToken, publicCors, verifyCsrf } from '../web/http.js';
 import { ConsentPage, ErrorPage } from '../web/pages.js';
+import { audited, auditIn, skipped } from './audit-trail.js';
 import {
   type AppContext,
   type AppEnv,
@@ -314,7 +315,7 @@ export function oauthRoutes() {
     return renderConsent(c, validation.request, params);
   });
 
-  app.post('/oauth/authorize', async (c) => {
+  app.post('/oauth/authorize', audited('ai_app.connect'), async (c) => {
     const s = c.get('services');
     const form = await bodyParams(c);
     if (!verifyCsrf(c, form.csrf, { secure: s.config.secureCookies, publicUrl: s.config.publicUrl })) {
@@ -328,7 +329,8 @@ export function oauthRoutes() {
     const retry = `/oauth/authorize?${new URLSearchParams(params)}`;
     if (!session) return c.redirect(loginUrl(retry), 303);
     const gate = await secondFactorRedirect(c, session, retry);
-    if (gate) return c.redirect(gate, 303);
+    // Only an approval connects an app (a redirect also ends a refusal or a bad request).
+    if (gate) return skipped(c, c.redirect(gate, 303));
     const user = session.user;
     const validation = await s.oauth.validateAuthorizationRequest(params);
     if (validation.kind === 'error_page') {
@@ -337,8 +339,8 @@ export function oauthRoutes() {
         400,
       );
     }
-    if (validation.kind === 'error_redirect') return c.redirect(validation.location, 303);
-    if (form.decision !== 'approve') return c.redirect(s.oauth.deny(validation.request), 303);
+    if (validation.kind === 'error_redirect') return skipped(c, c.redirect(validation.location, 303));
+    if (form.decision !== 'approve') return skipped(c, c.redirect(s.oauth.deny(validation.request), 303));
     const target = await consentTarget(c, user.id, validation.request.resource);
     if (target.kind === 'error')
       return c.html(
@@ -346,6 +348,7 @@ export function oauthRoutes() {
         target.status,
       );
     const { workspace } = target;
+    auditIn(c, workspace.id);
     const persona = target.kind === 'personal' ? target.persona : null;
     // Link the app to an AI client entity: the one the user picked, or the suggested identity.
     const { identity } = await clientChoice(c, workspace.id, validation.request);

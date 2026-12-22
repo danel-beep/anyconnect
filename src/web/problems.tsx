@@ -81,6 +81,12 @@ export function callReason(t: Translate, outcome: string | null, message: string
       return t('problem.call.denied');
     case 'declined':
       return t('problem.call.declined');
+    case 'cancelled':
+      return t('problem.call.cancelled');
+    case 'expired':
+      return t('problem.call.expired');
+    case 'interrupted':
+      return t('problem.call.interrupted');
     case 'quota_exceeded':
       return t('problem.call.quota');
     case 'rate_limited':

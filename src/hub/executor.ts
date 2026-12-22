@@ -74,6 +74,11 @@ export interface AuditRecord {
   outcome?: string;
   /** Short, argument-free note. */
   note?: string;
+  /**
+   * Not a new entry: the call only told the AI where an earlier, already recorded call stands
+   * (still waiting, declined, or its stored result). Each action is logged once.
+   */
+  repeat?: boolean;
   [key: string]: unknown;
 }
 

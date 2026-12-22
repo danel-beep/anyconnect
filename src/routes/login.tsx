@@ -131,6 +131,10 @@ async function finishSignIn(c: AppContext, userId: string, amr: AuthMethod[]): P
     (await s.knownDevices.knows(devices, userId)) || (await s.sessions.seenFrom(userId, ip, userAgent));
   await s.sessions.destroy(readCookie(c, SESSION_COOKIE, opts));
   const token = await s.sessions.create(userId, { amr, ip, userAgent });
+  // The activity log's sign-in entry: how it was confirmed, not from where (no address, no browser).
+  const own = await s.users.personalWorkspace(userId);
+  if (own)
+    await s.auditEvents.record({ workspaceId: own.id, userId, kind: 'signin', via: 'web', methods: amr });
   setSecureCookie(c, SESSION_COOKIE, token, { ...opts, maxAge: s.config.sessionTtlSeconds });
   setSecureCookie(c, DEVICE_COOKIE, await s.knownDevices.remember(devices, userId), {
     ...opts,

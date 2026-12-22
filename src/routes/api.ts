@@ -16,6 +16,7 @@ import { utcDay } from '../hub/usage.js';
 import { AppError, badRequest, notFound, unauthorized } from '../lib/errors.js';
 import { json, principal } from './api-helpers.js';
 import { securityRoutes } from './api-security.js';
+import { audited } from './audit-trail.js';
 import { type AppEnv, currentSession, secondFactorRedirect } from './context.js';
 
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -96,7 +97,7 @@ export function apiRoutes() {
     });
   });
 
-  api.patch('/workspace', async (c) => {
+  api.patch('/workspace', audited('settings.change'), async (c) => {
     const s = c.get('services');
     const p = principal(c);
     const body = await json(
@@ -156,7 +157,7 @@ export function apiRoutes() {
     return c.json(rows.map(toAccountView));
   });
 
-  api.post('/accounts', async (c) => {
+  api.post('/accounts', audited('account.connect'), async (c) => {
     const s = c.get('services');
     const p = principal(c);
     const body = await json(c, z.record(z.string(), z.unknown()));
@@ -172,14 +173,14 @@ export function apiRoutes() {
     return c.json(toAccountView(row));
   });
 
-  api.patch('/accounts/:id', async (c) => {
+  api.patch('/accounts/:id', audited('account.change'), async (c) => {
     const s = c.get('services');
     const body = await json(c, z.record(z.string(), z.unknown()));
     const row = await s.accounts.update(principal(c).workspaceId, c.req.param('id'), body as never);
     return c.json(toAccountView(row));
   });
 
-  api.delete('/accounts/:id', async (c) => {
+  api.delete('/accounts/:id', audited('account.remove'), async (c) => {
     await c.get('services').accounts.delete(principal(c).workspaceId, c.req.param('id'));
     return c.body(null, 204);
   });
@@ -189,26 +190,26 @@ export function apiRoutes() {
     return c.json(await c.get('services').customServices.list(principal(c).workspaceId));
   });
 
-  api.post('/services', async (c) => {
+  api.post('/services', audited('service.change'), async (c) => {
     const s = c.get('services');
     const body = await json(c, z.record(z.string(), z.unknown()));
     return c.json(await s.customServices.add(principal(c).workspaceId, body as never), 201);
   });
 
-  api.patch('/services/:id', async (c) => {
+  api.patch('/services/:id', audited('service.change'), async (c) => {
     const s = c.get('services');
     const body = await json(c, z.record(z.string(), z.unknown()));
     return c.json(await s.customServices.update(principal(c).workspaceId, c.req.param('id'), body));
   });
 
-  api.post('/services/:id/refresh', async (c) => {
+  api.post('/services/:id/refresh', audited('service.change'), async (c) => {
     const s = c.get('services');
     return c.json(
       await s.customServices.refreshTools(principal(c).workspaceId, c.req.param('id'), { reviewed: true }),
     );
   });
 
-  api.delete('/services/:id', async (c) => {
+  api.delete('/services/:id', audited('service.change'), async (c) => {
     await c.get('services').customServices.remove(principal(c).workspaceId, c.req.param('id'));
     return c.body(null, 204);
   });
@@ -248,7 +249,7 @@ export function apiRoutes() {
     return c.json(await s.oauthApps.list(principal(c).workspaceId));
   });
 
-  api.post('/oauth/apps', async (c) => {
+  api.post('/oauth/apps', audited('service.change'), async (c) => {
     const s = c.get('services');
     const body = await json(c, CreateOAuthAppInput);
     const workspaceId = principal(c).workspaceId;
@@ -259,7 +260,7 @@ export function apiRoutes() {
     return c.json(await s.oauthApps.create(workspaceId, body, known), 201);
   });
 
-  api.delete('/oauth/apps/:id', async (c) => {
+  api.delete('/oauth/apps/:id', audited('service.change'), async (c) => {
     await c.get('services').oauthApps.delete(principal(c).workspaceId, c.req.param('id'));
     return c.body(null, 204);
   });
@@ -298,7 +299,7 @@ export function apiRoutes() {
   });
 
   /** Lifts a sending pause (after a spam warning or a long flood wait) once the user decides to. */
-  api.post('/accounts/:id/messenger/resume-sending', async (c) => {
+  api.post('/accounts/:id/messenger/resume-sending', audited('account.change'), async (c) => {
     const s = c.get('services');
     const row = await s.accounts.get(principal(c).workspaceId, c.req.param('id'));
     await s.messaging.accounts.resumeSending(row.id);
@@ -376,7 +377,7 @@ export function apiRoutes() {
     );
   });
 
-  api.delete('/grants/:id', async (c) => {
+  api.delete('/grants/:id', audited('ai_app.disconnect'), async (c) => {
     const revoked = await c.get('services').oauth.revokeGrant(principal(c).workspaceId, c.req.param('id'));
     if (!revoked) throw notFound('Grant');
     return c.body(null, 204);
@@ -390,7 +391,7 @@ export function apiRoutes() {
     return c.json(rows.map(toApiTokenView));
   });
 
-  api.post('/tokens', async (c) => {
+  api.post('/tokens', audited('ai_app.connect'), async (c) => {
     const s = c.get('services');
     const p = principal(c);
     const body = await json(
@@ -419,7 +420,7 @@ export function apiRoutes() {
     return c.json({ token, ...toApiTokenView(row) }, 201);
   });
 
-  api.delete('/tokens/:id', async (c) => {
+  api.delete('/tokens/:id', audited('ai_app.disconnect'), async (c) => {
     await c.get('services').apiTokens.revoke(principal(c).workspaceId, c.req.param('id'));
     return c.body(null, 204);
   });
