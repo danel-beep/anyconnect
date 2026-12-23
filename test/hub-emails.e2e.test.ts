@@ -86,7 +86,7 @@ describe('hub emails', () => {
         expect(mail.html, where).toContain('name="color-scheme" content="light dark"');
         expect(mail.html, where).toContain('</body></html>');
         // Third-party text never becomes markup.
-        expect(mail.html, where).not.toMatch(/<script|<mail>|<bob@/);
+        expect(mail.html, where).not.toMatch(/<script|<mail>|<bob@/i);
         // Links lead only to the hub.
         for (const [, href] of mail.html.matchAll(/href="([^"]+)"/g))
           expect(href, where).toMatch(/^https:\/\/manyplug\.example\//);
