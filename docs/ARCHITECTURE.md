@@ -647,7 +647,8 @@ digest; Dependabot обновляет действия, `Dockerfile` и `docker-
 правила: `npm install <пакет>@<версия> --ignore-scripts --before=<неделю назад>`. Уязвимую
 вложенную зависимость, которую родитель закрепил жёстко, поднимают через `overrides` в
 `package.json` (сейчас `smtp-server` у тестового `hoodiecrow-imap`, `esbuild` у загрузчика
-конфигурации `drizzle-kit` и `cross-spawn`); override снимают, когда родитель обновится.
+конфигурации `drizzle-kit`, `cross-spawn` и `htmlparser2` 12 у `html-to-text` из `mailparser`: в 10-й уязвимый
+`domutils` 3, исправлен только в 4); override снимают, когда родитель обновится.
 
 Правила проверяет `test/supply-chain.test.ts` (падает с объяснением, если правило ослабили):
 
