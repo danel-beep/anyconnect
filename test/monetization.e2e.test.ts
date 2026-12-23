@@ -168,7 +168,7 @@ describe('monetization', () => {
     const failed = mailTo('bob@example.com', 'billing.payment_failed');
     expect(failed).toHaveLength(1);
     expect(failed[0]!.subject).toBe('Оплата Manyplug не прошла');
-    expect(failed[0]!.text).toContain('Здравствуйте Bob!');
+    expect(failed[0]!.text).toContain('Здравствуйте, Bob!');
     expect(failed[0]!.text).toContain('«Личный»');
 
     const report = await new RevenueReport(s().db).build();

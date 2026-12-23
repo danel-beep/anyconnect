@@ -6,16 +6,24 @@ import type { Logger } from '../logger.js';
 import type { Mailer } from '../mail/mailer.js';
 import { composeEmail, type EmailContent } from '../web/emails.js';
 import type { Key, Locale } from '../web/i18n.js';
+import { type EmailPreferences, optionalEmailOf } from './email-preferences.js';
 import { opsAlertLines, opsAlertTitle } from './ops-alert-text.js';
 
 /**
  * Owner notices by email, for owners who have not linked Telegram (see `FallbackOwnerNotifier`).
  * Without a mailer (`MAIL_PROVIDER=none`) there is no channel. Third-party text (previews) goes in
- * as values, which `composeEmail` escapes.
+ * as values, which `composeEmail` escapes. Optional mail (trigger reports) is not sent to owners who
+ * turned it off and carries their unsubscribe link.
  */
 export class EmailOwnerNotifier implements OwnerNotifier {
   constructor(
-    private readonly deps: { db: Db; mailer: Mailer | undefined; publicUrl: string; logger: Logger },
+    private readonly deps: {
+      db: Db;
+      mailer: Mailer | undefined;
+      publicUrl: string;
+      logger: Logger;
+      preferences: EmailPreferences;
+    },
   ) {}
 
   async reachable(userId: string): Promise<boolean> {
@@ -34,16 +42,25 @@ export class EmailOwnerNotifier implements OwnerNotifier {
     const content = emailOf(notice, this.deps.publicUrl);
     if (!content) return 'no_channel';
     const [user] = await db
-      .select({ email: users.email, name: users.name, locale: users.locale, status: users.status })
+      .select({
+        email: users.email,
+        name: users.name,
+        locale: users.locale,
+        status: users.status,
+        optOut: users.emailOptOut,
+      })
       .from(users)
       .where(eq(users.id, userId))
       .limit(1);
     if (!user || user.status !== 'active') return 'no_channel';
+    const group = optionalEmailOf(content.tag);
+    if (group && user.optOut.includes(group)) return 'no_channel';
     const locale: Locale = user.locale === 'ru' ? 'ru' : 'en';
     try {
       await mailer.send(
         composeEmail({ email: user.email, name: user.name, locale }, content, {
           billingUrl: `${this.deps.publicUrl}/app/billing`,
+          unsubscribeUrl: group ? await this.deps.preferences.unsubscribeUrl(userId, group) : undefined,
         }),
       );
       return 'sent';
@@ -60,6 +77,7 @@ export function emailOf(notice: OwnerNotice, publicUrl = ''): EmailContent | und
     case 'confirmation_waiting':
       return {
         tag: 'notice.confirmation_waiting',
+        footer: 'email.footer.triggers',
         subject: 'email.confirm.subject',
         paragraphs: ['email.confirm.body', 'email.confirm.expires', 'email.notice.telegramTip'],
         cta: { label: 'email.confirm.cta', url: notice.url },
@@ -78,6 +96,7 @@ export function emailOf(notice: OwnerNotice, publicUrl = ''): EmailContent | und
       paragraphs.push('email.notice.telegramTip');
       return {
         tag: 'notice.trigger_fired',
+        footer: 'email.footer.triggers',
         subject: 'email.trigger.subject',
         paragraphs,
         cta: { label: 'email.trigger.cta', url: notice.url },
@@ -95,6 +114,7 @@ export function emailOf(notice: OwnerNotice, publicUrl = ''): EmailContent | und
     case 'ai_key_rejected':
       return {
         tag: 'notice.ai_key_rejected',
+        footer: 'email.footer.triggers',
         subject: 'email.aiKeyRejected.subject',
         paragraphs: ['email.aiKeyRejected.reason', 'email.aiKeyRejected.body'],
         cta: { label: 'email.aiKeyRejected.cta', url: notice.url },
@@ -103,6 +123,7 @@ export function emailOf(notice: OwnerNotice, publicUrl = ''): EmailContent | und
     case 'trigger_paused':
       return {
         tag: 'notice.trigger_paused',
+        footer: 'email.footer.triggers',
         subject: notice.reason === 'limit' ? 'email.paused.subject' : 'email.aiLimit.subject',
         paragraphs: ['email.paused.body'],
         cta: { label: 'email.paused.cta', url: notice.url },
@@ -111,6 +132,7 @@ export function emailOf(notice: OwnerNotice, publicUrl = ''): EmailContent | und
     case 'security':
       return {
         tag: `notice.security.${notice.event}`,
+        footer: 'email.footer.account',
         subject: `notice.security.${notice.event}.title`,
         paragraphs: [
           ...(notice.subject ? (['notice.security.subject'] as const) : []),
@@ -134,18 +156,19 @@ export function emailOf(notice: OwnerNotice, publicUrl = ''): EmailContent | und
       return {
         tag: 'notice.accounts_need_reauth',
         subject: 'notice.reauth.title',
-        paragraphs: ['email.reauth.accounts', 'notice.reauth.why'],
+        paragraphs: [],
+        // One line per account (service · name (its own words)), then why.
+        body: (t) => [
+          ...notice.accounts.map((a) => `${a.service} · ${a.account}${a.reason ? ` (${a.reason})` : ''}`),
+          t('notice.reauth.why', { n: notice.accounts.length }),
+        ],
+        footer: 'email.footer.account',
         // One account: straight to its sign-in. Several: the services page lists each with its button.
         cta: {
           label: 'notice.reauth.action',
           url: notice.accounts.length === 1 && only ? only.url : `${publicUrl}/app/services`,
         },
-        vars: {
-          n: notice.accounts.length,
-          accounts: notice.accounts
-            .map((a) => `${a.service} · ${a.account}${a.reason ? ` (${a.reason})` : ''}`)
-            .join('; '),
-        },
+        vars: { n: notice.accounts.length },
       };
     }
   }

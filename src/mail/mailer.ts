@@ -10,6 +10,13 @@ export interface MailMessage {
   html: string;
   /** What kind of mail this is (`billing.trial_ending`...), for provider analytics and logs. */
   tag: string;
+  /** Extra headers (`List-Unsubscribe`, `Auto-Submitted`...); see `composeEmail`. */
+  headers?: Record<string, string>;
+  /**
+   * The same key = the same email: a provider that supports it sends it once even when the hub
+   * retries (a failed batch released and claimed again, a crash between send and record).
+   */
+  idempotencyKey?: string;
 }
 
 export interface Mailer {
@@ -26,6 +33,8 @@ export interface MailConfig {
   provider: MailProviderId | undefined;
   /** `Name <address>` the mail comes from. */
   from: string;
+  /** Where replies go (the support address), when set. */
+  replyTo?: string;
   resend?: { apiKey: string };
 }
 
@@ -35,12 +44,14 @@ export function readMailConfig(source: NodeJS.ProcessEnv, defaults: { from: stri
   const get = (name: string) => source[name]?.trim() || undefined;
   const raw = (get('MAIL_PROVIDER') ?? 'none').toLowerCase();
   const from = get('MAIL_FROM') ?? defaults.from;
-  if (raw === 'none') return { provider: undefined, from };
-  if (raw === 'log') return { provider: 'log', from };
+  const replyTo = get('SUPPORT_EMAIL');
+  const base = { from, ...(replyTo ? { replyTo } : {}) };
+  if (raw === 'none') return { provider: undefined, ...base };
+  if (raw === 'log') return { provider: 'log', ...base };
   if (raw === 'resend') {
     const apiKey = get('RESEND_API_KEY');
     if (!apiKey) throw new MailConfigError('MAIL_PROVIDER=resend needs RESEND_API_KEY');
-    return { provider: 'resend', from, resend: { apiKey } };
+    return { provider: 'resend', ...base, resend: { apiKey } };
   }
   throw new MailConfigError('MAIL_PROVIDER must be one of none, log, resend');
 }
@@ -54,30 +65,51 @@ export class LogMailer implements Mailer {
   }
 }
 
-/** Tests: keeps every message. */
+/** Tests: keeps every message; like a provider, sends a message with a seen idempotency key once. */
 export class MemoryMailer implements Mailer {
   readonly id = 'memory';
   readonly sent: MailMessage[] = [];
+  private readonly keys = new Set<string>();
   async send(message: MailMessage): Promise<void> {
+    if (message.idempotencyKey) {
+      if (this.keys.has(message.idempotencyKey)) return;
+      this.keys.add(message.idempotencyKey);
+    }
     this.sent.push(message);
   }
 }
 
-/** https://resend.com: one HTTPS call per message. */
+/**
+ * https://resend.com: one HTTPS call per message. Its `Idempotency-Key` makes a retried message go
+ * out once (keys are kept 24 hours, up to 256 characters).
+ */
 export class ResendMailer implements Mailer {
   readonly id = 'resend';
-  constructor(private readonly options: { apiKey: string; from: string; fetch?: typeof globalThis.fetch }) {}
+  constructor(
+    private readonly options: {
+      apiKey: string;
+      from: string;
+      replyTo?: string | undefined;
+      fetch?: typeof globalThis.fetch;
+    },
+  ) {}
 
   async send(message: MailMessage): Promise<void> {
     const response = await (this.options.fetch ?? fetch)('https://api.resend.com/emails', {
       method: 'POST',
-      headers: { authorization: `Bearer ${this.options.apiKey}`, 'content-type': 'application/json' },
+      headers: {
+        authorization: `Bearer ${this.options.apiKey}`,
+        'content-type': 'application/json',
+        ...(message.idempotencyKey ? { 'idempotency-key': message.idempotencyKey.slice(0, 256) } : {}),
+      },
       body: JSON.stringify({
         from: this.options.from,
         to: [message.to],
+        ...(this.options.replyTo ? { reply_to: this.options.replyTo } : {}),
         subject: message.subject,
         text: message.text,
         html: message.html,
+        ...(message.headers && Object.keys(message.headers).length ? { headers: message.headers } : {}),
         tags: [{ name: 'kind', value: message.tag.replace(/[^a-zA-Z0-9_-]/g, '_') }],
       }),
       signal: AbortSignal.timeout(15_000),
@@ -97,6 +129,7 @@ export function createMailer(
       return new ResendMailer({
         apiKey: config.resend!.apiKey,
         from: config.from,
+        replyTo: config.replyTo,
         ...(deps.fetch ? { fetch: deps.fetch } : {}),
       });
     default:

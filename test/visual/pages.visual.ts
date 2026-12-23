@@ -260,6 +260,11 @@ async function seed(): Promise<void> {
       '/support',
       // The page a sign-in link from the mail opens.
       `/login/email/confirm?token=${await hub.services.emailLogins.create('visitor@example.com', '/app')}`,
+      // The unsubscribe link of an optional email.
+      `/email/unsubscribe?t=${await hub.services.emailPreferences.token(
+        (await hub.services.db.query.users.findFirst({ where: (u, { eq }) => eq(u.email, ADMIN.email) }))!.id,
+        'triggers',
+      )}`,
     ],
     within: /^\/(?!app|admin|security|confirm)/,
   });

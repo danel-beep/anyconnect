@@ -163,7 +163,7 @@ describe('alerts about accounts that need a new sign-in', () => {
       billingUrl: 'https://x/app/billing',
     });
     expect(ru.subject).toBe('Нужно войти заново: аккаунты перестали работать');
-    expect(ru.text).toContain('Gmail · Work; Telegram · Main');
+    expect(ru.text).toContain('Gmail · Work\n\nTelegram · Main');
     expect(ru.text).toContain('https://x/app/services');
   });
 

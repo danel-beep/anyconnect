@@ -216,7 +216,9 @@ export class ConfirmationCenter {
   private async notifyElsewhere(row: PendingCallRow): Promise<void> {
     const { fallback } = this.deps;
     if (!fallback || row.principal.kind !== 'automation' || row.status !== 'awaiting_confirmation') return;
-    const d = await this.describe(row, DEFAULT_LOCALE);
+    // Described in the owner's language: the email is written in it (`EmailOwnerNotifier`).
+    const locale = pickLocale(await this.deps.channels.userLocale(row.principal.userId));
+    const d = await this.describe(row, locale);
     await fallback.notify(row.principal.userId, {
       kind: 'confirmation_waiting',
       action: d.action,

@@ -11,6 +11,7 @@ import { isSetupConnector } from '../hub/setup-tools.js';
 import { hashToken } from '../lib/crypto.js';
 import { AppError } from '../lib/errors.js';
 import { formRevision } from '../lib/revisions.js';
+import { OPTIONAL_EMAILS } from '../notices/email-preferences.js';
 import {
   ACCESS_LEVELS,
   accessAllows,
@@ -969,12 +970,13 @@ export function appRoutes() {
     page('/app/settings', async (c, auth) => {
       const s = c.get('services');
       const ws = auth.workspace.id;
-      const [settings, security, identities, sessions, shell] = await Promise.all([
+      const [settings, security, identities, sessions, shell, emailsOff] = await Promise.all([
         s.admin.settings(ws),
         s.admin.security(ws),
         s.users.identities(auth.user.id),
         s.sessions.list(auth.user.id),
         shellInfo(c, ws),
+        s.emailPreferences.turnedOff(auth.user.id),
       ]);
       const current = hashToken(auth.session.token);
       return c.html(
@@ -998,10 +1000,24 @@ export function appRoutes() {
               lastSeenAt: x.lastSeenAt,
             })),
             recentAuth: isRecentAuth(auth.session.authenticatedAt),
+            // Only when the hub sends email at all: otherwise there is nothing to turn off.
+            emails: s.mailer
+              ? OPTIONAL_EMAILS.map((group) => ({ group, on: !emailsOff.includes(group) }))
+              : undefined,
             flash: takeFlash(c),
           }}
         />,
       );
+    }),
+  );
+
+  app.post(
+    '/app/settings/emails',
+    audited('settings.change'),
+    action('/app/settings', async (c, auth, form) => {
+      const prefs = c.get('services').emailPreferences;
+      for (const group of OPTIONAL_EMAILS) await prefs.set(auth.user.id, group, form[group] === '1');
+      setFlash(c, 'ok', 'app.flash.emailsSaved');
     }),
   );
 

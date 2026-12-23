@@ -85,6 +85,16 @@ export class NotificationChannels {
     return row?.address ? { chat: row.address, locale: row.userLocale ?? row.channelLocale } : undefined;
   }
 
+  /** The language the user picked in Settings, if any (null: the browser's, unknown here). */
+  async userLocale(userId: string): Promise<string | null> {
+    const [row] = await this.db
+      .select({ locale: users.locale })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    return row?.locale ?? null;
+  }
+
   async telegramChat(userId: string): Promise<string | undefined> {
     return (await this.telegram(userId))?.chat;
   }

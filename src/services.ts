@@ -75,6 +75,7 @@ import { createHubMcpHandler, createVisitorMcpHandler } from './mcp/handler.js';
 import { createMessaging, type Messaging } from './messaging/index.js';
 import { TelegramAutomation } from './messaging/telegram-automation.js';
 import { BillingNotices } from './notices/billing-notices.js';
+import { EmailPreferences } from './notices/email-preferences.js';
 import { NoticeService } from './notices/notices.js';
 import { EmailOwnerNotifier, FallbackOwnerNotifier } from './notices/owner-email.js';
 import { ClientRegistry } from './oauth/clients.js';
@@ -150,6 +151,8 @@ export interface Services {
   billing: BillingService;
   /** The hub's own email (undefined = `MAIL_PROVIDER=none`). */
   mailer: Mailer | undefined;
+  /** Which optional emails each person gets, and their unsubscribe links. */
+  emailPreferences: EmailPreferences;
   /** One-off emails to workspace owners (billing notices, invite rewards). */
   notices: NoticeService;
   billingNotices: BillingNotices;
@@ -383,12 +386,29 @@ export function createServices(
   }
   const mailer =
     overrides.mailer ?? createMailer(config.mail, { log: (fields, msg) => logger.info(fields, msg) });
-  const notices = new NoticeService({ db, mailer, publicUrl: config.publicUrl, logger });
+  const dataKeys = new DataKeys(db, secrets);
+  const emailPreferences = new EmailPreferences({
+    db,
+    key: () => dataKeys.get('email-opt-out'),
+    publicUrl: config.publicUrl,
+  });
+  const notices = new NoticeService({
+    db,
+    mailer,
+    publicUrl: config.publicUrl,
+    logger,
+    preferences: emailPreferences,
+  });
   // Owner notices for owners without Telegram (and triggers' confirmations): by email.
-  const emailOwnerNotifier = new EmailOwnerNotifier({ db, mailer, publicUrl: config.publicUrl, logger });
+  const emailOwnerNotifier = new EmailOwnerNotifier({
+    db,
+    mailer,
+    publicUrl: config.publicUrl,
+    logger,
+    preferences: emailPreferences,
+  });
   const billingNotices = new BillingNotices({ db, notices, entitlements, publicUrl: config.publicUrl });
   const referrals = new ReferralService({ db, entitlements, notices, publicUrl: config.publicUrl });
-  const dataKeys = new DataKeys(db, secrets);
   const keyRotation = new KeyRotation({ pool: database.pool, secrets });
   const startClaims = new StartClaims({
     db,
@@ -916,6 +936,7 @@ export function createServices(
     entitlements,
     billing,
     mailer,
+    emailPreferences,
     notices,
     billingNotices,
     referrals,
