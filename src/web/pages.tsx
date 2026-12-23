@@ -434,3 +434,45 @@ export const ConsentPage: FC<{ t: Translate; lang: string; view: ConsentView }> 
 };
 
 export const fmt = (date: Date) => date.toISOString().replace('T', ' ').slice(0, 16);
+
+/**
+ * The unsubscribe link of an optional email (`EmailPreferences`): asks first (`ask`, so a link
+ * scanner opening it changes nothing), then says what changed and offers to undo it.
+ */
+export const EmailPreferencePage: FC<{
+  t: Translate;
+  lang: string;
+  token: string;
+  group: 'triggers' | 'plan';
+  state: 'ask' | 'off' | 'on';
+}> = ({ t, lang, token, group, state }) => {
+  const name = t(`emailPrefs.group.${group}`);
+  const action = `/email/unsubscribe?t=${encodeURIComponent(token)}`;
+  return (
+    <Layout title={t('emailPrefs.title')} narrow lang={lang}>
+      <div class="card" data-email-pref={state}>
+        <h1>{t('emailPrefs.title')}</h1>
+        <p>
+          {state === 'ask'
+            ? t('emailPrefs.ask', { group: name })
+            : t(state === 'off' ? 'emailPrefs.off' : 'emailPrefs.on', { group: name })}
+        </p>
+        <p class="small muted">{t(`emailPrefs.groupHint.${group}`)}</p>
+        {state === 'on' ? null : <p class="small muted">{t('emailPrefs.always')}</p>}
+        <form method="post" action={action}>
+          <input type="hidden" name="on" value={state === 'off' ? '1' : '0'} />
+          <div class="actions">
+            <button class={state === 'ask' ? 'primary block' : 'block'} type="submit">
+              {t(state === 'off' ? 'emailPrefs.turnOn' : 'emailPrefs.turnOff')}
+            </button>
+          </div>
+        </form>
+        <div class="actions">
+          <a class="btn block" href="/app/settings#emails">
+            {t('emailPrefs.settings')}
+          </a>
+        </div>
+      </div>
+    </Layout>
+  );
+};

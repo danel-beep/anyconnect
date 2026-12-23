@@ -2599,6 +2599,8 @@ export interface SettingsView {
   /** `id` names the session in the form that ends it. */
   sessions: { id: string; current: boolean; ip: string | null; userAgent: string | null; lastSeenAt: Date }[];
   recentAuth: boolean;
+  /** Optional emails and whether each is on; absent when the hub sends no email. */
+  emails?: { group: 'triggers' | 'plan'; on: boolean }[] | undefined;
   flash?: { kind: 'ok' | 'bad'; text: string } | undefined;
 }
 
@@ -2713,6 +2715,31 @@ export const SettingsPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: SettingsVi
           </div>
         </form>
       </div>
+      {view.emails ? (
+        <div class="card" id="emails">
+          <SectionHead icon="mail" title={t('app.settings.emails')} hint={t('emailPrefs.always')} />
+          <form method="post" action="/app/settings/emails">
+            <input type="hidden" name="csrf" value={ctx.csrf} />
+            <fieldset class="choice-list">
+              <legend>{t('app.settings.emailsOptional')}</legend>
+              {view.emails.map((e) => (
+                <label class="choice">
+                  <input type="checkbox" name={e.group} value="1" checked={e.on} />
+                  <span>
+                    <strong>{t(`emailPrefs.group.${e.group}`)}</strong>
+                    <span class="small muted">{t(`emailPrefs.groupHint.${e.group}`)}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            <div class="actions start">
+              <button type="submit" class="primary">
+                {t('app.settings.save')}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
       {/* Advanced and rarely changed: folded unless the user has already moved off the defaults. */}
       <details
         class="card fold"

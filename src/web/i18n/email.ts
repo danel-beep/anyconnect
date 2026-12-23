@@ -4,7 +4,14 @@
  */
 export const emailEn = {
   'email.footer': 'You get this email because you have a {brand} account. Manage your plan: {url}',
-  'email.hello': 'Hi{name},',
+  'email.hello': 'Hi,',
+  'email.helloName': 'Hi {name},',
+  'email.footer.account':
+    'You get this email because you have a {brand} account: emails about its safety and connections always come.',
+  'email.footer.triggers': 'You get this email because a trigger in your {brand} account reports by email.',
+  'email.unsubscribe': 'Turn these emails off: {url}',
+  'email.unsubscribeLink': 'Turn these emails off',
+  'email.linkFallback': 'If the button does not work, open this link:',
   'email.signIn.subject': 'Your {brand} sign-in link',
   'email.signIn.body':
     'Press the button to sign in to {brand}. The link works for {minutes} minutes and only once.',
@@ -42,7 +49,6 @@ export const emailEn = {
 
   'email.notice.telegramTip':
     'Link Telegram on the Confirmations page to get these as a message and approve with one tap.',
-  'email.reauth.accounts': '{accounts}',
   'email.confirm.subject': 'Your trigger waits for your OK',
   'email.confirm.body': 'A trigger wants to: {action} ({service} · {account}).',
   'email.confirm.expires':
@@ -99,13 +105,36 @@ export const emailEn = {
   'notice.ops.errors': 'New errors in the error tracker: {n}',
   'notice.ops.open': 'Open the System page',
   'notice.ops.footer': 'You get this because you are an admin of {brand}.',
+  'emailPrefs.title': 'Email settings',
+  'emailPrefs.group.triggers': 'Trigger reports',
+  'emailPrefs.groupHint.triggers':
+    'What your triggers report by email, paused triggers and AI keys the provider rejected. With Telegram linked, these come there instead.',
+  'emailPrefs.group.plan': 'Plan news',
+  'emailPrefs.groupHint.plan': 'A reminder before your trial ends and invite rewards.',
+  'emailPrefs.ask': 'Stop getting “{group}” emails?',
+  'emailPrefs.off': 'Done: “{group}” emails are off.',
+  'emailPrefs.on': '“{group}” emails are on again.',
+  'emailPrefs.always':
+    'Emails about sign-ins, security, accounts that need a new sign-in and payments still come: the account needs them.',
+  'emailPrefs.turnOff': 'Turn off',
+  'emailPrefs.turnOn': 'Turn back on',
+  'emailPrefs.settings': 'Open Settings',
+  'emailPrefs.invalid': 'This link does not work. You can choose which emails you get in Settings.',
 } as const;
 
 export type EmailKey = keyof typeof emailEn;
 
 export const emailRu: Record<EmailKey, string> = {
   'email.footer': 'Это письмо пришло, потому что у вас есть аккаунт {brand}. Управлять тарифом: {url}',
-  'email.hello': 'Здравствуйте{name}!',
+  'email.hello': 'Здравствуйте!',
+  'email.helloName': 'Здравствуйте, {name}!',
+  'email.footer.account':
+    'Это письмо пришло, потому что у вас есть аккаунт {brand}: письма о его безопасности и подключениях приходят всегда.',
+  'email.footer.triggers':
+    'Это письмо пришло, потому что триггер в вашем аккаунте {brand} сообщает о событиях по почте.',
+  'email.unsubscribe': 'Отключить такие письма: {url}',
+  'email.unsubscribeLink': 'Отключить такие письма',
+  'email.linkFallback': 'Если кнопка не работает, откройте ссылку:',
   'email.signIn.subject': 'Ссылка для входа в {brand}',
   'email.signIn.body':
     'Нажмите кнопку, чтобы войти в {brand}. Ссылка действует {minutes} минут и только один раз.',
@@ -144,7 +173,6 @@ export const emailRu: Record<EmailKey, string> = {
 
   'email.notice.telegramTip':
     'Подключите Telegram на странице подтверждений, чтобы получать это сообщением и подтверждать одной кнопкой.',
-  'email.reauth.accounts': '{accounts}',
   'email.confirm.subject': 'Триггер ждёт вашего подтверждения',
   'email.confirm.body': 'Триггер хочет: {action} ({service} · {account}).',
   'email.confirm.expires':
@@ -202,4 +230,19 @@ export const emailRu: Record<EmailKey, string> = {
   'notice.ops.errors': 'Новые ошибки в трекере ошибок: {n}',
   'notice.ops.open': 'Открыть страницу «Система»',
   'notice.ops.footer': 'Вы получили это письмо, потому что вы администратор {brand}.',
+  'emailPrefs.title': 'Настройки писем',
+  'emailPrefs.group.triggers': 'Отчёты триггеров',
+  'emailPrefs.groupHint.triggers':
+    'Что триггеры сообщают по почте, остановленные триггеры и ключи ИИ, которые отклонил провайдер. Если подключён Telegram, они приходят туда.',
+  'emailPrefs.group.plan': 'Новости тарифа',
+  'emailPrefs.groupHint.plan': 'Напоминание перед концом пробного периода и бонусы за приглашения.',
+  'emailPrefs.ask': 'Больше не присылать письма «{group}»?',
+  'emailPrefs.off': 'Готово: письма «{group}» отключены.',
+  'emailPrefs.on': 'Письма «{group}» снова включены.',
+  'emailPrefs.always':
+    'Письма о входах, безопасности, аккаунтах, которые нужно подключить заново, и оплате приходят всё равно: без них аккаунтом не пользоваться.',
+  'emailPrefs.turnOff': 'Отключить',
+  'emailPrefs.turnOn': 'Включить снова',
+  'emailPrefs.settings': 'Открыть настройки',
+  'emailPrefs.invalid': 'Ссылка не работает. Выбрать, какие письма приходят, можно в настройках.',
 };

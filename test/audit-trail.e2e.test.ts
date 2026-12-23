@@ -20,6 +20,7 @@ const NOT_AUDITED: Record<string, string> = {
   'POST /login/passkey/options': 'only prepares a passkey sign-in',
   'POST /login/email': 'only sends a sign-in link',
   'POST /login/email/confirm': 'same: the sign-in is logged with its session',
+  'POST /email/unsubscribe': 'from a link in an email, without signing in: no session to log it under',
   'POST /logout': 'ends the browser session; nothing in the account changes',
   'POST /oauth/register': 'an AI app registering itself (no person, nothing of theirs changes)',
   'POST /oauth/token': 'an AI app exchanging or refreshing its tokens',

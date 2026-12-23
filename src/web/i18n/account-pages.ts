@@ -56,6 +56,9 @@ export const accountPagesEn = {
     'Deleting accounts and changes that lower your protection always ask on a Manyplug page.',
   'app.settings.confirmRules': 'Which actions ask first',
   'app.flash.confirmInSaved': 'Saved. The next action that asks first will use this.',
+  'app.settings.emails': 'Emails',
+  'app.settings.emailsOptional': 'Emails you can turn off',
+  'app.flash.emailsSaved': 'Saved. Emails follow your choice from now on.',
   'app.settings.sessionsHint':
     'Sign out of any browser you do not recognise. AI apps stay connected: disconnect them on the AI apps page.',
   'app.settings.signOutOne': 'Sign out',
@@ -124,6 +127,9 @@ export const accountPagesRu: Record<AccountPagesKey, string> = {
     'Удаление аккаунтов и изменения, которые ослабляют защиту, всегда подтверждаются на странице Manyplug.',
   'app.settings.confirmRules': 'Какие действия спрашивают',
   'app.flash.confirmInSaved': 'Сохранено. Следующее действие с подтверждением пойдёт так.',
+  'app.settings.emails': 'Письма',
+  'app.settings.emailsOptional': 'Письма, которые можно отключить',
+  'app.flash.emailsSaved': 'Сохранено. Письма теперь приходят по вашему выбору.',
   'app.settings.sessionsHint':
     'Выйдите из браузеров, которые вы не узнаёте. ИИ-приложения при этом остаются подключены: отключите их на странице «ИИ-приложения».',
   'app.settings.signOutOne': 'Выйти',

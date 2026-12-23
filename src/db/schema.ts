@@ -58,6 +58,8 @@ export const users = pgTable('users', {
   locale: text(),
   /** The user's invite code (`/?ref=<code>`), created on first use; see `ReferralService`. */
   referralCode: text().unique(),
+  /** Optional emails the user turned off (`OptionalEmail`: `triggers`, `plan`); see `EmailPreferences`. */
+  emailOptOut: text().array().notNull().default(sql`'{}'::text[]`),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
   lastLoginAt: timestamp({ withTimezone: true }),

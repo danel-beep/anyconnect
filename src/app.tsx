@@ -19,6 +19,7 @@ import { confirmRoutes } from './routes/confirm.js';
 import { connectRoutes } from './routes/connect.js';
 import type { AppEnv } from './routes/context.js';
 import { directoryRoutes } from './routes/directories.js';
+import { emailRoutes } from './routes/email.js';
 import { hookRoutes } from './routes/hooks.js';
 import { loginRoutes } from './routes/login.js';
 import { mcpRoutes } from './routes/mcp.js';
@@ -112,6 +113,7 @@ export function createApp(services: Services) {
   app.route('/', oauthRoutes());
   app.route('/', directoryRoutes());
   app.route('/', loginRoutes());
+  app.route('/', emailRoutes());
   app.route('/', securityRoutes());
   app.route('/', mcpRoutes());
   app.route('/', hookRoutes());
