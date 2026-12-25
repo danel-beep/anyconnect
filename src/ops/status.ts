@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, isNull, lt, or, sql } from 'drizzle-orm';
-import type { Db } from '../db/client.js';
+import { type Db, READ_ONLY_SQL } from '../db/client.js';
 import { isDatabaseUnavailable } from '../db/errors.js';
 import { statusComponents, statusDays, statusIncidents } from '../db/schema.js';
 import { newId } from '../lib/ids.js';
@@ -15,7 +15,8 @@ import { type HealthRegistry, type HealthStatus, type StatusComponent, worst } f
  * The page itself is served by the hub, so it cannot show an outage while the hub is down; an
  * external monitor on /readyz covers that (see docs/OPERATIONS.md). While the hub runs but its
  * database does not answer, the page still opens and says so (`outage`), with the history it last
- * read.
+ * read. While the database answers but accepts no changes (maintenance, a failover), no sample can
+ * be recorded, so the page checks that itself on every read and shows it (`readOnly`).
  */
 
 export const PUBLIC_COMPONENTS: readonly { id: StatusComponent; publicDetail?: boolean }[] = [
@@ -83,6 +84,8 @@ export class StatusService {
   private readonly lastPage = new Map<number, StatusPageData>();
   /** When the database stopped answering the page (cleared by the next successful read). */
   private outageSince: Date | undefined;
+  /** When the page first found the database read-only (cleared once it accepts changes again). */
+  private readOnlySince: Date | undefined;
 
   private now(): number {
     return this.deps.now?.() ?? Date.now();
@@ -243,13 +246,7 @@ export class StatusService {
         if (before) components.push(before);
         continue;
       }
-      const bars =
-        before?.days ??
-        Array.from({ length: days }, (_, i) => ({
-          day: dayOf(now.getTime() - (days - 1 - i) * DAY),
-          status: 'none' as const,
-          uptime: null,
-        }));
+      const bars = before?.days ?? noBars(days, now.getTime());
       components.push({
         id,
         status: 'down',
@@ -274,7 +271,7 @@ export class StatusService {
   private async read(days: number, incidentDays: number): Promise<StatusPageData> {
     const now = this.now();
     const firstDay = dayOf(now - (days - 1) * DAY);
-    const [current, history, incidents] = await Promise.all([
+    const [current, history, incidents, writable] = await Promise.all([
       this.deps.db.select().from(statusComponents),
       this.deps.db.select().from(statusDays).where(gte(statusDays.day, firstDay)),
       this.deps.db
@@ -283,6 +280,7 @@ export class StatusService {
         .where(gte(statusIncidents.startedAt, new Date(now - incidentDays * DAY)))
         .orderBy(desc(statusIncidents.startedAt))
         .limit(50),
+      this.deps.db.execute<{ read_only: boolean }>(sql.raw(READ_ONLY_SQL)),
     ]);
     const byComponent = new Map(current.map((c) => [c.component, c]));
     const components: ComponentStatus[] = [];
@@ -318,7 +316,7 @@ export class StatusService {
     const updatedAt = current.length
       ? new Date(Math.max(...current.map((c) => c.lastSampleAt.getTime())))
       : null;
-    return {
+    const data: StatusPageData = {
       overall: worst(components.map((c) => c.status)),
       updatedAt,
       stale: updatedAt !== null && now - updatedAt.getTime() > 5 * MINUTE,
@@ -330,6 +328,46 @@ export class StatusService {
         endedAt: i.endedAt,
       })),
     };
+    if (!writable.rows[0]?.read_only) {
+      this.readOnlySince = undefined;
+      return data;
+    }
+    return this.readOnly(data, days);
+  }
+
+  /**
+   * The database answers but accepts no changes: pages and reads work, while sign-ins, actions
+   * that record something and background jobs fail until it does. Everything that needs the
+   * database is degraded; service connections keep their recorded state.
+   */
+  private readOnly(data: StatusPageData, days: number): StatusPageData {
+    this.readOnlySince ??= new Date(this.now());
+    const since = this.readOnlySince;
+    const components: ComponentStatus[] = [];
+    for (const { id } of PUBLIC_COMPONENTS) {
+      const recorded = data.components.find((c) => c.id === id);
+      if (id === 'connections' || recorded?.status === 'down') {
+        if (recorded) components.push(recorded);
+        continue;
+      }
+      components.push({
+        id,
+        status: 'degraded',
+        since,
+        note: undefined,
+        days: recorded?.days ?? noBars(days, since.getTime()),
+        uptime: recorded?.uptime ?? null,
+      });
+    }
+    return {
+      ...data,
+      overall: worst(components.map((c) => c.status)),
+      components,
+      incidents: [
+        { component: 'database', status: 'degraded', startedAt: since, endedAt: null },
+        ...data.incidents,
+      ],
+    };
   }
 
   /** Forgets history older than `days` (maintenance). */
@@ -338,6 +376,15 @@ export class StatusService {
     await this.deps.db.delete(statusDays).where(lt(statusDays.day, dayOf(cutoff)));
     await this.deps.db.delete(statusIncidents).where(lt(statusIncidents.startedAt, new Date(cutoff)));
   }
+}
+
+/** `days` daily bars without data, ending on the day of `now`. */
+function noBars(days: number, now: number): StatusDay[] {
+  return Array.from({ length: days }, (_, i) => ({
+    day: dayOf(now - (days - 1 - i) * DAY),
+    status: 'none' as const,
+    uptime: null,
+  }));
 }
 
 /**

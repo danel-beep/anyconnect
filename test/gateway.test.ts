@@ -4,7 +4,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DeliveryError } from '../src/connectors/messaging.js';
 import type { Principal } from '../src/core/principal.js';
-import { accounts, messengerAccounts, messengerOutbox } from '../src/db/schema.js';
+import { accounts, messengerAccounts, messengerMessages, messengerOutbox } from '../src/db/schema.js';
 import { gatewayApi } from '../src/gateway/api.js';
 import { loadGatewayConfig } from '../src/gateway/config.js';
 import { SessionError } from '../src/gateway/drivers/types.js';
@@ -343,6 +343,72 @@ describe('messenger gateway: one session per account, login, reconnects, deliver
     expect(stopped.problem).toBe('banned');
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(log.connects).toBe(connects);
+  });
+
+  it('keeps a message that arrives while the database restarts and stores it once it is back', async () => {
+    const account = await addLoggedInAccount();
+    const session = gatewayA.driver.sessions.get(account.id)!;
+    const store = gatewayA.runtime.messaging.store;
+    const ingest = store.ingest.bind(store);
+    let attempts = 0;
+    store.ingest = (...args) => {
+      // The first two tries hit the restart: connections dropped, then "starting up".
+      attempts++;
+      if (attempts === 1)
+        return Promise.reject(Object.assign(new Error('terminating connection'), { code: '57P01' }));
+      if (attempts === 2) return Promise.reject(Object.assign(new Error('starting up'), { code: '57P03' }));
+      return ingest(...args);
+    };
+    try {
+      await session.ingest([
+        {
+          chat: { externalId: 'chat-restart', kind: 'direct', title: 'Ann' },
+          externalId: 'm-during-restart',
+          direction: 'in',
+          sentAt: new Date(),
+          sender: { externalId: 'u-ann', name: 'Ann' },
+          text: 'sent while the database restarted',
+        },
+      ]);
+    } finally {
+      store.ingest = ingest;
+    }
+    expect(attempts).toBe(3);
+    const [stored] = await hub.services.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(messengerMessages)
+      .where(eq(messengerMessages.accountId, account.id));
+    expect(stored!.n).toBe(1);
+  });
+
+  it('does not count a database outage against the messenger account', async () => {
+    const account = await addLoggedInAccount();
+    const states = gatewayA.runtime.messaging.accounts;
+    const setState = states.setState.bind(states);
+    const recorded: Parameters<typeof setState>[1][] = [];
+    states.setState = (id, next) => {
+      recorded.push(next);
+      return setState(id, next);
+    };
+    try {
+      const before = log.connects;
+      // The next three connects fail on the hub's database (a restart), not on the messenger:
+      // three strikes would otherwise open the account's circuit and show it as failing.
+      for (let i = 0; i < 3; i++) {
+        gatewayA.driver.failures.push(
+          Object.assign(new Error('Connection terminated unexpectedly')) as never,
+        );
+      }
+      gatewayA.driver.lives.get(account.id)!.drop(new SessionError('network', 'connection reset'));
+      await until(
+        async () => log.connects > before + 3 && (await row(account.id)).state === 'online',
+        'online again after the database came back',
+      );
+    } finally {
+      states.setState = setState;
+    }
+    expect(recorded.filter((r) => r.problem && r.problem !== 'network')).toEqual([]);
+    expect((await row(account.id)).problem).toBeNull();
   });
 
   it('tells the status page when no gateway runs the sessions, and when one picks them up again', async () => {

@@ -66,4 +66,12 @@ export function createDatabase(url: string, options: DatabaseOptions = {}): Data
   };
 }
 
+/**
+ * Whether the database accepts changes: during maintenance or a failover Postgres can answer
+ * reads while refusing every write (a standby not yet promoted, `default_transaction_read_only`
+ * set, e.g. on a full disk). One row: `read_only` true when a new transaction could not write.
+ */
+export const READ_ONLY_SQL =
+  "select pg_is_in_recovery() or current_setting('transaction_read_only') = 'on' as read_only";
+
 export { schema };
