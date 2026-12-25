@@ -2,16 +2,21 @@ import { DrizzleQueryError } from 'drizzle-orm';
 
 /**
  * Recognises failures that mean "the database cannot be reached right now" (it restarts, the
- * network to it failed, the pool has no free connection) as opposed to a bug or bad data. Callers
+ * network to it failed, the pool has no free connection, it accepts no changes during maintenance
+ * or a failover) as opposed to a bug or bad data. Callers
  * answer those as a temporary outage: HTTP 503 with Retry-After, a "try again in a minute" for the
  * AI, a retry for background work. See docs/OPERATIONS.md ("Сбой базы данных").
  */
 
-/** SQLSTATE classes and codes: connection exceptions, shutdowns, too many connections. */
+/** SQLSTATE classes and codes: connection exceptions, shutdowns, too many connections, read-only. */
 const UNAVAILABLE_CODES = new Set([
   '57P01', // admin_shutdown (restart, failover)
   '57P02', // crash_shutdown
   '57P03', // cannot_connect_now (starting up, recovery)
+  '57P05', // idle_session_timeout: the server closed the session
+  // read_only_sql_transaction: a write on a server that accepts none for now (maintenance, a
+  // standby during failover, a full disk). The hub never opens read-only transactions itself.
+  '25006',
   '53300', // too_many_connections
   '53400', // configuration_limit_exceeded
 ]);
@@ -66,3 +71,33 @@ function unavailable(error: unknown, depth: number, socketCodes: boolean): boole
 
 /** What the hub tells an HTTP client while the database is unavailable (seconds). */
 export const DATABASE_RETRY_AFTER_SECONDS = 30;
+
+/**
+ * Runs `fn`, and again while it fails because the database is unavailable, with growing pauses
+ * (`minMs` doubling up to `maxMs`), until it succeeds, fails otherwise, or `signal` aborts (then the
+ * last error is thrown). For work that cannot be fetched again later and must not be dropped by a
+ * database restart, e.g. messages a messenger delivers once.
+ */
+export async function retryWhileDatabaseUnavailable<T>(
+  fn: () => Promise<T>,
+  options: { signal: AbortSignal; minMs?: number; maxMs?: number },
+): Promise<T> {
+  let delay = options.minMs ?? 1_000;
+  for (;;) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (!isDatabaseUnavailable(error) || options.signal.aborted) throw error;
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(done, delay);
+        options.signal.addEventListener('abort', done, { once: true });
+      });
+      if (options.signal.aborted) throw error;
+      delay = Math.min(delay * 2, options.maxMs ?? 15_000);
+    }
+  }
+}

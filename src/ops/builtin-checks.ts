@@ -3,14 +3,20 @@ import { join } from 'node:path';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { gte, sql } from 'drizzle-orm';
 import type pg from 'pg';
-import type { Db } from '../db/client.js';
+import { type Db, READ_ONLY_SQL } from '../db/client.js';
 import { MIGRATIONS_FOLDER } from '../db/migrate.js';
 import { toolCalls } from '../db/schema.js';
 import type { JobDefinition } from '../jobs/queue.js';
 import type { JobRun } from '../jobs/runs.js';
 import type { HealthCheck, StatusComponent } from './checks.js';
 
-/** Postgres answers, and how fast. */
+/** What the status and checks say while the database accepts no changes. */
+export const READ_ONLY_DETAIL = 'read-only: changes cannot be saved';
+
+/**
+ * Postgres answers, accepts changes, and how fast. Read-only is `degraded`, not `down`: pages and
+ * reads still work, and taking every instance out of rotation (/readyz) would make it worse.
+ */
 export function databaseCheck(pool: pg.Pool, slowMs = 1000): HealthCheck {
   return {
     name: 'database',
@@ -18,8 +24,9 @@ export function databaseCheck(pool: pg.Pool, slowMs = 1000): HealthCheck {
     components: ['database', 'web', 'mcp', 'messaging'],
     async run() {
       const started = performance.now();
-      await pool.query('select 1');
+      const { rows } = await pool.query<{ read_only: boolean }>(READ_ONLY_SQL);
       const ms = Math.round(performance.now() - started);
+      if (rows[0]?.read_only) return { status: 'degraded', detail: READ_ONLY_DETAIL };
       return ms > slowMs
         ? { status: 'degraded', detail: `slow: ${ms} ms` }
         : { status: 'ok', detail: `${ms} ms` };

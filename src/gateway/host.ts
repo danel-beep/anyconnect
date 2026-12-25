@@ -9,6 +9,7 @@ import type { ConnectorRegistry } from '../connectors/registry.js';
 import { ConnectorError } from '../connectors/sdk.js';
 import type { AccountService } from '../core/accounts.js';
 import type { Db } from '../db/client.js';
+import { isDatabaseUnavailable, retryWhileDatabaseUnavailable } from '../db/errors.js';
 import { accounts, messengerAccounts } from '../db/schema.js';
 import { newId } from '../lib/ids.js';
 import type { NetworkPolicy } from '../lib/network.js';
@@ -340,12 +341,20 @@ export class SessionHost implements DeliveryExecutor {
           owner: this.deps.leases.owner,
           token: running.token,
         }),
+        // A messenger hands over a new message once: while the database restarts or accepts no
+        // changes, keep it and retry (in order, the driver waits) instead of dropping it.
         ingest: async (messages) => {
-          await store.ingest(accountId, messages);
+          await retryWhileDatabaseUnavailable(() => store.ingest(accountId, messages), {
+            signal: running.abort.signal,
+          });
         },
-        upsertChats: async (chats: InboundChat[]) => {
-          for (const chat of chats) await store.upsertChat(accountId, chat);
-        },
+        upsertChats: (chats: InboundChat[]) =>
+          retryWhileDatabaseUnavailable(
+            async () => {
+              for (const chat of chats) await store.upsertChat(accountId, chat);
+            },
+            { signal: running.abort.signal },
+          ),
         signal: running.abort.signal,
         logger: ctx.logger,
         network: this.deps.network,
@@ -414,6 +423,15 @@ export class SessionHost implements DeliveryExecutor {
       }
       if (!error) {
         await state.setState(accountId, { state: 'connecting' });
+        return;
+      }
+      if (isDatabaseUnavailable(error)) {
+        // The hub's database, not the messenger, failed (a restart, a failover): no strike against
+        // the account. The lease goes back and the next scan tries again once the database answers.
+        this.deps.logger.warn(
+          { err: error, account: accountId },
+          'messenger session stopped: database unavailable',
+        );
         return;
       }
       const problem = error instanceof SessionError ? error.problem : 'protocol';

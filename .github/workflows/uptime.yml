@@ -52,7 +52,8 @@ jobs:
             # stale: nobody recorded a status sample for 5+ minutes, so the hub's jobs (and its own
             # alerts) are not running even though the site answers.
             if [ "$(echo "$body" | jq -r '.stale')" = "true" ]; then
-              echo "background jobs stopped: last status sample at $(echo "$body" | jq -r '.updatedAt')"
+              # /readyz names the failing check, e.g. "database":"degraded" while it is read-only.
+              echo "background jobs stopped: last status sample at $(echo "$body" | jq -r '.updatedAt'); /readyz: $(head -c 300 /tmp/readyz)"
               return 1
             fi
             return 0
