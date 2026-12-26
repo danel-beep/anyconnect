@@ -134,8 +134,11 @@ export function confirmStage(deps: ConfirmStageDeps): Middleware {
    * `structuredContent` too (`message`): clients that read it (Claude) never see the text block.
    */
   const awaiting = async (row: PendingCallRow, how: string): Promise<ExecResult> => {
+    // Instructions to the AI stay in English (models follow them best and answer in the user's
+    // language anyway); what the person reads themselves (names of actions, the link's page) is in theirs.
+    const locale = await center.ownerLocale(row);
     if (row.channels.includes(CHAT_CHANNEL)) {
-      const d = await center.describe(row);
+      const d = await center.describe(row, locale);
       const reason = row.reason ? ` (${row.reason})` : '';
       const message = `${how} The user confirms in this chat, there is no link to open. Ask them now whether to run “${d.action}” on ${d.service} (${d.account})${reason}, and show what exactly will be sent or changed. Only if they clearly say yes, call this tool again with exactly the same arguments: that call runs it. If they say no or do not answer, do not call it again. Never answer for the user, and do not claim it was done before that.`;
       return {
@@ -152,7 +155,7 @@ export function confirmStage(deps: ConfirmStageDeps): Middleware {
       };
     }
     const telegram = row.channels.includes('telegram');
-    const url = center.confirmUrl(row.id);
+    const url = center.confirmUrl(row.id, locale);
     const message = `${how} The user confirms outside this chat: give them the link ${url}${telegram ? ' (or the button in their Manyplug Telegram chat)' : ''}; a yes in the chat does not confirm it. After they confirm there, call this tool again with exactly the same arguments to get the result. Do not claim it was done before that.`;
     return {
       content: [{ type: 'text', text: message }],
@@ -254,14 +257,14 @@ export function confirmStage(deps: ConfirmStageDeps): Middleware {
   };
 
   const question = async (call: CallContext, row: PendingCallRow): Promise<HubQuestion> => {
-    const d = await center.describe(row);
-    const reason = row.reason ? ` ${row.reason}.` : '';
+    // The AI app shows this form to the person as it is: in their language.
+    const { message, allow } = await center.chatQuestion(row);
     return {
       key: QUESTION_KEY,
-      message: `${d.client} wants to run “${d.action}” on ${d.service} (${d.account}).${reason} Allow it?`,
+      message,
       schema: {
         type: 'object',
-        properties: { approve: { type: 'boolean', title: 'Allow this action', default: false } },
+        properties: { approve: { type: 'boolean', title: allow, default: false } },
         required: ['approve'],
       },
       state: `${row.id}.${sign(row.id, call.principal)}`,

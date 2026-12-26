@@ -54,8 +54,13 @@ export const users = pgTable('users', {
   status: text().$type<UserStatus>().notNull().default('active'),
   /** Why the account is suspended (shown to admins only). */
   statusReason: text(),
-  /** Preferred interface language (`ru`, `en`); null = from the browser. */
+  /** Interface language picked in Settings (`ru`, `en`); null = automatic (`resolveLocale`). */
   locale: text(),
+  /**
+   * The language the site was shown in at the last sign-in or RU/EN switch (the browser's language
+   * unless switched): what "automatic" means away from the browser (emails, Telegram).
+   */
+  webLocale: text(),
   /** The user's invite code (`/?ref=<code>`), created on first use; see `ReferralService`. */
   referralCode: text().unique(),
   /** Optional emails the user turned off (`OptionalEmail`: `triggers`, `plan`); see `EmailPreferences`. */

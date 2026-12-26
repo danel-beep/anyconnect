@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { argumentFields, pickLocale } from '../src/security/confirmations.js';
+import { pickLocale } from '../src/lib/locale.js';
+import { argumentFields } from '../src/security/confirmations.js';
 
 describe('arguments on the confirmation page', () => {
   it('shows text as written, plain lists on one line and the rest as JSON', () => {

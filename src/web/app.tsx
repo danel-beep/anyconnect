@@ -2634,7 +2634,7 @@ export const SettingsPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: SettingsVi
               {t('app.settings.emailHint')}
             </p>
             <label for="locale">{t('app.settings.language')}</label>
-            <select id="locale" name="locale">
+            <select id="locale" name="locale" aria-describedby="locale-hint">
               <option value="" selected={!view.locale}>
                 {t('app.settings.langAuto')}
               </option>
@@ -2645,6 +2645,9 @@ export const SettingsPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: SettingsVi
                 English
               </option>
             </select>
+            <p class="hint" id="locale-hint">
+              {t('app.settings.langHint', { brand: BRAND.name })}
+            </p>
             <div class="actions start">
               <button type="submit" class="primary">
                 {t('app.settings.save')}

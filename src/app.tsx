@@ -25,7 +25,7 @@ import { loginRoutes } from './routes/login.js';
 import { mcpRoutes } from './routes/mcp.js';
 import { messengerLoginRoutes } from './routes/messenger-login.js';
 import { oauthRoutes } from './routes/oauth.js';
-import { savedLocale } from './routes/page-helpers.js';
+import { requestLocale } from './routes/page-helpers.js';
 import { profileRoutes } from './routes/profiles.js';
 import { referralCapture } from './routes/referral.js';
 import { securityRoutes } from './routes/security.js';
@@ -41,7 +41,6 @@ import { errorMessage } from './web/error-texts.js';
 import { pageSecurityHeaders } from './web/http.js';
 import { DEFAULT_LOCALE, translator } from './web/i18n.js';
 import { ErrorPage } from './web/pages.js';
-import { LANG_PARAM, parseLocale } from './web/seo/urls.js';
 
 const COMPRESSIBLE =
   /^(?:text\/(?:html|css|plain|javascript)|application\/(?:javascript|xml|rss\+xml))(?:[;\s]|$)/i;
@@ -56,14 +55,16 @@ export function createApp(services: Services) {
     const requestId = requestIdFrom(c.req.header('x-request-id'));
     c.set('services', services);
     c.set('requestId', requestId);
-    // ?lang= opens a page in that language for this request (search engines, shared links); the
-    // RU/EN switch stores a choice in a cookie.
-    const locale = parseLocale(c.req.query(LANG_PARAM)) ?? savedLocale(c) ?? DEFAULT_LOCALE;
+    // ?lang= for this request, else the RU/EN switch's cookie, else the browser's language.
+    const locale = requestLocale(c) ?? DEFAULT_LOCALE;
     c.set('locale', locale);
     c.set('t', translator(locale));
     await runWithContext({ requestId }, async () => {
       await next();
       c.header('X-Request-Id', requestId);
+      // The same address answers in the browser's language (shared caches must keep them apart).
+      if (c.res.headers.get('content-type')?.startsWith('text/html'))
+        c.header('Vary', 'Accept-Language, Cookie', { append: true });
       const { level, fields } = requestLogLine({
         method: c.req.method,
         path: c.req.path,

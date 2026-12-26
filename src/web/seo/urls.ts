@@ -1,4 +1,4 @@
-import { DEFAULT_LOCALE, type Locale } from '../i18n.js';
+import { DEFAULT_LOCALE, LANG_PARAM, type Locale } from '../../lib/locale.js';
 
 /**
  * Addresses of public pages per language. English lives at the plain path; another language adds
@@ -7,8 +7,7 @@ import { DEFAULT_LOCALE, type Locale } from '../i18n.js';
  */
 export const SITE_LOCALES: readonly Locale[] = ['en', 'ru'];
 
-/** Query parameter that picks the page language for one request. */
-export const LANG_PARAM = 'lang';
+export { LANG_PARAM } from '../../lib/locale.js';
 
 export const OG_LOCALE: Record<Locale, string> = { en: 'en_US', ru: 'ru_RU' };
 

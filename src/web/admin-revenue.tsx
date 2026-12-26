@@ -1,5 +1,6 @@
 import type { FC } from 'hono/jsx';
 import { conversion, type RevenueView } from '../admin/revenue.js';
+import { formatUsd } from '../lib/locale.js';
 import { AppShell, PageHead, type ShellInfo } from './app.js';
 import type { PageCtx } from './page-context.js';
 import { fmtAgo, fmtNumber } from './ui.js';
@@ -18,12 +19,7 @@ export const AdminRevenuePage: FC<{ ctx: PageCtx; shell: ShellInfo; view: AdminR
   view,
 }) => {
   const { t, lang } = ctx;
-  const usd = (n: number) =>
-    new Intl.NumberFormat(lang === 'ru' ? 'ru-RU' : 'en-US', {
-      style: 'currency',
-      currency: 'USD',
-      maximumFractionDigits: n % 1 ? 2 : 0,
-    }).format(n);
+  const usd = (n: number) => formatUsd(lang, n);
   const rate = (part: number, whole: number) =>
     t('admin.revenue.rate', {
       part: fmtNumber(lang, part),

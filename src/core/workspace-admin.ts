@@ -12,6 +12,7 @@ import {
   workspaces,
 } from '../db/schema.js';
 import { AppError, badRequest, forbidden, notFound } from '../lib/errors.js';
+import { DEFAULT_LOCALE, LANG_PARAM } from '../lib/locale.js';
 import type { AiClientRow, AiClientService } from '../security/clients.js';
 import { isTeamAdmin } from '../security/members.js';
 import { DEFAULT_SECURITY, type Loosening, type PolicyTarget, type RuleChange } from '../security/policy.js';
@@ -23,6 +24,7 @@ import type { OAuthAppService } from './oauth-apps.js';
 import type { Principal } from './principal.js';
 import type { QuickConnects } from './quick-connect.js';
 import type { TeamMember, TeamService, TeamView } from './teams.js';
+import { userLocale } from './user-locale.js';
 
 /** One account by `service:name`, a name that is unique, or its id. */
 function matchAccount(all: AccountRow[], ref: AccountRef, service?: string): AccountRow {
@@ -341,6 +343,9 @@ export class WorkspaceAdmin {
       if (input.label) url.searchParams.set('label', input.label);
       if (input.name) url.searchParams.set('name', input.name);
     }
+    // The AI may hand the link to a browser that never saw the hub: open it in the person's language.
+    const locale = await userLocale(this.deps.db, principal.userId);
+    if (locale !== DEFAULT_LOCALE) url.searchParams.set(LANG_PARAM, locale);
     return { url: url.toString(), method, service: connector.id };
   }
 

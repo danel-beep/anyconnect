@@ -11,6 +11,7 @@ import type {
   TrafficReport,
 } from '../analytics/reports.js';
 import { NONE } from '../analytics/reports.js';
+import { formatUsd } from '../lib/locale.js';
 import { AppShell, PageHead, type ShellInfo } from './app.js';
 import type { Key } from './i18n.js';
 import type { PageCtx } from './page-context.js';
@@ -64,11 +65,7 @@ function href(view: AnalyticsView, change: Record<string, string | number | null
 const pct = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 1000) / 10}%` : '—');
 
 function money(lang: string, usd: number): string {
-  return new Intl.NumberFormat(lang === 'ru' ? 'ru-RU' : 'en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: usd >= 1000 ? 0 : 2,
-  }).format(usd);
+  return formatUsd(lang, usd, usd >= 1000 ? 0 : 2);
 }
 
 /** A readable name for a dimension value: countries and languages by name, the rest as stored. */

@@ -875,21 +875,29 @@ describe('website: public pages', () => {
     expect(services).not.toContain('svc soon');
   });
 
-  it('speaks English by default, whatever the browser language, until Russian is picked', async () => {
+  it('speaks the browser’s language, English when it has no version, and keeps a picked one', async () => {
     const russianBrowser = { 'accept-language': 'ru-RU,ru;q=0.9' };
-    const first = await fetch(`${hub.baseUrl}/`, { headers: russianBrowser });
-    const html = await first.text();
-    expect(html).toContain('<html lang="en"');
-    // No Russian text on the English page (search keywords in attributes stay bilingual).
-    expect(html.replace(/<[^>]*>/g, ' ')).not.toMatch(/[А-Яа-яЁё]{3}/);
+    const russian = await fetch(`${hub.baseUrl}/`, { headers: russianBrowser });
+    expect(await russian.text()).toContain('<html lang="ru"');
+    // Shared caches keep the languages apart.
+    expect(russian.headers.get('vary')).toMatch(/Accept-Language/);
 
-    const picked = await fetch(`${hub.baseUrl}/prefs/lang?to=ru&next=%2F`, {
+    // No browser language (search engines) or one without a version: English, with no Russian text
+    // on the page (search keywords in attributes stay bilingual).
+    for (const headers of [{}, { 'accept-language': 'de-DE,de;q=0.9' }]) {
+      const html = await (await fetch(`${hub.baseUrl}/`, { headers })).text();
+      expect(html).toContain('<html lang="en"');
+      expect(html.replace(/<[^>]*>/g, ' ')).not.toMatch(/[А-Яа-яЁё]{3}/);
+    }
+
+    // A language picked with the switch wins over the browser's.
+    const picked = await fetch(`${hub.baseUrl}/prefs/lang?to=en&next=%2F`, {
       headers: russianBrowser,
       redirect: 'manual',
     });
     const cookie = picked.headers.getSetCookie()[0]!.split(';')[0]!;
-    const russian = await fetch(`${hub.baseUrl}/`, { headers: { ...russianBrowser, cookie } });
-    expect(await russian.text()).toContain('<html lang="ru"');
+    const english = await fetch(`${hub.baseUrl}/`, { headers: { ...russianBrowser, cookie } });
+    expect(await english.text()).toContain('<html lang="en"');
   });
 
   it('builds the landing from sections the header links to, with motion that needs no inline code', async () => {

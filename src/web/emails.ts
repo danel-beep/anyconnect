@@ -1,4 +1,5 @@
 import { BRAND } from '../brand.js';
+import { formatMoment } from '../lib/locale.js';
 import type { MailMessage } from '../mail/mailer.js';
 import { type Key, type Locale, type Translate, translator } from './i18n.js';
 
@@ -72,15 +73,7 @@ export function composeEmail(
   for (const [key, date] of Object.entries(content.dates ?? {})) {
     // The hub does not know the reader's zone: say the moment with its time and "UTC", so a plan
     // that ends at 03:00 UTC is not read as the whole day in New York or Kolkata.
-    vars[key] = date.toLocaleString(to.locale === 'ru' ? 'ru-RU' : 'en-US', {
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-      timeZone: 'UTC',
-      timeZoneName: 'short',
-    });
+    vars[key] = formatMoment(to.locale, date);
   }
   if (content.plan) vars.plan = t(`plan.${content.plan}.name` as Key);
   const name = to.name?.trim().split(/\s+/)[0];

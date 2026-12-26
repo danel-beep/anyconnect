@@ -176,7 +176,7 @@ describe('moments told to people and to the AI', () => {
         },
         { billingUrl: 'https://hub.example/app/billing' },
       );
-    expect(mail('en').text).toContain('December 17, 2026 at 3:00 AM UTC');
+    expect(mail('en').text).toContain('17 December 2026 at 03:00 UTC');
     expect(mail('ru').text).toContain('17 декабря 2026 г. в 03:00 UTC');
   });
 

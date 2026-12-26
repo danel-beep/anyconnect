@@ -3,7 +3,6 @@ import type { NoticeDelivery, OwnerNotice, OwnerNotifier } from '../core/owner-n
 import type { Logger } from '../logger.js';
 import { opsAlertLines, opsAlertTitle } from '../notices/ops-alert-text.js';
 import type { Locale, Translate } from '../web/i18n.js';
-import { pickLocale } from './confirmations.js';
 import type { NotificationChannels } from './notifications.js';
 import { escapeHtml, type TelegramBot } from './telegram.js';
 
@@ -28,7 +27,7 @@ export class TelegramOwnerNotifier implements OwnerNotifier {
     const target = await channels.telegram(userId);
     if (!target) return 'no_channel';
     try {
-      await bot.sendMessage(target.chat, renderNotice(this.deps.t(pickLocale(target.locale)), notice));
+      await bot.sendMessage(target.chat, renderNotice(this.deps.t(target.locale), notice));
       return 'sent';
     } catch (error) {
       logger.warn({ err: error, notice: notice.kind }, 'owner notice not delivered');

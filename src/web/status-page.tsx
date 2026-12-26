@@ -1,5 +1,6 @@
 import type { FC } from 'hono/jsx';
 import { BRAND } from '../brand.js';
+import { formatNumber } from '../lib/locale.js';
 import type { HealthStatus } from '../ops/checks.js';
 import type { ComponentStatus, StatusIncident, StatusPageData } from '../ops/status.js';
 import type { Key } from './i18n.js';
@@ -20,22 +21,18 @@ const STATE: Record<HealthStatus, Key> = {
 };
 
 const pct = (lang: string, value: number) =>
-  new Intl.NumberFormat(lang === 'ru' ? 'ru-RU' : 'en-GB', {
+  formatNumber(lang, value, {
     style: 'percent',
     // 99.95 % reads better than 100 % for a day with a short blip.
     maximumFractionDigits: value >= 0.9995 && value < 1 ? 3 : 2,
-  }).format(value);
+  });
 
 function duration(lang: string, ms: number): string {
   const minutes = Math.max(1, Math.round(ms / 60_000));
   const unit = minutes < 120 ? 'minute' : minutes < 48 * 60 ? 'hour' : 'day';
   const value =
     unit === 'minute' ? minutes : unit === 'hour' ? Math.round(minutes / 60) : Math.round(minutes / 1440);
-  return new Intl.NumberFormat(lang === 'ru' ? 'ru-RU' : 'en-GB', {
-    style: 'unit',
-    unit,
-    unitDisplay: 'long',
-  }).format(value);
+  return formatNumber(lang, value, { style: 'unit', unit, unitDisplay: 'long' });
 }
 
 const Bars: FC<{ ctx: PageCtx; component: ComponentStatus }> = ({ ctx, component }) => {

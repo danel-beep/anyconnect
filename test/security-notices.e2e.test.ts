@@ -20,6 +20,9 @@ let hub: TestHub;
 function browser(userAgent: string): TestBrowser {
   const b = new TestBrowser(hub.baseUrl);
   b.headers['user-agent'] = userAgent;
+  // An English browser: the emails follow the language the person reads the site in.
+  b.forgetCookie('ac_lang');
+  b.headers['accept-language'] = 'en-GB,en;q=0.9';
   return b;
 }
 async function signIn(b: TestBrowser): Promise<void> {
@@ -76,6 +79,8 @@ describe('security notices', () => {
 
   it('reports a new access token and a newly connected AI app', async () => {
     const b = browser(CHROME_MAC);
+    // A Russian browser: the consent screen speaks its language.
+    b.headers['accept-language'] = 'ru-RU,ru;q=0.9';
     await signIn(b);
     const created = await b.request('/app/tokens', {
       form: { csrf: await csrfOf(b, '/app/apps'), name: 'Night script', days: '0' },

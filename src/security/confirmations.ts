@@ -1,7 +1,9 @@
 import type { OwnerNotifier } from '../core/owner-notices.js';
 import type { RiskLevel } from '../db/schema.js';
+import { pickLocale } from '../lib/locale.js';
 import type { Logger } from '../logger.js';
 import { DEFAULT_LOCALE, type Locale, type Translate } from '../web/i18n.js';
+import { localizedPath } from '../web/seo/urls.js';
 import type { NotificationChannels } from './notifications.js';
 import type { PendingCallRow, PendingCallService } from './pending-calls.js';
 import {
@@ -33,15 +35,6 @@ export interface CallDescription {
  * so a list of confirmations costs the same few statements however long it is.
  */
 export type DescribeCalls = (rows: PendingCallRow[], locale: Locale) => Promise<CallDescription[]>;
-
-/** The first of the candidates that is a supported language ("ru-RU" counts as "ru"), else the default. */
-export function pickLocale(...candidates: (string | null | undefined)[]): Locale {
-  for (const candidate of candidates) {
-    const tag = candidate?.slice(0, 2).toLowerCase();
-    if (tag === 'ru' || tag === 'en') return tag;
-  }
-  return DEFAULT_LOCALE;
-}
 
 const PREVIEW_VALUE = 300;
 const PREVIEW_TOTAL = 1500;
@@ -136,8 +129,31 @@ export class ConfirmationCenter {
     return this.deps.describe(rows, locale);
   }
 
-  confirmUrl(id: string): string {
-    return `${this.deps.publicUrl}/confirm/${id}`;
+  /** The confirmation page; with `locale`, it opens in that language even in a fresh browser. */
+  confirmUrl(id: string, locale?: Locale): string {
+    return `${this.deps.publicUrl}${localizedPath(`/confirm/${id}`, locale ?? DEFAULT_LOCALE)}`;
+  }
+
+  /** The language of the person the call waits for (`resolveLocale`). */
+  ownerLocale(row: PendingCallRow): Promise<Locale> {
+    return this.deps.channels.userLocale(row.principal.userId);
+  }
+
+  /** The question an AI app shows the person to confirm in the chat, in their language. */
+  async chatQuestion(row: PendingCallRow): Promise<{ message: string; allow: string }> {
+    const locale = await this.ownerLocale(row);
+    const t = this.deps.t(locale);
+    const d = await this.describe(row, locale);
+    return {
+      message: t('confirm.chat.question', {
+        client: d.client,
+        action: d.action,
+        service: d.service,
+        account: d.account,
+        reason: row.reason ? ` ${row.reason}.` : '',
+      }),
+      allow: t('confirm.chat.allow'),
+    };
   }
 
   /** Channels available to the owner of a call, in the order they are offered. */
@@ -170,7 +186,7 @@ export class ConfirmationCenter {
       '',
       `${escapeHtml(t('confirm.arguments'))}:`,
       `<pre>${escapeHtml(previewArguments(d.arguments))}</pre>`,
-      `<a href="${escapeHtml(this.confirmUrl(row.id))}">${escapeHtml(t('confirm.open'))}</a>`,
+      `<a href="${escapeHtml(this.confirmUrl(row.id, locale))}">${escapeHtml(t('confirm.open'))}</a>`,
     ];
     return lines.join('\n');
   }
@@ -201,7 +217,7 @@ export class ConfirmationCenter {
         await this.notifyElsewhere(row);
         return;
       }
-      const locale = pickLocale(target.locale);
+      const locale = target.locale;
       const message = await bot.sendMessage(
         target.chat,
         await this.render(row, locale),
@@ -217,14 +233,14 @@ export class ConfirmationCenter {
     const { fallback } = this.deps;
     if (!fallback || row.principal.kind !== 'automation' || row.status !== 'awaiting_confirmation') return;
     // Described in the owner's language: the email is written in it (`EmailOwnerNotifier`).
-    const locale = pickLocale(await this.deps.channels.userLocale(row.principal.userId));
+    const locale = await this.deps.channels.userLocale(row.principal.userId);
     const d = await this.describe(row, locale);
     await fallback.notify(row.principal.userId, {
       kind: 'confirmation_waiting',
       action: d.action,
       service: d.service,
       account: d.account,
-      url: this.confirmUrl(row.id),
+      url: this.confirmUrl(row.id, locale),
       expiresMinutes: Math.max(1, Math.round((row.expiresAt.getTime() - Date.now()) / 60_000)),
     });
   }
@@ -236,7 +252,7 @@ export class ConfirmationCenter {
     const row = await pending.get(id);
     if (!row?.telegramMessage) return;
     try {
-      const locale = pickLocale((await channels.telegram(row.principal.userId))?.locale);
+      const locale = (await channels.telegram(row.principal.userId))?.locale ?? DEFAULT_LOCALE;
       await bot.editMessage(row.telegramMessage, await this.render(row, locale), this.buttons(row, locale));
     } catch (error) {
       logger.debug({ err: error, pendingCall: id }, 'telegram message not updated');
@@ -268,12 +284,14 @@ export class ConfirmationCenter {
       if (update.message.chat.type !== 'private') return;
       const code = text.slice('/start'.length).trim();
       const label = update.message.from?.username ? `@${update.message.from.username}` : null;
-      const userId = code ? await channels.completeTelegramLink(code, chatId, label) : undefined;
+      const userId = code
+        ? await channels.completeTelegramLink(code, chatId, label, update.message.from?.language_code)
+        : undefined;
       if (!userId && this.deps.onOtherStart) {
         const languageCode = update.message.from?.language_code;
         if (await this.deps.onOtherStart({ chatId, payload: code, languageCode })) return;
       }
-      // The user's language when linked; otherwise the one their Telegram app is set to.
+      // The user's language when linked (`resolveLocale`); otherwise their Telegram app's.
       const target = userId ? await channels.telegram(userId) : undefined;
       const t = this.deps.t(pickLocale(target?.locale, update.message.from?.language_code));
       await bot
@@ -297,7 +315,7 @@ export class ConfirmationCenter {
     const target = row ? await channels.telegram(row.principal.userId) : undefined;
     const from = String(callback.message?.chat.id ?? callback.from.id);
     if (!row || !target || target.chat !== from) return void (await answer(t('confirm.tg.unknown')));
-    t = this.deps.t(pickLocale(target.locale));
+    t = this.deps.t(target.locale);
     const decided = await this.decide(
       id,
       op === 'a' ? 'approve' : op === 'd' ? 'deny' : 'cancel',

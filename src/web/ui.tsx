@@ -1,5 +1,6 @@
 import type { Child, FC } from 'hono/jsx';
 import { BRAND } from '../brand.js';
+import { formatAgo, formatDate, formatDay, formatNumber } from '../lib/locale.js';
 import { BRAND_ICONS } from './brand-icons.js';
 import { BRAND_MONOGRAMS } from './brand-monograms.js';
 import type { Key, Translate } from './i18n.js';
@@ -502,20 +503,8 @@ export const LiveEditNotes: FC<{ changed: string; gone?: string | undefined }> =
   </>
 );
 
-export const fmtNumber = (lang: string, n: number) =>
-  new Intl.NumberFormat(lang === 'ru' ? 'ru-RU' : 'en-US').format(n);
-
-export const fmtDate = (lang: string, date: Date, withTime = false) =>
-  new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : 'en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    ...(withTime ? { hour: '2-digit', minute: '2-digit' } : {}),
-    timeZone: 'UTC',
-  })
-    .format(date)
-    // Keep "1 дек. 2026 г." on one line.
-    .replace(/ /g, '\u00a0');
+export const fmtNumber = (lang: string, n: number) => formatNumber(lang, n);
+export const fmtDate = formatDate;
 
 /**
  * A moment in the reader's own time zone. The server knows no zone, so it renders UTC (with "UTC"
@@ -552,26 +541,10 @@ export function tWith(
 }
 
 /** A short day for chart axes: "6 окт." / "6 Oct". `day` is YYYY-MM-DD. */
-export const fmtDay = (lang: string, day: string) =>
-  new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : 'en-GB', {
-    day: 'numeric',
-    month: 'short',
-    timeZone: 'UTC',
-  })
-    .format(new Date(`${day}T00:00:00Z`))
-    .replace(/ /g, '\u00a0');
+export const fmtDay = formatDay;
 
 /** "5 minutes ago" style time for activity lists. */
-export function fmtAgo(lang: string, date: Date, now = Date.now()): string {
-  const rtf = new Intl.RelativeTimeFormat(lang === 'ru' ? 'ru' : 'en', { numeric: 'auto' });
-  const s = Math.round((date.getTime() - now) / 1000);
-  const abs = Math.abs(s);
-  if (abs < 60) return rtf.format(s, 'second');
-  if (abs < 3600) return rtf.format(Math.round(s / 60), 'minute');
-  if (abs < 86_400) return rtf.format(Math.round(s / 3600), 'hour');
-  if (abs < 30 * 86_400) return rtf.format(Math.round(s / 86_400), 'day');
-  return fmtDate(lang, date);
-}
+export const fmtAgo = formatAgo;
 
 export const initials = (nameOrEmail: string) => {
   const parts = nameOrEmail.split(/[\s@._-]+/).filter(Boolean);

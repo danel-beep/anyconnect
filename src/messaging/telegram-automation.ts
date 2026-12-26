@@ -21,8 +21,8 @@ import {
 import { hashToken, type SecretBox, safeEqual } from '../lib/crypto.js';
 import { AppError, conflict } from '../lib/errors.js';
 import { newId } from '../lib/ids.js';
+import { pickLocale } from '../lib/locale.js';
 import type { Logger } from '../logger.js';
-import { pickLocale } from '../security/confirmations.js';
 import {
   type BotUpdateHandler,
   escapeHtml,

@@ -1,7 +1,9 @@
 import { eq } from 'drizzle-orm';
 import type { NoticeDelivery, OwnerNotice, OwnerNotifier } from '../core/owner-notices.js';
+import { localeColumns } from '../core/user-locale.js';
 import type { Db } from '../db/client.js';
 import { users } from '../db/schema.js';
+import { resolveLocale } from '../lib/locale.js';
 import type { Logger } from '../logger.js';
 import type { Mailer } from '../mail/mailer.js';
 import { composeEmail, type EmailContent } from '../web/emails.js';
@@ -45,7 +47,7 @@ export class EmailOwnerNotifier implements OwnerNotifier {
       .select({
         email: users.email,
         name: users.name,
-        locale: users.locale,
+        ...localeColumns,
         status: users.status,
         optOut: users.emailOptOut,
       })
@@ -55,7 +57,7 @@ export class EmailOwnerNotifier implements OwnerNotifier {
     if (!user || user.status !== 'active') return 'no_channel';
     const group = optionalEmailOf(content.tag);
     if (group && user.optOut.includes(group)) return 'no_channel';
-    const locale: Locale = user.locale === 'ru' ? 'ru' : 'en';
+    const locale = resolveLocale(user);
     try {
       await mailer.send(
         composeEmail({ email: user.email, name: user.name, locale }, content, {

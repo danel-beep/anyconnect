@@ -281,6 +281,13 @@
       "when": 1797984895732,
       "tag": "0039_email_opt_out",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798244085948,
+      "tag": "0040_web_locale",
+      "breakpoints": true
     }
   ]
 }
