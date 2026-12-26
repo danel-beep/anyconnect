@@ -538,11 +538,23 @@ describe('data protection in the running hub', () => {
     expect(purged).toBe(1);
     await declining.client.close();
 
+    // The AI app shows the question as it is: in the person's language.
+    await hub.services.users.setProfile(userId, { locale: 'ru' });
+    try {
+      const russian = await connect('approve');
+      await russian.client.callTool({ name: 'inbox_purge', arguments: { account: 'work' } });
+      expect(russian.questions[0]).toMatch(/хочет выполнить .* Разрешить\?$/);
+      await russian.client.close();
+    } finally {
+      await hub.services.users.setProfile(userId, { locale: null });
+    }
+
     // A client that cannot be asked gets the web/Telegram fallback instead.
+    const before = purged;
     const plain = await connect(undefined);
     const held = await plain.client.callTool({ name: 'inbox_purge', arguments: { account: 'work' } });
     expect(JSON.stringify(held.content)).toContain('/confirm/pcl_');
-    expect(purged).toBe(1);
+    expect(purged).toBe(before);
     await plain.client.close();
   });
 

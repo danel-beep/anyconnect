@@ -1,5 +1,6 @@
 /**
- * Texts of the confirmations pages in the dashboard (`/confirm`, `/confirm/:id`).
+ * Texts of the confirmations pages in the dashboard (`/confirm`, `/confirm/:id`) and of the question
+ * an AI app shows the user when they confirm in the chat (`confirm.chat.*`).
  * `ru` must have exactly the keys of `en` (the type enforces it).
  */
 export const confirmEn = {
@@ -33,6 +34,8 @@ export const confirmEn = {
   'confirm.try.rules': 'Use Manyplug: what can you do without asking me first?',
   'confirm.try.stricter': 'Use Manyplug: ask me before any change in my accounts.',
   'confirm.tg.why': 'Answer requests from your phone, without opening this page.',
+  'confirm.chat.question': '{client} wants to run “{action}” on {service} ({account}).{reason} Allow it?',
+  'confirm.chat.allow': 'Allow this action',
 } as const;
 
 export const confirmRu: Record<keyof typeof confirmEn, string> = {
@@ -67,4 +70,6 @@ export const confirmRu: Record<keyof typeof confirmEn, string> = {
   'confirm.try.rules': 'Используй Manyplug: что ты можешь делать, не спрашивая меня?',
   'confirm.try.stricter': 'Используй Manyplug: спрашивай меня перед любым изменением в моих аккаунтах.',
   'confirm.tg.why': 'Отвечайте на запросы с телефона, не открывая эту страницу.',
+  'confirm.chat.question': '{client} хочет выполнить «{action}» в {service} ({account}).{reason} Разрешить?',
+  'confirm.chat.allow': 'Разрешить это действие',
 };

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { OwnerNotice } from '../src/core/owner-notices.js';
-import type { NotificationChannels } from '../src/security/notifications.js';
+import type { NotificationChannels, TelegramTarget } from '../src/security/notifications.js';
 import { renderNotice, TelegramOwnerNotifier } from '../src/security/owner-notifier.js';
 import type { TelegramBot } from '../src/security/telegram.js';
 import { translator } from '../src/web/i18n.js';
@@ -22,7 +22,7 @@ const fired: OwnerNotice = {
   url: 'https://hub.example/app/triggers?x="1"',
 };
 
-function notifier(target: { chat: string; locale: string | null } | undefined, bot?: Partial<TelegramBot>) {
+function notifier(target: TelegramTarget | undefined, bot?: Partial<TelegramBot>) {
   const channels = { telegram: vi.fn(async () => target) } as unknown as NotificationChannels;
   const warn = vi.fn();
   return {
@@ -47,13 +47,13 @@ describe('Telegram owner notifier', () => {
   it('sends in the owner’s language and reports a failed send', async () => {
     const sendMessage = vi.fn(async () => ({}));
     expect(
-      await notifier({ chat: '42', locale: 'ru-RU' }, { sendMessage } as never).instance.notify('u', fired),
+      await notifier({ chat: '42', locale: 'ru' }, { sendMessage } as never).instance.notify('u', fired),
     ).toBe('sent');
     const [chat, text] = sendMessage.mock.calls[0] as unknown as [string, string];
     expect(chat).toBe('42');
     expect(text).toContain(translator('ru')('notice.trigger.open'));
 
-    const failing = notifier({ chat: '42', locale: null }, {
+    const failing = notifier({ chat: '42', locale: 'en' }, {
       sendMessage: vi.fn(async () => {
         throw new Error('Forbidden: bot was blocked by the user');
       }),

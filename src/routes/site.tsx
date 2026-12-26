@@ -73,6 +73,8 @@ export function siteRoutes() {
       const user = await currentUser(c);
       if (user?.locale && user.locale !== to)
         await c.get('services').users.setProfile(user.id, { locale: to });
+      // With "automatic", the switch is what the person reads in now: emails and Telegram follow it.
+      if (user) await c.get('services').users.rememberWebLocale(user.id, to);
     }
     let next = c.req.query('next');
     if (!next) {

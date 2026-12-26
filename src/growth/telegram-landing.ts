@@ -1,5 +1,5 @@
+import { pickLocale } from '../lib/locale.js';
 import type { Logger } from '../logger.js';
-import { pickLocale } from '../security/confirmations.js';
 import type { BotStartHandler, TelegramBot } from '../security/telegram.js';
 import type { Locale, Translate } from '../web/i18n.js';
 

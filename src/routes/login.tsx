@@ -38,7 +38,7 @@ import {
   resetSessionCache,
   SESSION_COOKIE,
 } from './context.js';
-import { cookieOpts, saveLocale } from './page-helpers.js';
+import { cookieOpts, requestLocale, saveLocale } from './page-helpers.js';
 import { attachReferral } from './referral.js';
 
 /**
@@ -144,6 +144,10 @@ async function finishSignIn(c: AppContext, userId: string, amr: AuthMethod[]): P
   if (!known && user.lastLoginAt)
     void s.securityNotices.report(userId, 'sign_in', agentName(userAgent) ?? '');
   clearCookie(c, PENDING_LOGIN_COOKIE, opts);
+  // The language the person reads the site in speaks for them in emails and Telegram while they
+  // keep "automatic" in Settings (`resolveLocale`); a language they picked follows them here.
+  const shown = requestLocale(c);
+  if (shown) await s.users.rememberWebLocale(userId, shown);
   if (user.locale === 'ru' || user.locale === 'en') saveLocale(c, user.locale);
   resetSessionCache(c);
   s.logger.info({ userId, ip, amr }, 'user signed in');

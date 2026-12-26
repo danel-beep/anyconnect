@@ -14,6 +14,7 @@ import {
   workspaces,
 } from '../db/schema.js';
 import { AppError, notFound } from '../lib/errors.js';
+import type { Locale } from '../lib/locale.js';
 import type { OAuthServer } from '../oauth/server.js';
 import type { AccountService } from './accounts.js';
 import type { ApiTokenService } from './api-tokens.js';
@@ -26,6 +27,7 @@ import {
   type User,
   type Workspace,
 } from './identity.js';
+import { rememberWebLocale, userLocale } from './user-locale.js';
 
 /** A person as an external sign-in provider (Google) describes them. */
 export interface ExternalProfile {
@@ -227,6 +229,16 @@ export class UserService {
     if (change.name !== undefined) patch.name = change.name?.trim().slice(0, 100) || null;
     if (change.locale !== undefined) patch.locale = change.locale;
     if (Object.keys(patch).length) await this.deps.db.update(users).set(patch).where(eq(users.id, userId));
+  }
+
+  /** The language the site was shown in at a sign-in or switch (`users.webLocale`, see `resolveLocale`). */
+  rememberWebLocale(userId: string, locale: Locale): Promise<void> {
+    return rememberWebLocale(this.deps.db, userId, locale);
+  }
+
+  /** The user's language everywhere away from a page: emails, Telegram, links for the AI. */
+  locale(userId: string): Promise<Locale> {
+    return userLocale(this.deps.db, userId);
   }
 
   async setRole(userId: string, role: UserRole): Promise<User> {

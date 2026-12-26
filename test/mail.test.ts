@@ -67,7 +67,7 @@ describe('mail', () => {
       { billingUrl: 'https://hub.example/app/billing' },
     );
     expect(mail.subject).toBe('You have used all 150 Manyplug actions this month');
-    expect(mail.text).toContain('December 1, 2026');
+    expect(mail.text).toContain('1 December 2026');
     expect(mail.html).toContain('&lt;b&gt;Ann&lt;/b&gt;');
     expect(mail.html).not.toContain('<b>Ann');
     expect(mail.html).toContain('href="https://hub.example/app/billing?a=1&amp;b=2"');

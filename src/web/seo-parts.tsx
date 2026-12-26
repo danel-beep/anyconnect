@@ -1,5 +1,6 @@
 import type { FC } from 'hono/jsx';
 import { PLANS } from '../billing/plans.js';
+import { formatLongDate } from '../lib/locale.js';
 import { serviceMeta } from './catalog.js';
 import { CLIENT_GUIDES, type ClientGuide, clientName } from './clients.js';
 import type { Locale, Translate } from './i18n.js';
@@ -188,10 +189,7 @@ export function sharedFaq(t: Translate, client: string): QA[] {
 
 export const ISO_MINUTES = (minutes: number) => `PT${minutes}M`;
 
-export const formatDate = (lang: Locale, iso: string) =>
-  new Intl.DateTimeFormat(lang, { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' }).format(
-    new Date(`${iso}T00:00:00Z`),
-  );
+export const formatDate = (lang: Locale, iso: string) => formatLongDate(lang, new Date(`${iso}T00:00:00Z`));
 
 /** The docs sidebar of the guide pages: every AI app, then the explainers. */
 export const GuideNav: FC<{ ctx: PageCtx; current?: string }> = ({ ctx, current }) => (

@@ -1,17 +1,19 @@
 import { randomBytes } from 'node:crypto';
 import { and, eq, gt, isNotNull } from 'drizzle-orm';
+import { userLocale } from '../core/user-locale.js';
 import type { Db } from '../db/client.js';
 import { notificationChannels, users } from '../db/schema.js';
 import { hashToken } from '../lib/crypto.js';
 import { newId } from '../lib/ids.js';
+import { type Locale, parseLanguageTag, resolveLocale } from '../lib/locale.js';
 
 const LINK_TTL_MS = 15 * 60_000;
 
 /** A linked Telegram chat and the language to write to it in. */
 export interface TelegramTarget {
   chat: string;
-  /** The user's saved language, else the one of the page the chat was linked from (may be null). */
-  locale: string | null;
+  /** The user's language (`resolveLocale`), the Telegram app's when nothing else is known. */
+  locale: Locale;
 }
 
 export interface ChannelStatus {
@@ -31,6 +33,7 @@ export class NotificationChannels {
    * a language in their settings.
    */
   async startTelegramLink(userId: string, locale?: string | null): Promise<string> {
+    // Until the chat says which language its Telegram app uses, the page's language stands in.
     const code = randomBytes(18).toString('base64url');
     const values = {
       linkCodeHash: hashToken(code),
@@ -44,15 +47,27 @@ export class NotificationChannels {
     return code;
   }
 
-  /** Completes linking from the bot's `/start <code>`. Returns the user id, or undefined. */
+  /**
+   * Completes linking from the bot's `/start <code>`. Returns the user id, or undefined.
+   * `languageCode` is the Telegram app's language (`from.language_code`), kept for the bot's messages.
+   */
   async completeTelegramLink(
     code: string,
     chatId: string,
     label: string | null,
+    languageCode?: string | null,
   ): Promise<string | undefined> {
+    const telegramLocale = parseLanguageTag(languageCode);
     const [row] = await this.db
       .update(notificationChannels)
-      .set({ address: chatId, label, verifiedAt: new Date(), linkCodeHash: null, linkExpiresAt: null })
+      .set({
+        address: chatId,
+        label,
+        verifiedAt: new Date(),
+        linkCodeHash: null,
+        linkExpiresAt: null,
+        ...(telegramLocale ? { locale: telegramLocale } : {}),
+      })
       .where(
         and(
           eq(notificationChannels.kind, 'telegram'),
@@ -69,8 +84,9 @@ export class NotificationChannels {
     const [row] = await this.db
       .select({
         address: notificationChannels.address,
-        channelLocale: notificationChannels.locale,
-        userLocale: users.locale,
+        chosen: users.locale,
+        web: users.webLocale,
+        telegram: notificationChannels.locale,
       })
       .from(notificationChannels)
       .innerJoin(users, eq(users.id, notificationChannels.userId))
@@ -82,17 +98,12 @@ export class NotificationChannels {
         ),
       )
       .limit(1);
-    return row?.address ? { chat: row.address, locale: row.userLocale ?? row.channelLocale } : undefined;
+    return row?.address ? { chat: row.address, locale: resolveLocale(row) } : undefined;
   }
 
-  /** The language the user picked in Settings, if any (null: the browser's, unknown here). */
-  async userLocale(userId: string): Promise<string | null> {
-    const [row] = await this.db
-      .select({ locale: users.locale })
-      .from(users)
-      .where(eq(users.id, userId))
-      .limit(1);
-    return row?.locale ?? null;
+  /** The user's language (`resolveLocale`). */
+  userLocale(userId: string): Promise<Locale> {
+    return userLocale(this.db, userId);
   }
 
   async telegramChat(userId: string): Promise<string | undefined> {

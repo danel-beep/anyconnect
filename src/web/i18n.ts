@@ -1,3 +1,4 @@
+import type { Locale } from '../lib/locale.js';
 import { accountEn, accountRu } from './i18n/account.js';
 import { accountPagesEn, accountPagesRu } from './i18n/account-pages.js';
 import { analyticsEn, analyticsRu } from './i18n/analytics.js';
@@ -21,7 +22,7 @@ import { telegramConnectEn, telegramConnectRu } from './i18n/telegram-connect.js
 import { triggersEn, triggersRu } from './i18n/triggers.js';
 import { vaultEn, vaultRu } from './i18n/vault.js';
 
-export type Locale = 'ru' | 'en';
+export { DEFAULT_LOCALE, type Locale } from '../lib/locale.js';
 
 export const coreEn = {
   'login.title': 'Sign in to Manyplug',
@@ -487,12 +488,6 @@ const ru: Record<Key, string> = {
 const dictionaries: Record<Locale, Record<Key, string>> = { en, ru };
 
 export type Translate = (key: Key, vars?: Record<string, string | number>) => string;
-
-/**
- * The site speaks English unless the visitor picks Russian with the language switch (or saved it
- * in their settings): the audience is international, so the browser's language does not decide.
- */
-export const DEFAULT_LOCALE: Locale = 'en';
 
 /**
  * Plural forms in texts: `{n|день|дня|дней}` (Russian: one|few|many) or `{n|day|days}` (English:

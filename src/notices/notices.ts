@@ -1,6 +1,8 @@
 import { and, eq } from 'drizzle-orm';
+import { localeColumns } from '../core/user-locale.js';
 import type { Db } from '../db/client.js';
 import { sentNotices, users, workspaceMembers } from '../db/schema.js';
+import { resolveLocale } from '../lib/locale.js';
 import type { Logger } from '../logger.js';
 import type { Mailer } from '../mail/mailer.js';
 import { composeEmail, type EmailContent } from '../web/emails.js';
@@ -90,7 +92,7 @@ export class NoticeService {
         id: users.id,
         email: users.email,
         name: users.name,
-        locale: users.locale,
+        ...localeColumns,
         optOut: users.emailOptOut,
       })
       .from(workspaceMembers)
@@ -107,7 +109,7 @@ export class NoticeService {
       optOut: r.optOut,
       email: r.email,
       name: r.name,
-      locale: (r.locale === 'ru' ? 'ru' : 'en') as Locale,
+      locale: resolveLocale(r),
     }));
   }
 }

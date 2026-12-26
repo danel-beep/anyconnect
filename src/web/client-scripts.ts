@@ -1,3 +1,4 @@
+import { DEFAULT_LOCALE, INTL_LOCALE } from '../lib/locale.js';
 import { CYRILLIC } from '../lib/slug.js';
 
 /**
@@ -187,7 +188,7 @@ d.addEventListener('change',function(e){var f=e.target&&e.target.form;if(f&&f.ha
 
 /* Moments in the reader's own zone: <time datetime data-local="date|datetime"> comes from the server in UTC
    (LocalTime in ui.tsx) and is shown here in the browser's zone; live updates call it on new content. */
-function localTimes(el){var lang=root.getAttribute('lang')==='ru'?'ru-RU':'en-GB';$$('time[data-local]',el).forEach(function(t){var at=new Date(t.getAttribute('datetime')||'');if(isNaN(at.getTime()))return;
+function localTimes(el){var lang=${JSON.stringify(INTL_LOCALE)}[root.getAttribute('lang')]||'${INTL_LOCALE[DEFAULT_LOCALE]}';$$('time[data-local]',el).forEach(function(t){var at=new Date(t.getAttribute('datetime')||'');if(isNaN(at.getTime()))return;
 var o={day:'numeric',month:'short',year:'numeric'};if(t.getAttribute('data-local')==='datetime'){o.hour='2-digit';o.minute='2-digit'}try{t.textContent=new Intl.DateTimeFormat(lang,o).format(at).replace(/ /g,'\\u00a0')}catch(e){}})}
 localTimes(d);
 

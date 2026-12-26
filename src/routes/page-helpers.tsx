@@ -7,6 +7,7 @@ import { getDefaultWorkspace } from '../core/identity.js';
 import type { toolCalls } from '../db/schema.js';
 import { SETUP_CONNECTOR } from '../hub/setup-tools.js';
 import { AppError } from '../lib/errors.js';
+import { fromAcceptLanguage } from '../lib/locale.js';
 import { routePath } from '../ops/request-log.js';
 import {
   type AppSection,
@@ -23,6 +24,7 @@ import { clearCookie, csrfToken, readCookie, setSecureCookie, verifyCsrf } from 
 import type { Key, Locale } from '../web/i18n.js';
 import type { PageCtx } from '../web/page-context.js';
 import { ErrorPage } from '../web/pages.js';
+import { LANG_PARAM, parseLocale } from '../web/seo/urls.js';
 import type { SessionUser, WebSession } from '../web/sessions.js';
 import { auditIn, skipAudit } from './audit-trail.js';
 import {
@@ -44,6 +46,19 @@ export const cookieOpts = (c: AppContext) => ({ secure: c.get('services').config
 export function savedLocale(c: AppContext): Locale | undefined {
   const value = readCookie(c, LANG_COOKIE, cookieOpts(c));
   return value === 'ru' || value === 'en' ? value : undefined;
+}
+
+/**
+ * The language a request asks for, strongest first: `?lang=` (search engines, shared links, links
+ * the AI hands out), the RU/EN switch or Settings (cookie), the browser's `Accept-Language`.
+ * Undefined when nothing says (the page is then in `DEFAULT_LOCALE`).
+ */
+export function requestLocale(c: AppContext): Locale | undefined {
+  return (
+    parseLocale(c.req.query(LANG_PARAM)) ??
+    savedLocale(c) ??
+    fromAcceptLanguage(c.req.header('accept-language'))
+  );
 }
 
 export function saveLocale(c: AppContext, locale: Locale | null): void {

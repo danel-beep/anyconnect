@@ -318,6 +318,11 @@ export class TestBrowser {
     return out;
   }
 
+  /** Drops a cookie, e.g. `ac_lang` for a visitor who never used the language switch. */
+  forgetCookie(name: string): void {
+    this.cookies.delete(name);
+  }
+
   async login(email = ADMIN.email, password = ADMIN.password, next = '/'): Promise<Response> {
     const page = await this.request(`/login?next=${encodeURIComponent(next)}`);
     const hidden = TestBrowser.hiddenInputs(await page.text());
