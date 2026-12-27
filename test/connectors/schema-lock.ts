@@ -237,7 +237,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   const { problems, next } = checkLock(current, builtinConnectors());
   if (problems.length) {
-    console.error(`Not written: these changes need a migration step first.\n- ${problems.join('\n- ')}`);
+    // The details come from the test: code scanning treats anything read next to OAuth settings as
+    // secret, so this script does not print them.
+    console.error(
+      `Not written: ${problems.length} change(s) need a migration step first. ` +
+        'See them with: npx vitest run test/connectors/schema-versions.test.ts',
+    );
     process.exit(1);
   }
   writeFileSync(LOCK_PATH, stringifyLock(next));
