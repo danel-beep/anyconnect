@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { isMetric, type Metric, PLANS } from '../billing/plans.js';
 import { REFERRAL_PROVIDER } from '../billing/referrals.js';
 import { BRAND } from '../brand.js';
+import { currentActionNames } from '../connectors/migrations.js';
 import { actionRisk, actionText, connectorGuide, connectorText } from '../connectors/sdk.js';
 import { type AccountRow, MESSAGE_RETENTION_DAYS } from '../core/accounts.js';
 import type { AuditEventKind } from '../core/audit-events.js';
@@ -273,7 +274,11 @@ export function appRoutes() {
           (r) =>
             r.accountId === row.id && r.aiClientId === null && r.personaId === null && r.connectorId === null,
         );
-        const disabled = new Set(row.settings.disabledActions ?? []);
+        const disabled = new Set(
+          connector
+            ? currentActionNames(connector, row.settings.disabledActions ?? [])
+            : row.settings.disabledActions,
+        );
         // The rule in force here: this account's own, else the workspace default.
         const access = rule?.access ?? security.defaultAccess;
         const confirm = rule?.confirm ?? security.defaultConfirm;

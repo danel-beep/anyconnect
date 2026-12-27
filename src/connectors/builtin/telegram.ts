@@ -6,7 +6,7 @@ import {
   messengerUiTexts,
   pacingConfig,
 } from '../messaging-actions.js';
-import { defineConnector } from '../sdk.js';
+import { type ConnectorMigration, defineConnector } from '../sdk.js';
 import { TELEGRAM_USER_FILES } from './shared/telegram-files.js';
 
 /**
@@ -20,6 +20,26 @@ const config = z.object({
 });
 
 const credentials = z.object({});
+
+/** How accounts of earlier versions are carried over (see `ConnectorDefinition.migrations`). */
+export const TELEGRAM_MIGRATIONS: ConnectorMigration[] = [
+  {
+    note: 'Nov 2026: Telegram split in two; bots moved to telegram_bot (migration 0024), this one is the personal account',
+    account: ({ config, credentials }) => {
+      // Bot accounts (mode "bot", or no mode with a bot token) were moved by the database migration;
+      // one saved by the previous release while it ran stayed here and cannot work as a person.
+      const bot =
+        config.mode === 'bot' || (config.mode === undefined && typeof credentials.botToken === 'string');
+      if (bot)
+        return {
+          reconnect:
+            'This account is a Telegram bot, which is now its own service: connect it again as Telegram Bot',
+        };
+      const { mode: _mode, botApiUrl: _botApiUrl, ...rest } = config;
+      return { config: rest, credentials: {} };
+    },
+  },
+];
 
 export function createTelegramConnector(port: MessagingPort) {
   return defineConnector({
@@ -35,6 +55,7 @@ export function createTelegramConnector(port: MessagingPort) {
       conversationInstructions('telegram'),
     config,
     credentials,
+    migrations: TELEGRAM_MIGRATIONS,
     personalIdentity: true,
     messenger: {
       // The session lives in the gateway; personal accounts send at a person's pace (the hub's defaults).

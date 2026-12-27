@@ -23,6 +23,7 @@
     "test:visual": "vitest run --config vitest.visual.config.ts",
     "eval": "vitest run eval",
     "db:generate": "drizzle-kit generate",
+    "connectors:lock": "tsx test/connectors/schema-lock.ts",
     "db:migrate": "tsx --env-file-if-exists=.env src/cli/index.ts db:migrate",
     "db:scale": "tsx test/perf/seed-scale.ts",
     "load:mcp": "tsx test/perf/load-mcp.ts",

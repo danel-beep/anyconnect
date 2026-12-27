@@ -1,4 +1,5 @@
 import { eq, sql } from 'drizzle-orm';
+import { currentActionNames } from '../connectors/migrations.js';
 import { resolveProvider } from '../connectors/oauth/providers.js';
 import type { ConnectorRegistry, ConnectorResolver } from '../connectors/registry.js';
 import type { ConnectorDefinition, ConnectorLogger, TestResult } from '../connectors/sdk.js';
@@ -396,6 +397,15 @@ export class WorkspaceAdmin {
     return new Map((await this.deps.accounts.list(workspaceId)).map((a) => [a.id, a]));
   }
 
+  /** The actions switched off on an account, under their current names (see `connectors/migrations.ts`). */
+  async disabledActions(account: AccountRow): Promise<string[]> {
+    const saved = account.settings.disabledActions ?? [];
+    const connector = saved.length
+      ? await this.deps.connectors.get(account.workspaceId, account.connectorId)
+      : undefined;
+    return connector ? currentActionNames(connector, saved) : saved;
+  }
+
   async findAccount(workspaceId: string, ref: AccountRef, service?: string): Promise<AccountRow> {
     return matchAccount(await this.deps.accounts.list(workspaceId), ref, service);
   }
@@ -419,7 +429,7 @@ export class WorkspaceAdmin {
     if (change.rename !== undefined) patch.name = change.rename;
     if (change.enabled !== undefined) patch.enabled = change.enabled;
     if (change.disableTools?.length || change.enableTools?.length) {
-      const disabled = new Set(account.settings.disabledActions ?? []);
+      const disabled = new Set(await this.disabledActions(account));
       for (const name of change.disableTools ?? []) disabled.add(name);
       for (const name of change.enableTools ?? []) disabled.delete(name);
       patch.settings = { disabledActions: [...disabled] };

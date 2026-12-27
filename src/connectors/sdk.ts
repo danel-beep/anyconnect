@@ -609,6 +609,48 @@ export interface ConnectorDefinition<TConfig = unknown, TCredentials = unknown> 
   mailFeed?: MailFeedSpec<TConfig, TCredentials>;
   /** Website texts in other languages and the layout of the connect form. */
   ui?: ConnectorUi;
+  /**
+   * How what the hub keeps for this service changed over time, oldest change first: the shape of
+   * an account's settings and credentials, OAuth scopes, action names and arguments. The service's
+   * schema version is one more than the number of steps (no steps: version 1). Accounts are
+   * brought up to date when they are read (see `migrations.ts` and docs/CONNECTORS.md, «Версии схемы»);
+   * `test/connectors/schema-versions.test.ts` fails when a stored shape changes without a step.
+   */
+  migrations?: ConnectorMigration[];
+}
+
+/** What the hub keeps for one account of a service: its settings and its (decrypted) credentials. */
+export interface StoredAccount {
+  config: Record<string, unknown>;
+  credentials: Record<string, unknown>;
+}
+
+/**
+ * One change to what the hub keeps for a service (see {@link ConnectorDefinition.migrations}).
+ * Every function here must leave data already in the newer shape as it is: deploys overlap, so an
+ * account or a call may have been saved by the newer code before its version was recorded, and
+ * saved arguments (triggers, held-back calls) carry no version at all.
+ */
+export interface ConnectorMigration {
+  /** What changed and why, e.g. "Zendesk API tokens are turned off: OAuth client credentials". */
+  note: string;
+  /**
+   * An account's settings and credentials in the previous shape, in this step's shape. Return
+   * `{ reconnect }` when they cannot be carried over: the account is marked "sign in again" with
+   * that reason (shown in the panel and to the AI), and works again once the user reconnects it.
+   */
+  account?(stored: StoredAccount): StoredAccount | { reconnect: string };
+  /**
+   * OAuth scopes this step started asking for. An account signed in without one of them is marked
+   * "sign in again" (to grant it); accounts on a token instead of OAuth are not affected.
+   */
+  addedScopes?: string[];
+  /** Actions renamed in this step: old name → new name. Saved rules and calls follow the new name. */
+  renamedActions?: Record<string, string>;
+  /** Actions removed in this step, so saved calls to them say clearly that the action is gone. */
+  removedActions?: string[];
+  /** Saved arguments of an action (by its name after this step) in the previous shape → this step's. */
+  inputs?: Record<string, (input: Record<string, unknown>) => Record<string, unknown>>;
 }
 
 /**
@@ -698,6 +740,8 @@ export interface ConnectorSpec<TConfig extends AnyObjectSchema, TCredentials ext
   mailFeed?: MailFeedSpec<z.output<TConfig>, z.output<TCredentials>>;
   /** Website texts and form layout; field keys are checked against `config` and `credentials`. */
   ui?: ConnectorUi<FieldKey<TConfig, TCredentials>>;
+  /** See {@link ConnectorDefinition.migrations}. */
+  migrations?: ConnectorMigration[];
 }
 
 /**
@@ -746,6 +790,7 @@ export function defineConnector<
     messenger: spec.messenger,
     ...(spec.mailFeed ? { mailFeed: spec.mailFeed } : {}),
     ...(spec.ui ? { ui: spec.ui as ConnectorUi } : {}),
+    ...(spec.migrations?.length ? { migrations: spec.migrations } : {}),
   };
   return definition as unknown as ConnectorDefinition;
 }
@@ -756,6 +801,14 @@ export function defineConnector<
  */
 export function withUi(connector: ConnectorDefinition, ui: ConnectorUi): ConnectorDefinition {
   return { ...connector, ui };
+}
+
+/** Adds the history of stored-shape changes to a connector made another way (see {@link ConnectorDefinition.migrations}). */
+export function withMigrations(
+  connector: ConnectorDefinition,
+  migrations: ConnectorMigration[],
+): ConnectorDefinition {
+  return { ...connector, migrations };
 }
 
 /** The connector's texts for a language, then English: the order in which website texts are looked up. */

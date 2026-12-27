@@ -1,3 +1,4 @@
+import { actionNames } from '../connectors/migrations.js';
 import { FIELDS_ARGUMENT } from '../connectors/registry.js';
 import { actionRisk } from '../connectors/sdk.js';
 import type { Principal } from '../core/principal.js';
@@ -293,7 +294,7 @@ export function confirmStage(deps: ConfirmStageDeps): Middleware {
         ? await deps.approvals.use(call.principal, {
             connectorId: call.connector.id,
             accountId: call.account.id,
-            action: call.action.name,
+            actions: actionNames(call.connector, call.action.name),
             scope,
           })
         : undefined;

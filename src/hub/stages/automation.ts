@@ -1,3 +1,4 @@
+import { currentToolName } from '../../connectors/migrations.js';
 import type { ArgumentLimits } from '../../db/schema.js';
 import type { CallContext, Middleware } from '../executor.js';
 import { errorResult } from '../result.js';
@@ -25,14 +26,17 @@ export const automationStage: Middleware = async (call, next) => {
     call.audit.outcome = 'denied';
     return errorResult('Triggers cannot change the hub settings.', 'permission');
   }
-  if (!scope.tools.includes(call.tool.name)) {
+  // A rule saved before an update that renamed one of its tools names it the old way.
+  const named = (tool: string) => currentToolName(call.connector, tool) === call.tool.name;
+  if (!scope.tools.some(named)) {
     call.audit.outcome = 'denied';
     return errorResult(
       `The trigger may not use ${call.tool.name}. It may use: ${scope.tools.join(', ') || 'no tools'}.`,
       'permission',
     );
   }
-  const outside = outsideLimits(scope.allow?.[call.tool.name], call);
+  const limits = Object.entries(scope.allow ?? {}).find(([tool]) => named(tool))?.[1];
+  const outside = outsideLimits(limits, call);
   if (outside) {
     call.audit.outcome = 'denied';
     return errorResult(

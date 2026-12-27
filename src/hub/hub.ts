@@ -1,6 +1,7 @@
 import { and, count, desc, eq, gt, sql } from 'drizzle-orm';
 import { BRAND } from '../brand.js';
 import { type CapabilityDefinition, getCapability } from '../connectors/capabilities.js';
+import { currentActionName, currentToolName, upgradeInput } from '../connectors/migrations.js';
 import type { ConnectorResolver } from '../connectors/registry.js';
 import { ACCOUNT_ARGUMENT, FIELDS_ARGUMENT } from '../connectors/registry.js';
 import {
@@ -301,7 +302,9 @@ export class Hub {
     args: Record<string, unknown>,
     options: CallOptions,
   ): Promise<ExecResult> {
-    const tool = catalog.tools.find((t) => t.name === toolName);
+    const tool =
+      catalog.tools.find((t) => t.name === toolName) ??
+      (await this.renamedTool(principal, catalog, toolName));
     if (!tool) {
       const search = catalog.tools.some((t) => t.name === BUILTIN_TOOLS.search_tools.name)
         ? `${BUILTIN_TOOLS.search_tools.name} or `
@@ -358,6 +361,27 @@ export class Hub {
   }
 
   /**
+   * The tool an older name stands for, when its action was renamed since (a saved trigger, an AI
+   * app that listed tools before the update); see `connectors/migrations.ts`.
+   */
+  private async renamedTool(
+    principal: Principal,
+    catalog: Catalog,
+    toolName: string,
+  ): Promise<CatalogTool | undefined> {
+    const services = new Set(
+      catalog.tools.flatMap((t) => (t.target.kind === 'action' ? [t.target.connectorId] : [])),
+    );
+    for (const id of services) {
+      if (!toolName.startsWith(`${id}_`)) continue;
+      const connector = await this.deps.connectors.get(principal.workspaceId, id);
+      const current = connector ? currentToolName(connector, toolName) : toolName;
+      if (current !== toolName) return catalog.tools.find((t) => t.name === current);
+    }
+    return undefined;
+  }
+
+  /**
    * Runs a call the user already approved out of band (Telegram, web page) as its original caller.
    * The call goes through the whole chain again: if the caller lost access meanwhile, it is denied;
    * `preApproved` only lets it pass the confirmation stage.
@@ -379,6 +403,18 @@ export class Hub {
     const audit = target.decidedVia ? { outcome: 'confirmed' } : {};
     try {
       const catalog = await this.getCatalog(principal);
+      // Held back before an update that renamed the action or changed its arguments.
+      const service =
+        target.accountId === null
+          ? undefined
+          : await this.deps.connectors.get(principal.workspaceId, target.connectorId);
+      if (service) {
+        const current = currentActionName(service, target.action);
+        if (current === undefined)
+          return errorResult('This action is no longer available, so nothing was done.', 'permission');
+        target = { ...target, action: current, toolName: currentToolName(service, target.toolName) };
+        args = upgradeInput(service, current, args);
+      }
       if (target.accountId === null) {
         const tool = catalog.tools.find(
           (t) =>
@@ -634,7 +670,8 @@ export class Hub {
     const connector = await this.deps.connectors.get(principal.workspaceId, connectorId);
     const action = connector?.actions.find((a) => a.name === actionName);
     if (!connector || !action) return reject('This tool is no longer available.', targets[0]!.id);
-    const parsed = parseToolInput(action.input, args);
+    // Arguments in an older shape of the action (a saved trigger, an AI app's cached tool list).
+    const parsed = parseToolInput(action.input, upgradeInput(connector, action.name, args));
     if (!parsed.success) return reject(`Invalid arguments: ${issuesOf(parsed.error)}`, targets[0]!.id);
     const callOptions = Array.isArray(fields) ? { fields: fields.filter((f) => typeof f === 'string') } : {};
 

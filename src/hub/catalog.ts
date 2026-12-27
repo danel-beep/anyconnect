@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { BRAND } from '../brand.js';
 import { CAPABILITIES, type CapabilityDefinition } from '../connectors/capabilities.js';
+import { currentActionNames } from '../connectors/migrations.js';
 import { ACCOUNT_ARGUMENT, FIELDS_ARGUMENT } from '../connectors/registry.js';
 import {
   type ActionDefinition,
@@ -354,9 +355,15 @@ function eligibleAccounts(
 ): CatalogAccount[] {
   return accounts
     .filter((a) => a.enabled)
-    .filter((a) => !a.settings.disabledActions?.includes(action.name))
+    .filter((a) => !switchedOff(connector, a).includes(action.name))
     .filter((a) => !allow || allow(connector, action, a))
     .map((a) => toCatalogAccount(a, owners?.[a.id]));
+}
+
+/** The account's switched-off actions under their current names (saved names may predate a rename). */
+function switchedOff(connector: ConnectorDefinition, account: AccountRow): readonly string[] {
+  const saved = account.settings.disabledActions ?? [];
+  return connector.migrations?.length && saved.length ? currentActionNames(connector, saved) : saved;
 }
 
 export const capabilityToolName = (capabilityId: string) => capabilityId.replace('.', '_');

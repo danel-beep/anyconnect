@@ -1,0 +1,5426 @@
+{
+  "airtable": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "pattern": "^pat",
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "create_records": {
+        "args": [
+          "base_id",
+          "records",
+          "table"
+        ],
+        "required": [
+          "base_id",
+          "records",
+          "table"
+        ]
+      },
+      "delete_record": {
+        "args": [
+          "base_id",
+          "record_id",
+          "table"
+        ],
+        "required": [
+          "base_id",
+          "record_id",
+          "table"
+        ]
+      },
+      "get_base_schema": {
+        "args": [
+          "base_id"
+        ],
+        "required": [
+          "base_id"
+        ]
+      },
+      "get_record": {
+        "args": [
+          "base_id",
+          "record_id",
+          "table"
+        ],
+        "required": [
+          "base_id",
+          "record_id",
+          "table"
+        ]
+      },
+      "list_bases": {
+        "args": [
+          "cursor"
+        ],
+        "required": []
+      },
+      "list_records": {
+        "args": [
+          "base_id",
+          "cursor",
+          "formula",
+          "limit",
+          "sort_direction",
+          "sort_field",
+          "table",
+          "view"
+        ],
+        "required": [
+          "base_id",
+          "table"
+        ]
+      },
+      "update_records": {
+        "args": [
+          "base_id",
+          "records",
+          "table"
+        ],
+        "required": [
+          "base_id",
+          "records",
+          "table"
+        ]
+      }
+    }
+  },
+  "asana": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "minLength": 10,
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_comment": {
+        "args": [
+          "task_id",
+          "text"
+        ],
+        "required": [
+          "task_id",
+          "text"
+        ]
+      },
+      "create_task": {
+        "args": [
+          "assign_to_me",
+          "due_on",
+          "name",
+          "notes",
+          "project",
+          "workspace"
+        ],
+        "required": [
+          "name"
+        ]
+      },
+      "delete_task": {
+        "args": [
+          "task_id"
+        ],
+        "required": [
+          "task_id"
+        ]
+      },
+      "find_tasks": {
+        "args": [
+          "cursor",
+          "limit",
+          "project",
+          "query",
+          "status",
+          "workspace"
+        ],
+        "required": []
+      },
+      "get_task": {
+        "args": [
+          "task_id"
+        ],
+        "required": [
+          "task_id"
+        ]
+      },
+      "list_projects": {
+        "args": [
+          "cursor",
+          "limit",
+          "workspace"
+        ],
+        "required": []
+      },
+      "update_task": {
+        "args": [
+          "completed",
+          "due_on",
+          "name",
+          "notes",
+          "task_id"
+        ],
+        "required": [
+          "task_id"
+        ]
+      }
+    }
+  },
+  "bitbucket": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "email": {
+          "format": "email",
+          "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+          "type": "string"
+        },
+        "workspace": {
+          "pattern": "^[a-z0-9_-]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace",
+        "email"
+      ],
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "apiToken": {
+          "minLength": 20,
+          "type": "string"
+        }
+      },
+      "required": [
+        "apiToken"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_comment": {
+        "args": [
+          "pr_id",
+          "repo",
+          "text"
+        ],
+        "required": [
+          "pr_id",
+          "repo",
+          "text"
+        ]
+      },
+      "add_inline_comment": {
+        "args": [
+          "file",
+          "line",
+          "pr_id",
+          "repo",
+          "text"
+        ],
+        "required": [
+          "file",
+          "line",
+          "pr_id",
+          "repo",
+          "text"
+        ]
+      },
+      "approve": {
+        "args": [
+          "pr_id",
+          "repo"
+        ],
+        "required": [
+          "pr_id",
+          "repo"
+        ]
+      },
+      "get_pull_request": {
+        "args": [
+          "pr_id",
+          "repo"
+        ],
+        "required": [
+          "pr_id",
+          "repo"
+        ]
+      },
+      "list_comments": {
+        "args": [
+          "cursor",
+          "pagelen",
+          "pr_id",
+          "repo"
+        ],
+        "required": [
+          "pr_id",
+          "repo"
+        ]
+      },
+      "list_pipelines": {
+        "args": [
+          "cursor",
+          "pagelen",
+          "repo"
+        ],
+        "required": [
+          "repo"
+        ]
+      },
+      "list_pull_requests": {
+        "args": [
+          "cursor",
+          "pagelen",
+          "q",
+          "repo",
+          "state"
+        ],
+        "required": [
+          "repo"
+        ]
+      },
+      "list_repositories": {
+        "args": [
+          "cursor",
+          "pagelen",
+          "q"
+        ],
+        "required": []
+      },
+      "merge": {
+        "args": [
+          "close_source_branch",
+          "message",
+          "pr_id",
+          "repo",
+          "strategy"
+        ],
+        "required": [
+          "pr_id",
+          "repo"
+        ]
+      }
+    }
+  },
+  "brevo": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "apiKey": {
+          "pattern": "^xkeysib-",
+          "type": "string"
+        }
+      },
+      "required": [
+        "apiKey"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "get_contact": {
+        "args": [
+          "email"
+        ],
+        "required": [
+          "email"
+        ]
+      },
+      "list_campaigns": {
+        "args": [
+          "cursor",
+          "limit",
+          "status"
+        ],
+        "required": []
+      },
+      "list_contacts": {
+        "args": [
+          "cursor",
+          "limit",
+          "modified_since"
+        ],
+        "required": []
+      },
+      "list_lists": {
+        "args": [
+          "cursor",
+          "limit"
+        ],
+        "required": []
+      },
+      "save_contact": {
+        "args": [
+          "attributes",
+          "email",
+          "list_ids"
+        ],
+        "required": [
+          "email"
+        ]
+      },
+      "send_email": {
+        "args": [
+          "from_email",
+          "from_name",
+          "html",
+          "subject",
+          "to"
+        ],
+        "required": [
+          "from_email",
+          "html",
+          "subject",
+          "to"
+        ]
+      }
+    }
+  },
+  "calcom": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "apiKey": {
+          "pattern": "^cal_",
+          "type": "string"
+        }
+      },
+      "required": [
+        "apiKey"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "cancel_booking": {
+        "args": [
+          "reason",
+          "uid"
+        ],
+        "required": [
+          "uid"
+        ]
+      },
+      "confirm_booking": {
+        "args": [
+          "uid"
+        ],
+        "required": [
+          "uid"
+        ]
+      },
+      "get_booking": {
+        "args": [
+          "uid"
+        ],
+        "required": [
+          "uid"
+        ]
+      },
+      "list_bookings": {
+        "args": [
+          "after_start",
+          "attendee_email",
+          "before_end",
+          "cursor",
+          "status",
+          "take"
+        ],
+        "required": []
+      },
+      "list_event_types": {
+        "args": [],
+        "required": []
+      }
+    }
+  },
+  "calendly": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "minLength": 20,
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "cancel_event": {
+        "args": [
+          "id",
+          "reason"
+        ],
+        "required": [
+          "id"
+        ]
+      },
+      "create_booking_link": {
+        "args": [
+          "event_type"
+        ],
+        "required": [
+          "event_type"
+        ]
+      },
+      "get_event": {
+        "args": [
+          "id"
+        ],
+        "required": [
+          "id"
+        ]
+      },
+      "list_event_types": {
+        "args": [],
+        "required": []
+      },
+      "list_events": {
+        "args": [
+          "cursor",
+          "from",
+          "limit",
+          "status",
+          "to"
+        ],
+        "required": []
+      }
+    }
+  },
+  "clickup": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "pattern": "^pk_",
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_comment": {
+        "args": [
+          "task_id",
+          "text"
+        ],
+        "required": [
+          "task_id",
+          "text"
+        ]
+      },
+      "create_task": {
+        "args": [
+          "assign_to_me",
+          "description",
+          "due",
+          "list",
+          "name",
+          "priority",
+          "status",
+          "workspace"
+        ],
+        "required": [
+          "list",
+          "name"
+        ]
+      },
+      "delete_task": {
+        "args": [
+          "task_id"
+        ],
+        "required": [
+          "task_id"
+        ]
+      },
+      "find_tasks": {
+        "args": [
+          "cursor",
+          "due_before",
+          "include_closed",
+          "list",
+          "query",
+          "workspace"
+        ],
+        "required": []
+      },
+      "get_task": {
+        "args": [
+          "task_id"
+        ],
+        "required": [
+          "task_id"
+        ]
+      },
+      "list_lists": {
+        "args": [
+          "workspace"
+        ],
+        "required": []
+      },
+      "update_task": {
+        "args": [
+          "description",
+          "due",
+          "name",
+          "priority",
+          "status",
+          "task_id"
+        ],
+        "required": [
+          "task_id"
+        ]
+      }
+    }
+  },
+  "cloudflare": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "minLength": 30,
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "create_dns_record": {
+        "args": [
+          "comment",
+          "content",
+          "name",
+          "priority",
+          "proxied",
+          "ttl",
+          "type",
+          "zone_id"
+        ],
+        "required": [
+          "content",
+          "name",
+          "type",
+          "zone_id"
+        ]
+      },
+      "delete_dns_record": {
+        "args": [
+          "record_id",
+          "zone_id"
+        ],
+        "required": [
+          "record_id",
+          "zone_id"
+        ]
+      },
+      "list_dns_records": {
+        "args": [
+          "cursor",
+          "name",
+          "per_page",
+          "type",
+          "zone_id"
+        ],
+        "required": [
+          "zone_id"
+        ]
+      },
+      "list_zones": {
+        "args": [
+          "cursor",
+          "name",
+          "per_page"
+        ],
+        "required": []
+      },
+      "purge_cache": {
+        "args": [
+          "urls",
+          "zone_id"
+        ],
+        "required": [
+          "urls",
+          "zone_id"
+        ]
+      },
+      "purge_everything": {
+        "args": [
+          "zone_id"
+        ],
+        "required": [
+          "zone_id"
+        ]
+      },
+      "update_dns_record": {
+        "args": [
+          "comment",
+          "content",
+          "name",
+          "priority",
+          "proxied",
+          "record_id",
+          "ttl",
+          "type",
+          "zone_id"
+        ],
+        "required": [
+          "record_id",
+          "zone_id"
+        ]
+      }
+    }
+  },
+  "confluence": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "email": {
+          "format": "email",
+          "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+          "type": "string"
+        },
+        "site": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "site",
+        "email"
+      ],
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "apiToken": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "apiToken"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_comment": {
+        "args": [
+          "id",
+          "text"
+        ],
+        "required": [
+          "id",
+          "text"
+        ]
+      },
+      "create_page": {
+        "args": [
+          "body",
+          "parent_id",
+          "space",
+          "title"
+        ],
+        "required": [
+          "body",
+          "space",
+          "title"
+        ]
+      },
+      "get_page": {
+        "args": [
+          "id",
+          "max_chars"
+        ],
+        "required": [
+          "id"
+        ]
+      },
+      "list_spaces": {
+        "args": [
+          "cursor",
+          "limit"
+        ],
+        "required": []
+      },
+      "search": {
+        "args": [
+          "cql",
+          "cursor",
+          "limit",
+          "query",
+          "space"
+        ],
+        "required": [
+          "query"
+        ]
+      },
+      "update_page": {
+        "args": [
+          "body",
+          "id",
+          "title"
+        ],
+        "required": [
+          "id"
+        ]
+      }
+    }
+  },
+  "demo": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "greeting": {
+          "default": "Hello",
+          "maxLength": 200,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "secret": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "secret"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "account_info": {
+        "args": [],
+        "required": []
+      },
+      "echo": {
+        "args": [
+          "message"
+        ],
+        "required": [
+          "message"
+        ]
+      },
+      "fail": {
+        "args": [
+          "kind"
+        ],
+        "required": []
+      }
+    }
+  },
+  "figma": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "pattern": "^figd_",
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_comment": {
+        "args": [
+          "file_key",
+          "message",
+          "reply_to"
+        ],
+        "required": [
+          "file_key",
+          "message"
+        ]
+      },
+      "comment_on_node": {
+        "args": [
+          "file_key",
+          "message",
+          "node_id"
+        ],
+        "required": [
+          "file_key",
+          "message",
+          "node_id"
+        ]
+      },
+      "export_images": {
+        "args": [
+          "file_key",
+          "format",
+          "ids",
+          "scale"
+        ],
+        "required": [
+          "file_key",
+          "ids"
+        ]
+      },
+      "get_file": {
+        "args": [
+          "file_key"
+        ],
+        "required": [
+          "file_key"
+        ]
+      },
+      "get_nodes": {
+        "args": [
+          "depth",
+          "file_key",
+          "ids"
+        ],
+        "required": [
+          "file_key",
+          "ids"
+        ]
+      },
+      "list_comments": {
+        "args": [
+          "file_key"
+        ],
+        "required": [
+          "file_key"
+        ]
+      },
+      "list_files": {
+        "args": [
+          "project_id"
+        ],
+        "required": [
+          "project_id"
+        ]
+      },
+      "list_projects": {
+        "args": [
+          "team_id"
+        ],
+        "required": [
+          "team_id"
+        ]
+      }
+    }
+  },
+  "freshdesk": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "domain": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "domain"
+      ],
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "apiKey": {
+          "minLength": 10,
+          "type": "string"
+        }
+      },
+      "required": [
+        "apiKey"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_note": {
+        "args": [
+          "body",
+          "private",
+          "ticket_id"
+        ],
+        "required": [
+          "body",
+          "ticket_id"
+        ]
+      },
+      "get_ticket": {
+        "args": [
+          "ticket_id"
+        ],
+        "required": [
+          "ticket_id"
+        ]
+      },
+      "list_conversations": {
+        "args": [
+          "cursor",
+          "ticket_id"
+        ],
+        "required": [
+          "ticket_id"
+        ]
+      },
+      "list_tickets": {
+        "args": [
+          "cursor",
+          "filter",
+          "per_page"
+        ],
+        "required": []
+      },
+      "reply": {
+        "args": [
+          "body",
+          "cc_emails",
+          "ticket_id"
+        ],
+        "required": [
+          "body",
+          "ticket_id"
+        ]
+      },
+      "search_contacts": {
+        "args": [
+          "query"
+        ],
+        "required": [
+          "query"
+        ]
+      },
+      "search_tickets": {
+        "args": [
+          "cursor",
+          "query"
+        ],
+        "required": [
+          "query"
+        ]
+      },
+      "update_ticket": {
+        "args": [
+          "group_id",
+          "priority",
+          "responder_id",
+          "status",
+          "tags",
+          "ticket_id",
+          "type"
+        ],
+        "required": [
+          "ticket_id"
+        ]
+      }
+    }
+  },
+  "gcal": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {},
+      "type": "object"
+    },
+    "scopes": [
+      "https://www.googleapis.com/auth/calendar"
+    ],
+    "actions": {
+      "create_event": {
+        "args": [
+          "attendees",
+          "calendar_id",
+          "description",
+          "end",
+          "location",
+          "sendUpdates",
+          "start",
+          "summary"
+        ],
+        "required": [
+          "end",
+          "start",
+          "summary"
+        ]
+      },
+      "delete_event": {
+        "args": [
+          "calendar_id",
+          "event_id",
+          "sendUpdates"
+        ],
+        "required": [
+          "event_id"
+        ]
+      },
+      "free_busy": {
+        "args": [
+          "items",
+          "timeMax",
+          "timeMin",
+          "timeZone"
+        ],
+        "required": [
+          "timeMax",
+          "timeMin"
+        ]
+      },
+      "get_event": {
+        "args": [
+          "calendar_id",
+          "event_id"
+        ],
+        "required": [
+          "event_id"
+        ]
+      },
+      "list_calendars": {
+        "args": [],
+        "required": []
+      },
+      "list_events": {
+        "args": [
+          "calendar_id",
+          "cursor",
+          "maxResults",
+          "q",
+          "timeMax",
+          "timeMin"
+        ],
+        "required": [
+          "timeMax",
+          "timeMin"
+        ]
+      },
+      "quick_add": {
+        "args": [
+          "calendar_id",
+          "text"
+        ],
+        "required": [
+          "text"
+        ]
+      },
+      "update_event": {
+        "args": [
+          "attendees",
+          "calendar_id",
+          "description",
+          "end",
+          "event_id",
+          "location",
+          "sendUpdates",
+          "start",
+          "summary"
+        ],
+        "required": [
+          "event_id"
+        ]
+      }
+    }
+  },
+  "gdrive": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {},
+      "type": "object"
+    },
+    "scopes": [
+      "https://www.googleapis.com/auth/drive"
+    ],
+    "actions": {
+      "create": {
+        "args": [
+          "content",
+          "folderId",
+          "kind",
+          "name"
+        ],
+        "required": [
+          "name"
+        ]
+      },
+      "read": {
+        "args": [
+          "id",
+          "maxChars"
+        ],
+        "required": [
+          "id"
+        ]
+      },
+      "search": {
+        "args": [
+          "cursor",
+          "folderId",
+          "limit",
+          "name",
+          "q",
+          "text",
+          "type"
+        ],
+        "required": []
+      },
+      "update": {
+        "args": [
+          "id",
+          "moveToFolderId",
+          "name",
+          "trash"
+        ],
+        "required": [
+          "id"
+        ]
+      }
+    }
+  },
+  "github": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "scopes": [
+      "notifications",
+      "read:user",
+      "repo"
+    ],
+    "actions": {
+      "add_comment": {
+        "args": [
+          "body",
+          "number",
+          "owner",
+          "repo"
+        ],
+        "required": [
+          "body",
+          "number",
+          "owner",
+          "repo"
+        ]
+      },
+      "create_issue": {
+        "args": [
+          "assignees",
+          "body",
+          "labels",
+          "owner",
+          "repo",
+          "title"
+        ],
+        "required": [
+          "owner",
+          "repo",
+          "title"
+        ]
+      },
+      "get_issue": {
+        "args": [
+          "number",
+          "owner",
+          "repo"
+        ],
+        "required": [
+          "number",
+          "owner",
+          "repo"
+        ]
+      },
+      "list_comments": {
+        "args": [
+          "cursor",
+          "number",
+          "owner",
+          "per_page",
+          "repo"
+        ],
+        "required": [
+          "number",
+          "owner",
+          "repo"
+        ]
+      },
+      "list_notifications": {
+        "args": [
+          "all",
+          "cursor",
+          "per_page"
+        ],
+        "required": []
+      },
+      "list_pull_requests": {
+        "args": [
+          "cursor",
+          "owner",
+          "per_page",
+          "repo",
+          "state"
+        ],
+        "required": [
+          "owner",
+          "repo"
+        ]
+      },
+      "list_repos": {
+        "args": [
+          "affiliation",
+          "cursor",
+          "per_page"
+        ],
+        "required": []
+      },
+      "search_issues": {
+        "args": [
+          "cursor",
+          "per_page",
+          "q",
+          "sort"
+        ],
+        "required": [
+          "q"
+        ]
+      },
+      "update_issue": {
+        "args": [
+          "assignees",
+          "body",
+          "labels",
+          "number",
+          "owner",
+          "repo",
+          "state",
+          "state_reason",
+          "title"
+        ],
+        "required": [
+          "number",
+          "owner",
+          "repo"
+        ]
+      }
+    }
+  },
+  "gitlab": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "host": {
+          "default": "gitlab.com",
+          "pattern": "^[a-zA-Z0-9.-]+(:[0-9]+)?$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "minLength": 20,
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_note": {
+        "args": [
+          "body",
+          "iid",
+          "project"
+        ],
+        "required": [
+          "body",
+          "iid",
+          "project"
+        ]
+      },
+      "create_issue": {
+        "args": [
+          "description",
+          "due_date",
+          "labels",
+          "project",
+          "title"
+        ],
+        "required": [
+          "project",
+          "title"
+        ]
+      },
+      "get_issue": {
+        "args": [
+          "iid",
+          "project"
+        ],
+        "required": [
+          "iid",
+          "project"
+        ]
+      },
+      "get_merge_request": {
+        "args": [
+          "iid",
+          "project"
+        ],
+        "required": [
+          "iid",
+          "project"
+        ]
+      },
+      "list_merge_requests": {
+        "args": [
+          "cursor",
+          "per_page",
+          "project_id",
+          "reviewer_username",
+          "scope",
+          "state"
+        ],
+        "required": []
+      },
+      "list_notes": {
+        "args": [
+          "cursor",
+          "iid",
+          "per_page",
+          "project"
+        ],
+        "required": [
+          "iid",
+          "project"
+        ]
+      },
+      "list_projects": {
+        "args": [
+          "cursor",
+          "per_page",
+          "search"
+        ],
+        "required": []
+      },
+      "search_issues": {
+        "args": [
+          "cursor",
+          "labels",
+          "per_page",
+          "scope",
+          "search",
+          "state"
+        ],
+        "required": []
+      },
+      "update_issue": {
+        "args": [
+          "description",
+          "due_date",
+          "iid",
+          "labels",
+          "project",
+          "state_event",
+          "title"
+        ],
+        "required": [
+          "iid",
+          "project"
+        ]
+      }
+    }
+  },
+  "gmail": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {},
+      "type": "object"
+    },
+    "scopes": [
+      "https://www.googleapis.com/auth/gmail.modify"
+    ],
+    "actions": {
+      "create_draft": {
+        "args": [
+          "body",
+          "cc",
+          "replyToId",
+          "subject",
+          "to"
+        ],
+        "required": [
+          "body"
+        ]
+      },
+      "forward": {
+        "args": [
+          "body",
+          "id",
+          "to"
+        ],
+        "required": [
+          "id",
+          "to"
+        ]
+      },
+      "list_labels": {
+        "args": [],
+        "required": []
+      },
+      "modify": {
+        "args": [
+          "addLabels",
+          "archive",
+          "ids",
+          "read",
+          "removeLabels",
+          "starred"
+        ],
+        "required": [
+          "ids"
+        ]
+      },
+      "read": {
+        "args": [
+          "id",
+          "includeQuoted",
+          "maxChars"
+        ],
+        "required": [
+          "id"
+        ]
+      },
+      "reply": {
+        "args": [
+          "body",
+          "cc",
+          "id",
+          "replyAll"
+        ],
+        "required": [
+          "body",
+          "id"
+        ]
+      },
+      "search": {
+        "args": [
+          "cursor",
+          "limit",
+          "query"
+        ],
+        "required": []
+      },
+      "send": {
+        "args": [
+          "bcc",
+          "body",
+          "cc",
+          "replyToId",
+          "subject",
+          "to"
+        ],
+        "required": [
+          "body",
+          "to"
+        ]
+      },
+      "trash": {
+        "args": [
+          "ids",
+          "untrash"
+        ],
+        "required": [
+          "ids"
+        ]
+      }
+    }
+  },
+  "gsheets": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {},
+      "type": "object"
+    },
+    "scopes": [
+      "https://www.googleapis.com/auth/drive.metadata.readonly",
+      "https://www.googleapis.com/auth/spreadsheets"
+    ],
+    "actions": {
+      "add_sheet": {
+        "args": [
+          "name",
+          "spreadsheet_id"
+        ],
+        "required": [
+          "name",
+          "spreadsheet_id"
+        ]
+      },
+      "append_rows": {
+        "args": [
+          "range",
+          "spreadsheet_id",
+          "values"
+        ],
+        "required": [
+          "range",
+          "spreadsheet_id",
+          "values"
+        ]
+      },
+      "clear_range": {
+        "args": [
+          "range",
+          "spreadsheet_id"
+        ],
+        "required": [
+          "range",
+          "spreadsheet_id"
+        ]
+      },
+      "create_spreadsheet": {
+        "args": [
+          "headers",
+          "title"
+        ],
+        "required": [
+          "title"
+        ]
+      },
+      "find_spreadsheets": {
+        "args": [
+          "cursor",
+          "limit",
+          "query"
+        ],
+        "required": []
+      },
+      "get_spreadsheet": {
+        "args": [
+          "spreadsheet_id"
+        ],
+        "required": [
+          "spreadsheet_id"
+        ]
+      },
+      "read_range": {
+        "args": [
+          "formulas",
+          "max_rows",
+          "range",
+          "spreadsheet_id"
+        ],
+        "required": [
+          "range",
+          "spreadsheet_id"
+        ]
+      },
+      "write_range": {
+        "args": [
+          "range",
+          "spreadsheet_id",
+          "values"
+        ],
+        "required": [
+          "range",
+          "spreadsheet_id",
+          "values"
+        ]
+      }
+    }
+  },
+  "harvest": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "accountId": {
+          "pattern": "^\\d+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "accountId"
+      ],
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "minLength": 20,
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "list_projects": {
+        "args": [
+          "cursor",
+          "per_page"
+        ],
+        "required": []
+      },
+      "list_time_entries": {
+        "args": [
+          "cursor",
+          "from",
+          "is_running",
+          "per_page",
+          "project_id",
+          "to",
+          "user_id"
+        ],
+        "required": []
+      },
+      "log_time": {
+        "args": [
+          "hours",
+          "notes",
+          "project_id",
+          "spent_date",
+          "task_id"
+        ],
+        "required": [
+          "project_id",
+          "spent_date",
+          "task_id"
+        ]
+      },
+      "restart_timer": {
+        "args": [
+          "id"
+        ],
+        "required": [
+          "id"
+        ]
+      },
+      "stop_timer": {
+        "args": [
+          "id"
+        ],
+        "required": [
+          "id"
+        ]
+      },
+      "time_report": {
+        "args": [
+          "cursor",
+          "from",
+          "to"
+        ],
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "update_time_entry": {
+        "args": [
+          "hours",
+          "id",
+          "notes",
+          "spent_date",
+          "task_id"
+        ],
+        "required": [
+          "id"
+        ]
+      }
+    }
+  },
+  "http": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "auth": {
+          "default": "bearer",
+          "enum": [
+            "none",
+            "bearer",
+            "header",
+            "query",
+            "basic"
+          ],
+          "type": "string"
+        },
+        "authName": {
+          "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$",
+          "type": "string"
+        },
+        "baseUrl": {
+          "format": "uri",
+          "type": "string"
+        },
+        "headers": {
+          "additionalProperties": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "default": {},
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9-]{1,100}$",
+            "type": "string"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "baseUrl"
+      ],
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "password": {
+          "maxLength": 10000,
+          "type": "string"
+        },
+        "token": {
+          "maxLength": 10000,
+          "minLength": 1,
+          "type": "string"
+        },
+        "username": {
+          "maxLength": 500,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "get": {
+        "args": [
+          "maxChars",
+          "path",
+          "query",
+          "root",
+          "select"
+        ],
+        "required": [
+          "path"
+        ]
+      },
+      "request": {
+        "args": [
+          "body",
+          "maxChars",
+          "method",
+          "path",
+          "query",
+          "root",
+          "select"
+        ],
+        "required": [
+          "method",
+          "path"
+        ]
+      }
+    }
+  },
+  "hubspot": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "pattern": "^pat-",
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "create_contact": {
+        "args": [
+          "company",
+          "email",
+          "firstname",
+          "jobtitle",
+          "lastname",
+          "phone"
+        ],
+        "required": []
+      },
+      "create_deal": {
+        "args": [
+          "amount",
+          "closedate",
+          "dealname",
+          "dealstage",
+          "pipeline"
+        ],
+        "required": [
+          "dealname",
+          "dealstage"
+        ]
+      },
+      "list_pipelines": {
+        "args": [],
+        "required": []
+      },
+      "search_companies": {
+        "args": [
+          "cursor",
+          "limit",
+          "query"
+        ],
+        "required": [
+          "query"
+        ]
+      },
+      "search_contacts": {
+        "args": [
+          "cursor",
+          "limit",
+          "query"
+        ],
+        "required": [
+          "query"
+        ]
+      },
+      "search_deals": {
+        "args": [
+          "cursor",
+          "limit",
+          "query"
+        ],
+        "required": [
+          "query"
+        ]
+      },
+      "update_contact": {
+        "args": [
+          "company",
+          "contact_id",
+          "email",
+          "firstname",
+          "jobtitle",
+          "lastname",
+          "phone"
+        ],
+        "required": [
+          "contact_id"
+        ]
+      },
+      "update_deal": {
+        "args": [
+          "amount",
+          "closedate",
+          "deal_id",
+          "dealname",
+          "dealstage",
+          "pipeline"
+        ],
+        "required": [
+          "deal_id"
+        ]
+      }
+    }
+  },
+  "imap": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "allowInvalidCertificate": {
+          "default": false,
+          "type": "boolean"
+        },
+        "email": {
+          "format": "email",
+          "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+          "type": "string"
+        },
+        "fromName": {
+          "maxLength": 100,
+          "type": "string"
+        },
+        "imapHost": {
+          "maxLength": 253,
+          "type": "string"
+        },
+        "imapPort": {
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "imapSecurity": {
+          "enum": [
+            "tls",
+            "starttls"
+          ],
+          "type": "string"
+        },
+        "provider": {
+          "enum": [
+            "gmail",
+            "outlook",
+            "icloud",
+            "fastmail",
+            "yahoo",
+            "yandex",
+            "mailru",
+            "custom"
+          ],
+          "type": "string"
+        },
+        "saveSentCopy": {
+          "type": "boolean"
+        },
+        "smtpHost": {
+          "maxLength": 253,
+          "type": "string"
+        },
+        "smtpPort": {
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "smtpSecurity": {
+          "enum": [
+            "tls",
+            "starttls"
+          ],
+          "type": "string"
+        },
+        "username": {
+          "maxLength": 200,
+          "type": "string"
+        }
+      },
+      "required": [
+        "email"
+      ],
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "password": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "smtpPassword": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "password"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "forward": {
+        "args": [
+          "body",
+          "id",
+          "to"
+        ],
+        "required": [
+          "id",
+          "to"
+        ]
+      },
+      "list_folders": {
+        "args": [],
+        "required": []
+      },
+      "mark": {
+        "args": [
+          "flagged",
+          "ids",
+          "read"
+        ],
+        "required": [
+          "ids"
+        ]
+      },
+      "move": {
+        "args": [
+          "ids",
+          "to"
+        ],
+        "required": [
+          "ids",
+          "to"
+        ]
+      },
+      "read": {
+        "args": [
+          "id",
+          "includeQuoted",
+          "maxChars"
+        ],
+        "required": [
+          "id"
+        ]
+      },
+      "reply": {
+        "args": [
+          "body",
+          "cc",
+          "id",
+          "replyAll"
+        ],
+        "required": [
+          "body",
+          "id"
+        ]
+      },
+      "search": {
+        "args": [
+          "before",
+          "cursor",
+          "flagged",
+          "folder",
+          "from",
+          "limit",
+          "query",
+          "since",
+          "subject",
+          "to",
+          "unread"
+        ],
+        "required": []
+      },
+      "send": {
+        "args": [
+          "bcc",
+          "body",
+          "cc",
+          "replyToId",
+          "subject",
+          "to"
+        ],
+        "required": [
+          "body",
+          "to"
+        ]
+      }
+    }
+  },
+  "intercom": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "region": {
+          "default": "us",
+          "enum": [
+            "us",
+            "eu",
+            "au"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "minLength": 20,
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_note": {
+        "args": [
+          "body",
+          "id"
+        ],
+        "required": [
+          "body",
+          "id"
+        ]
+      },
+      "close_conversation": {
+        "args": [
+          "body",
+          "id"
+        ],
+        "required": [
+          "id"
+        ]
+      },
+      "get_conversation": {
+        "args": [
+          "id"
+        ],
+        "required": [
+          "id"
+        ]
+      },
+      "reply": {
+        "args": [
+          "body",
+          "id"
+        ],
+        "required": [
+          "body",
+          "id"
+        ]
+      },
+      "search_contacts": {
+        "args": [
+          "cursor",
+          "limit",
+          "query"
+        ],
+        "required": [
+          "query"
+        ]
+      },
+      "search_conversations": {
+        "args": [
+          "cursor",
+          "limit",
+          "state"
+        ],
+        "required": []
+      }
+    }
+  },
+  "jira": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "email": {
+          "format": "email",
+          "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+          "type": "string"
+        },
+        "site": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "site",
+        "email"
+      ],
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "apiToken": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "apiToken"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_comment": {
+        "args": [
+          "body",
+          "issue_key"
+        ],
+        "required": [
+          "body",
+          "issue_key"
+        ]
+      },
+      "create_issue": {
+        "args": [
+          "description",
+          "duedate",
+          "issue_type",
+          "labels",
+          "project_key",
+          "summary"
+        ],
+        "required": [
+          "project_key",
+          "summary"
+        ]
+      },
+      "delete_issue": {
+        "args": [
+          "issue_key"
+        ],
+        "required": [
+          "issue_key"
+        ]
+      },
+      "get_issue": {
+        "args": [
+          "issue_key"
+        ],
+        "required": [
+          "issue_key"
+        ]
+      },
+      "list_comments": {
+        "args": [
+          "cursor",
+          "issue_key",
+          "limit"
+        ],
+        "required": [
+          "issue_key"
+        ]
+      },
+      "list_projects": {
+        "args": [
+          "cursor",
+          "limit",
+          "query"
+        ],
+        "required": []
+      },
+      "list_transitions": {
+        "args": [
+          "issue_key"
+        ],
+        "required": [
+          "issue_key"
+        ]
+      },
+      "search_issues": {
+        "args": [
+          "cursor",
+          "jql",
+          "limit"
+        ],
+        "required": [
+          "jql"
+        ]
+      },
+      "transition_issue": {
+        "args": [
+          "issue_key",
+          "transition_id"
+        ],
+        "required": [
+          "issue_key",
+          "transition_id"
+        ]
+      },
+      "update_issue": {
+        "args": [
+          "description",
+          "duedate",
+          "issue_key",
+          "labels",
+          "summary"
+        ],
+        "required": [
+          "issue_key"
+        ]
+      }
+    }
+  },
+  "linear": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "apiKey": {
+          "pattern": "^lin_api_",
+          "type": "string"
+        }
+      },
+      "required": [
+        "apiKey"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_comment": {
+        "args": [
+          "body",
+          "id"
+        ],
+        "required": [
+          "body",
+          "id"
+        ]
+      },
+      "create_issue": {
+        "args": [
+          "assign_to_me",
+          "description",
+          "due_date",
+          "priority",
+          "status",
+          "team",
+          "title"
+        ],
+        "required": [
+          "title"
+        ]
+      },
+      "delete_issue": {
+        "args": [
+          "id"
+        ],
+        "required": [
+          "id"
+        ]
+      },
+      "get_issue": {
+        "args": [
+          "id"
+        ],
+        "required": [
+          "id"
+        ]
+      },
+      "list_teams": {
+        "args": [],
+        "required": []
+      },
+      "search_issues": {
+        "args": [
+          "assignee",
+          "cursor",
+          "due_before",
+          "limit",
+          "query",
+          "state",
+          "team"
+        ],
+        "required": []
+      },
+      "update_issue": {
+        "args": [
+          "assignee",
+          "description",
+          "due_date",
+          "id",
+          "priority",
+          "status",
+          "title"
+        ],
+        "required": [
+          "id"
+        ]
+      }
+    }
+  },
+  "mailchimp": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "dc": {
+          "pattern": "^[a-z]{2}[0-9]{1,3}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dc"
+      ],
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "apiKey": {
+          "pattern": "^[0-9a-f]{32}-[a-z]{2}[0-9]{1,3}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "apiKey"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_member": {
+        "args": [
+          "email",
+          "first_name",
+          "last_name",
+          "list_id",
+          "status",
+          "tags"
+        ],
+        "required": [
+          "email",
+          "list_id"
+        ]
+      },
+      "get_campaign_report": {
+        "args": [
+          "campaign_id"
+        ],
+        "required": [
+          "campaign_id"
+        ]
+      },
+      "get_member": {
+        "args": [
+          "email",
+          "list_id"
+        ],
+        "required": [
+          "email",
+          "list_id"
+        ]
+      },
+      "list_audiences": {
+        "args": [
+          "count",
+          "cursor"
+        ],
+        "required": []
+      },
+      "list_campaigns": {
+        "args": [
+          "count",
+          "cursor",
+          "status"
+        ],
+        "required": []
+      },
+      "search_members": {
+        "args": [
+          "list_id",
+          "query"
+        ],
+        "required": [
+          "query"
+        ]
+      },
+      "tag_member": {
+        "args": [
+          "email",
+          "list_id",
+          "tags"
+        ],
+        "required": [
+          "email",
+          "list_id",
+          "tags"
+        ]
+      },
+      "unsubscribe_member": {
+        "args": [
+          "email",
+          "list_id"
+        ],
+        "required": [
+          "email",
+          "list_id"
+        ]
+      }
+    }
+  },
+  "miro": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "minLength": 20,
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_card": {
+        "args": [
+          "board_id",
+          "description",
+          "due_date",
+          "title",
+          "x",
+          "y"
+        ],
+        "required": [
+          "board_id",
+          "title"
+        ]
+      },
+      "add_sticky_note": {
+        "args": [
+          "board_id",
+          "color",
+          "content",
+          "x",
+          "y"
+        ],
+        "required": [
+          "board_id",
+          "content"
+        ]
+      },
+      "add_text": {
+        "args": [
+          "board_id",
+          "content",
+          "x",
+          "y"
+        ],
+        "required": [
+          "board_id",
+          "content"
+        ]
+      },
+      "create_board": {
+        "args": [
+          "description",
+          "name"
+        ],
+        "required": [
+          "name"
+        ]
+      },
+      "list_boards": {
+        "args": [
+          "cursor",
+          "limit",
+          "query"
+        ],
+        "required": []
+      },
+      "list_items": {
+        "args": [
+          "board_id",
+          "cursor",
+          "limit",
+          "type"
+        ],
+        "required": [
+          "board_id"
+        ]
+      }
+    }
+  },
+  "monday": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "minLength": 20,
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_update": {
+        "args": [
+          "body",
+          "item_id"
+        ],
+        "required": [
+          "body",
+          "item_id"
+        ]
+      },
+      "archive_item": {
+        "args": [
+          "item_id"
+        ],
+        "required": [
+          "item_id"
+        ]
+      },
+      "create_item": {
+        "args": [
+          "board_id",
+          "column_values",
+          "group_id",
+          "name"
+        ],
+        "required": [
+          "board_id",
+          "name"
+        ]
+      },
+      "get_board": {
+        "args": [
+          "board_id"
+        ],
+        "required": [
+          "board_id"
+        ]
+      },
+      "get_item": {
+        "args": [
+          "item_id"
+        ],
+        "required": [
+          "item_id"
+        ]
+      },
+      "list_boards": {
+        "args": [
+          "limit",
+          "page"
+        ],
+        "required": []
+      },
+      "list_items": {
+        "args": [
+          "board_id",
+          "cursor",
+          "limit",
+          "query"
+        ],
+        "required": [
+          "board_id"
+        ]
+      },
+      "update_item": {
+        "args": [
+          "board_id",
+          "column_values",
+          "item_id",
+          "name"
+        ],
+        "required": [
+          "board_id",
+          "item_id"
+        ]
+      }
+    }
+  },
+  "netlify": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "minLength": 20,
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "get_deploy": {
+        "args": [
+          "deploy_id"
+        ],
+        "required": [
+          "deploy_id"
+        ]
+      },
+      "get_site": {
+        "args": [
+          "site_id"
+        ],
+        "required": [
+          "site_id"
+        ]
+      },
+      "list_deploys": {
+        "args": [
+          "cursor",
+          "per_page",
+          "site_id"
+        ],
+        "required": [
+          "site_id"
+        ]
+      },
+      "list_sites": {
+        "args": [
+          "cursor",
+          "name",
+          "per_page"
+        ],
+        "required": []
+      },
+      "list_submissions": {
+        "args": [
+          "cursor",
+          "per_page",
+          "site_id"
+        ],
+        "required": [
+          "site_id"
+        ]
+      },
+      "publish_deploy": {
+        "args": [
+          "deploy_id",
+          "site_id"
+        ],
+        "required": [
+          "deploy_id",
+          "site_id"
+        ]
+      },
+      "start_build": {
+        "args": [
+          "clear_cache",
+          "site_id"
+        ],
+        "required": [
+          "site_id"
+        ]
+      }
+    }
+  },
+  "notion": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "append_content": {
+        "args": [
+          "content",
+          "page_id"
+        ],
+        "required": [
+          "content",
+          "page_id"
+        ]
+      },
+      "create_page": {
+        "args": [
+          "content",
+          "database_id",
+          "parent_page_id",
+          "properties",
+          "title"
+        ],
+        "required": [
+          "title"
+        ]
+      },
+      "query_database": {
+        "args": [
+          "cursor",
+          "database_id",
+          "filter",
+          "limit",
+          "sorts"
+        ],
+        "required": [
+          "database_id"
+        ]
+      },
+      "read_page": {
+        "args": [
+          "maxChars",
+          "page_id"
+        ],
+        "required": [
+          "page_id"
+        ]
+      },
+      "search": {
+        "args": [
+          "cursor",
+          "limit",
+          "query",
+          "type"
+        ],
+        "required": []
+      },
+      "update_page": {
+        "args": [
+          "page_id",
+          "properties",
+          "trash"
+        ],
+        "required": [
+          "page_id"
+        ]
+      }
+    }
+  },
+  "outlook": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "timeZone": {
+          "default": "UTC",
+          "maxLength": 100,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {},
+      "type": "object"
+    },
+    "scopes": [
+      "Calendars.ReadWrite",
+      "Mail.ReadWrite",
+      "Mail.Send",
+      "MailboxSettings.Read"
+    ],
+    "actions": {
+      "create_draft": {
+        "args": [
+          "body",
+          "cc",
+          "replyToId",
+          "subject",
+          "to"
+        ],
+        "required": [
+          "body"
+        ]
+      },
+      "create_event": {
+        "args": [
+          "attendees",
+          "calendarId",
+          "description",
+          "end",
+          "location",
+          "online",
+          "start",
+          "subject"
+        ],
+        "required": [
+          "start",
+          "subject"
+        ]
+      },
+      "delete_event": {
+        "args": [
+          "cancel",
+          "comment",
+          "id"
+        ],
+        "required": [
+          "id"
+        ]
+      },
+      "forward": {
+        "args": [
+          "body",
+          "id",
+          "to"
+        ],
+        "required": [
+          "id",
+          "to"
+        ]
+      },
+      "get_event": {
+        "args": [
+          "id"
+        ],
+        "required": [
+          "id"
+        ]
+      },
+      "list_calendars": {
+        "args": [],
+        "required": []
+      },
+      "list_events": {
+        "args": [
+          "calendarId",
+          "cursor",
+          "from",
+          "limit",
+          "to"
+        ],
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "list_folders": {
+        "args": [],
+        "required": []
+      },
+      "mark": {
+        "args": [
+          "flagged",
+          "ids",
+          "read"
+        ],
+        "required": [
+          "ids"
+        ]
+      },
+      "move": {
+        "args": [
+          "folder",
+          "ids"
+        ],
+        "required": [
+          "folder",
+          "ids"
+        ]
+      },
+      "read": {
+        "args": [
+          "id",
+          "includeQuoted",
+          "maxChars"
+        ],
+        "required": [
+          "id"
+        ]
+      },
+      "reply": {
+        "args": [
+          "body",
+          "cc",
+          "id",
+          "replyAll"
+        ],
+        "required": [
+          "body",
+          "id"
+        ]
+      },
+      "search": {
+        "args": [
+          "cursor",
+          "folder",
+          "limit",
+          "query",
+          "unreadOnly"
+        ],
+        "required": []
+      },
+      "send": {
+        "args": [
+          "bcc",
+          "body",
+          "cc",
+          "replyToId",
+          "subject",
+          "to"
+        ],
+        "required": [
+          "body",
+          "to"
+        ]
+      },
+      "update_event": {
+        "args": [
+          "attendees",
+          "description",
+          "end",
+          "id",
+          "location",
+          "online",
+          "start",
+          "subject"
+        ],
+        "required": [
+          "id"
+        ]
+      }
+    }
+  },
+  "pagerduty": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "fromEmail": {
+          "format": "email",
+          "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$",
+          "type": "string"
+        },
+        "host": {
+          "default": "api.pagerduty.com",
+          "enum": [
+            "api.pagerduty.com",
+            "api.eu.pagerduty.com"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "apiKey": {
+          "minLength": 20,
+          "type": "string"
+        }
+      },
+      "required": [
+        "apiKey"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_note": {
+        "args": [
+          "content",
+          "id"
+        ],
+        "required": [
+          "content",
+          "id"
+        ]
+      },
+      "create_incident": {
+        "args": [
+          "details",
+          "service_id",
+          "title",
+          "urgency"
+        ],
+        "required": [
+          "service_id",
+          "title"
+        ]
+      },
+      "get_incident": {
+        "args": [
+          "id"
+        ],
+        "required": [
+          "id"
+        ]
+      },
+      "list_incidents": {
+        "args": [
+          "cursor",
+          "limit",
+          "service_ids",
+          "since",
+          "statuses",
+          "until"
+        ],
+        "required": []
+      },
+      "list_notes": {
+        "args": [
+          "id"
+        ],
+        "required": [
+          "id"
+        ]
+      },
+      "list_oncalls": {
+        "args": [
+          "cursor",
+          "escalation_policy_ids",
+          "limit"
+        ],
+        "required": []
+      },
+      "list_services": {
+        "args": [
+          "cursor",
+          "limit",
+          "query"
+        ],
+        "required": []
+      },
+      "set_status": {
+        "args": [
+          "id",
+          "status"
+        ],
+        "required": [
+          "id",
+          "status"
+        ]
+      }
+    }
+  },
+  "pipedrive": {
+    "version": 2,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "apiToken": {
+          "pattern": "^[0-9a-f]{40}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "apiToken"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_note": {
+        "args": [
+          "content",
+          "deal_id",
+          "org_id",
+          "person_id"
+        ],
+        "required": [
+          "content"
+        ]
+      },
+      "create_deal": {
+        "args": [
+          "currency",
+          "expected_close_date",
+          "org_id",
+          "person_id",
+          "stage_id",
+          "title",
+          "value"
+        ],
+        "required": [
+          "title"
+        ]
+      },
+      "create_person": {
+        "args": [
+          "emails",
+          "name",
+          "org_id",
+          "phones"
+        ],
+        "required": [
+          "name"
+        ]
+      },
+      "list_deals": {
+        "args": [
+          "cursor",
+          "limit",
+          "stage_id",
+          "status"
+        ],
+        "required": []
+      },
+      "list_stages": {
+        "args": [
+          "cursor",
+          "pipeline_id"
+        ],
+        "required": []
+      },
+      "search_deals": {
+        "args": [
+          "cursor",
+          "limit",
+          "status",
+          "term"
+        ],
+        "required": [
+          "term"
+        ]
+      },
+      "search_organizations": {
+        "args": [
+          "cursor",
+          "limit",
+          "term"
+        ],
+        "required": [
+          "term"
+        ]
+      },
+      "search_persons": {
+        "args": [
+          "cursor",
+          "limit",
+          "term"
+        ],
+        "required": [
+          "term"
+        ]
+      },
+      "update_deal": {
+        "args": [
+          "currency",
+          "deal_id",
+          "expected_close_date",
+          "lost_reason",
+          "stage_id",
+          "status",
+          "title",
+          "value"
+        ],
+        "required": [
+          "deal_id"
+        ]
+      }
+    }
+  },
+  "postmark": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "minLength": 20,
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "get_message": {
+        "args": [
+          "message_id"
+        ],
+        "required": [
+          "message_id"
+        ]
+      },
+      "get_stats": {
+        "args": [
+          "from_date",
+          "stream",
+          "tag",
+          "to_date"
+        ],
+        "required": []
+      },
+      "list_templates": {
+        "args": [
+          "count",
+          "cursor"
+        ],
+        "required": []
+      },
+      "search_messages": {
+        "args": [
+          "count",
+          "cursor",
+          "from_date",
+          "recipient",
+          "status",
+          "tag",
+          "to_date"
+        ],
+        "required": []
+      },
+      "send_email": {
+        "args": [
+          "cc",
+          "from",
+          "html",
+          "reply_to",
+          "stream",
+          "subject",
+          "tag",
+          "text",
+          "to"
+        ],
+        "required": [
+          "from",
+          "subject",
+          "to"
+        ]
+      },
+      "send_template": {
+        "args": [
+          "from",
+          "model",
+          "stream",
+          "tag",
+          "template_id",
+          "to"
+        ],
+        "required": [
+          "from",
+          "template_id",
+          "to"
+        ]
+      }
+    }
+  },
+  "sendgrid": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "host": {
+          "default": "api.sendgrid.com",
+          "enum": [
+            "api.sendgrid.com",
+            "api.eu.sendgrid.com"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "apiKey": {
+          "pattern": "^SG\\.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "apiKey"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_contacts": {
+        "args": [
+          "contacts",
+          "list_ids"
+        ],
+        "required": [
+          "contacts"
+        ]
+      },
+      "get_stats": {
+        "args": [
+          "aggregated_by",
+          "end_date",
+          "start_date"
+        ],
+        "required": [
+          "start_date"
+        ]
+      },
+      "list_lists": {
+        "args": [],
+        "required": []
+      },
+      "list_templates": {
+        "args": [
+          "page_size"
+        ],
+        "required": []
+      },
+      "search_contacts": {
+        "args": [
+          "query"
+        ],
+        "required": [
+          "query"
+        ]
+      },
+      "send_email": {
+        "args": [
+          "from_email",
+          "from_name",
+          "html",
+          "subject",
+          "to"
+        ],
+        "required": [
+          "from_email",
+          "html",
+          "subject",
+          "to"
+        ]
+      },
+      "send_template": {
+        "args": [
+          "data",
+          "from_email",
+          "template_id",
+          "to"
+        ],
+        "required": [
+          "from_email",
+          "template_id",
+          "to"
+        ]
+      }
+    }
+  },
+  "sentry": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "host": {
+          "default": "sentry.io",
+          "pattern": "^[a-zA-Z0-9.-]+(:[0-9]+)?$",
+          "type": "string"
+        },
+        "organization": {
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "organization"
+      ],
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "minLength": 20,
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_comment": {
+        "args": [
+          "issue_id",
+          "text"
+        ],
+        "required": [
+          "issue_id",
+          "text"
+        ]
+      },
+      "get_issue": {
+        "args": [
+          "issue_id"
+        ],
+        "required": [
+          "issue_id"
+        ]
+      },
+      "get_latest_event": {
+        "args": [
+          "issue_id"
+        ],
+        "required": [
+          "issue_id"
+        ]
+      },
+      "list_issues": {
+        "args": [
+          "cursor",
+          "environment",
+          "limit",
+          "period",
+          "project",
+          "query",
+          "sort"
+        ],
+        "required": []
+      },
+      "list_projects": {
+        "args": [
+          "cursor"
+        ],
+        "required": []
+      },
+      "update_issue": {
+        "args": [
+          "assigned_to",
+          "has_seen",
+          "issue_id",
+          "status"
+        ],
+        "required": [
+          "issue_id"
+        ]
+      }
+    }
+  },
+  "slack": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "pattern": "^xox[pb]-",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "scopes": [
+      "channels:history",
+      "channels:read",
+      "chat:write",
+      "groups:history",
+      "groups:read",
+      "im:history",
+      "im:read",
+      "im:write",
+      "mpim:history",
+      "mpim:read",
+      "search:read",
+      "users:read"
+    ],
+    "actions": {
+      "find_user": {
+        "args": [
+          "limit",
+          "query"
+        ],
+        "required": [
+          "query"
+        ]
+      },
+      "list_channels": {
+        "args": [
+          "cursor",
+          "limit",
+          "types"
+        ],
+        "required": []
+      },
+      "read_channel": {
+        "args": [
+          "channel",
+          "cursor",
+          "limit",
+          "thread_ts"
+        ],
+        "required": [
+          "channel"
+        ]
+      },
+      "search_messages": {
+        "args": [
+          "limit",
+          "page",
+          "query",
+          "sort"
+        ],
+        "required": [
+          "query"
+        ]
+      },
+      "send_message": {
+        "args": [
+          "channel",
+          "text",
+          "thread_ts"
+        ],
+        "required": [
+          "channel",
+          "text"
+        ]
+      }
+    }
+  },
+  "smartsheet": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "host": {
+          "default": "api.smartsheet.com",
+          "enum": [
+            "api.smartsheet.com",
+            "api.smartsheet.eu",
+            "api.smartsheet.au"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "minLength": 20,
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_comment": {
+        "args": [
+          "row_id",
+          "sheet_id",
+          "text"
+        ],
+        "required": [
+          "row_id",
+          "sheet_id",
+          "text"
+        ]
+      },
+      "add_rows": {
+        "args": [
+          "rows",
+          "sheet_id"
+        ],
+        "required": [
+          "rows",
+          "sheet_id"
+        ]
+      },
+      "get_sheet": {
+        "args": [
+          "pageSize",
+          "sheet_id"
+        ],
+        "required": [
+          "sheet_id"
+        ]
+      },
+      "list_sheets": {
+        "args": [
+          "cursor",
+          "pageSize"
+        ],
+        "required": []
+      },
+      "search": {
+        "args": [
+          "query"
+        ],
+        "required": [
+          "query"
+        ]
+      },
+      "update_rows": {
+        "args": [
+          "rows",
+          "sheet_id"
+        ],
+        "required": [
+          "rows",
+          "sheet_id"
+        ]
+      }
+    }
+  },
+  "stripe": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "apiKey": {
+          "pattern": "^(sk|rk)_(live|test)_",
+          "type": "string"
+        }
+      },
+      "required": [
+        "apiKey"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "create_refund": {
+        "args": [
+          "amount",
+          "payment_intent",
+          "reason"
+        ],
+        "required": [
+          "payment_intent"
+        ]
+      },
+      "get_balance": {
+        "args": [],
+        "required": []
+      },
+      "list_subscriptions": {
+        "args": [
+          "customer",
+          "limit",
+          "status"
+        ],
+        "required": []
+      },
+      "search_customers": {
+        "args": [
+          "cursor",
+          "limit",
+          "query"
+        ],
+        "required": [
+          "query"
+        ]
+      },
+      "search_invoices": {
+        "args": [
+          "cursor",
+          "limit",
+          "query"
+        ],
+        "required": [
+          "query"
+        ]
+      },
+      "search_payments": {
+        "args": [
+          "cursor",
+          "limit",
+          "query"
+        ],
+        "required": [
+          "query"
+        ]
+      }
+    }
+  },
+  "telegram": {
+    "version": 2,
+    "config": {
+      "properties": {
+        "pacing": {
+          "properties": {
+            "maxGapMs": {
+              "maximum": 600000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "minGapMs": {
+              "maximum": 600000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "newContactsPerDay": {
+              "maximum": 500,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "perDay": {
+              "maximum": 20000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "perHour": {
+              "maximum": 3000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "perMinute": {
+              "maximum": 60,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "typing": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {},
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "end_conversation": {
+        "args": [
+          "chat"
+        ],
+        "required": [
+          "chat"
+        ]
+      },
+      "get_attachment": {
+        "args": [
+          "attachment",
+          "message"
+        ],
+        "required": [
+          "attachment",
+          "message"
+        ]
+      },
+      "list_chats": {
+        "args": [
+          "cursor",
+          "limit",
+          "query",
+          "unread_only"
+        ],
+        "required": []
+      },
+      "mark_read": {
+        "args": [
+          "chat"
+        ],
+        "required": [
+          "chat"
+        ]
+      },
+      "read_chat": {
+        "args": [
+          "before",
+          "chat",
+          "limit"
+        ],
+        "required": [
+          "chat"
+        ]
+      },
+      "search": {
+        "args": [
+          "chat",
+          "cursor",
+          "from",
+          "limit",
+          "query",
+          "since",
+          "until"
+        ],
+        "required": []
+      },
+      "send": {
+        "args": [
+          "chat",
+          "file_base64",
+          "file_id",
+          "file_kind",
+          "file_name",
+          "file_url",
+          "reply_to",
+          "text",
+          "to"
+        ],
+        "required": []
+      },
+      "start_conversation": {
+        "args": [
+          "chat",
+          "goal",
+          "hours",
+          "max_messages"
+        ],
+        "required": [
+          "chat",
+          "goal"
+        ]
+      },
+      "wait_for_reply": {
+        "args": [
+          "chat",
+          "cursor",
+          "timeout_seconds"
+        ],
+        "required": []
+      },
+      "whats_new": {
+        "args": [
+          "cursor",
+          "include_own",
+          "limit",
+          "since_hours"
+        ],
+        "required": []
+      }
+    }
+  },
+  "telegram_bot": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "bot": {
+          "default": "own",
+          "enum": [
+            "own",
+            "hub"
+          ],
+          "type": "string"
+        },
+        "botApiUrl": {
+          "default": "https://api.telegram.org",
+          "format": "uri",
+          "type": "string"
+        },
+        "pacing": {
+          "properties": {
+            "maxGapMs": {
+              "maximum": 600000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "minGapMs": {
+              "maximum": 600000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "newContactsPerDay": {
+              "maximum": 500,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "perDay": {
+              "maximum": 20000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "perHour": {
+              "maximum": 3000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "perMinute": {
+              "maximum": 60,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "typing": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "botToken": {
+          "pattern": "^\\d{5,}:[A-Za-z0-9_-]{30,}$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "end_conversation": {
+        "args": [
+          "chat"
+        ],
+        "required": [
+          "chat"
+        ]
+      },
+      "get_attachment": {
+        "args": [
+          "attachment",
+          "message"
+        ],
+        "required": [
+          "attachment",
+          "message"
+        ]
+      },
+      "list_chats": {
+        "args": [
+          "cursor",
+          "limit",
+          "query",
+          "unread_only"
+        ],
+        "required": []
+      },
+      "mark_read": {
+        "args": [
+          "chat"
+        ],
+        "required": [
+          "chat"
+        ]
+      },
+      "read_chat": {
+        "args": [
+          "before",
+          "chat",
+          "limit"
+        ],
+        "required": [
+          "chat"
+        ]
+      },
+      "search": {
+        "args": [
+          "chat",
+          "cursor",
+          "from",
+          "limit",
+          "query",
+          "since",
+          "until"
+        ],
+        "required": []
+      },
+      "send": {
+        "args": [
+          "chat",
+          "file_base64",
+          "file_id",
+          "file_kind",
+          "file_name",
+          "file_url",
+          "reply_to",
+          "text",
+          "to"
+        ],
+        "required": []
+      },
+      "start_conversation": {
+        "args": [
+          "chat",
+          "goal",
+          "hours",
+          "max_messages"
+        ],
+        "required": [
+          "chat",
+          "goal"
+        ]
+      },
+      "wait_for_reply": {
+        "args": [
+          "chat",
+          "cursor",
+          "timeout_seconds"
+        ],
+        "required": []
+      },
+      "whats_new": {
+        "args": [
+          "cursor",
+          "include_own",
+          "limit",
+          "since_hours"
+        ],
+        "required": []
+      }
+    }
+  },
+  "todoist": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "scopes": [
+      "data:delete",
+      "data:read_write"
+    ],
+    "actions": {
+      "add_task": {
+        "args": [
+          "content",
+          "description",
+          "due_date",
+          "due_datetime",
+          "due_lang",
+          "due_string",
+          "labels",
+          "priority",
+          "project_id"
+        ],
+        "required": [
+          "content"
+        ]
+      },
+      "complete_task": {
+        "args": [
+          "task_id"
+        ],
+        "required": [
+          "task_id"
+        ]
+      },
+      "delete_task": {
+        "args": [
+          "task_id"
+        ],
+        "required": [
+          "task_id"
+        ]
+      },
+      "find_tasks": {
+        "args": [
+          "cursor",
+          "lang",
+          "limit",
+          "query"
+        ],
+        "required": [
+          "query"
+        ]
+      },
+      "list_projects": {
+        "args": [
+          "cursor",
+          "limit"
+        ],
+        "required": []
+      },
+      "reopen_task": {
+        "args": [
+          "task_id"
+        ],
+        "required": [
+          "task_id"
+        ]
+      },
+      "update_task": {
+        "args": [
+          "content",
+          "description",
+          "due_date",
+          "due_datetime",
+          "due_lang",
+          "due_string",
+          "labels",
+          "priority",
+          "project_id",
+          "task_id"
+        ],
+        "required": [
+          "task_id"
+        ]
+      }
+    }
+  },
+  "toggl": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "minLength": 20,
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "current_timer": {
+        "args": [],
+        "required": []
+      },
+      "delete_time_entry": {
+        "args": [
+          "id",
+          "workspace_id"
+        ],
+        "required": [
+          "id",
+          "workspace_id"
+        ]
+      },
+      "list_projects": {
+        "args": [
+          "name",
+          "workspace_id"
+        ],
+        "required": [
+          "workspace_id"
+        ]
+      },
+      "list_time_entries": {
+        "args": [
+          "end_date",
+          "start_date"
+        ],
+        "required": [
+          "end_date",
+          "start_date"
+        ]
+      },
+      "log_time": {
+        "args": [
+          "billable",
+          "description",
+          "duration",
+          "project_id",
+          "start",
+          "tags",
+          "workspace_id"
+        ],
+        "required": [
+          "duration",
+          "start",
+          "workspace_id"
+        ]
+      },
+      "me": {
+        "args": [],
+        "required": []
+      },
+      "start_timer": {
+        "args": [
+          "billable",
+          "description",
+          "project_id",
+          "start",
+          "tags",
+          "workspace_id"
+        ],
+        "required": [
+          "start",
+          "workspace_id"
+        ]
+      },
+      "stop_timer": {
+        "args": [
+          "id",
+          "workspace_id"
+        ],
+        "required": [
+          "id",
+          "workspace_id"
+        ]
+      },
+      "update_time_entry": {
+        "args": [
+          "billable",
+          "description",
+          "id",
+          "project_id",
+          "start",
+          "stop",
+          "tags",
+          "workspace_id"
+        ],
+        "required": [
+          "id",
+          "workspace_id"
+        ]
+      }
+    }
+  },
+  "trello": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "apiKey": {
+          "pattern": "^[0-9a-fA-F]{32}$",
+          "type": "string"
+        },
+        "token": {
+          "minLength": 32,
+          "type": "string"
+        }
+      },
+      "required": [
+        "apiKey",
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_comment": {
+        "args": [
+          "card_id",
+          "text"
+        ],
+        "required": [
+          "card_id",
+          "text"
+        ]
+      },
+      "create_card": {
+        "args": [
+          "desc",
+          "due",
+          "list_id",
+          "name",
+          "pos"
+        ],
+        "required": [
+          "list_id",
+          "name"
+        ]
+      },
+      "delete_card": {
+        "args": [
+          "card_id"
+        ],
+        "required": [
+          "card_id"
+        ]
+      },
+      "get_card": {
+        "args": [
+          "card_id"
+        ],
+        "required": [
+          "card_id"
+        ]
+      },
+      "list_boards": {
+        "args": [],
+        "required": []
+      },
+      "list_cards": {
+        "args": [
+          "board_id"
+        ],
+        "required": [
+          "board_id"
+        ]
+      },
+      "list_comments": {
+        "args": [
+          "card_id"
+        ],
+        "required": [
+          "card_id"
+        ]
+      },
+      "list_lists": {
+        "args": [
+          "board_id"
+        ],
+        "required": [
+          "board_id"
+        ]
+      },
+      "search_cards": {
+        "args": [
+          "limit",
+          "query"
+        ],
+        "required": [
+          "query"
+        ]
+      },
+      "update_card": {
+        "args": [
+          "card_id",
+          "closed",
+          "desc",
+          "due",
+          "due_complete",
+          "list_id",
+          "name"
+        ],
+        "required": [
+          "card_id"
+        ]
+      }
+    }
+  },
+  "twilio": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "accountSid": {
+          "pattern": "^AC[0-9a-f]{32}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "accountSid"
+      ],
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "authToken": {
+          "minLength": 32,
+          "type": "string"
+        }
+      },
+      "required": [
+        "authToken"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "get_message": {
+        "args": [
+          "sid"
+        ],
+        "required": [
+          "sid"
+        ]
+      },
+      "list_calls": {
+        "args": [
+          "cursor",
+          "from",
+          "page_size",
+          "to"
+        ],
+        "required": []
+      },
+      "list_messages": {
+        "args": [
+          "cursor",
+          "date_sent",
+          "from",
+          "page_size",
+          "to"
+        ],
+        "required": []
+      },
+      "list_numbers": {
+        "args": [
+          "cursor",
+          "page_size"
+        ],
+        "required": []
+      },
+      "send_sms": {
+        "args": [
+          "body",
+          "from",
+          "to"
+        ],
+        "required": [
+          "body",
+          "from",
+          "to"
+        ]
+      }
+    }
+  },
+  "typeform": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "host": {
+          "default": "api.typeform.com",
+          "enum": [
+            "api.typeform.com",
+            "api.eu.typeform.com"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "minLength": 20,
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "delete_responses": {
+        "args": [
+          "form_id",
+          "tokens"
+        ],
+        "required": [
+          "form_id",
+          "tokens"
+        ]
+      },
+      "get_form": {
+        "args": [
+          "form_id"
+        ],
+        "required": [
+          "form_id"
+        ]
+      },
+      "list_forms": {
+        "args": [
+          "cursor",
+          "page_size",
+          "search"
+        ],
+        "required": []
+      },
+      "list_responses": {
+        "args": [
+          "before",
+          "form_id",
+          "page_size",
+          "query",
+          "since",
+          "until"
+        ],
+        "required": [
+          "form_id"
+        ]
+      }
+    }
+  },
+  "vercel": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "team_id": {
+          "pattern": "^team_[A-Za-z0-9]+$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "minLength": 20,
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "cancel_deployment": {
+        "args": [
+          "deployment_id"
+        ],
+        "required": [
+          "deployment_id"
+        ]
+      },
+      "get_build_logs": {
+        "args": [
+          "deployment_id",
+          "limit"
+        ],
+        "required": [
+          "deployment_id"
+        ]
+      },
+      "get_deployment": {
+        "args": [
+          "deployment_id"
+        ],
+        "required": [
+          "deployment_id"
+        ]
+      },
+      "list_deployments": {
+        "args": [
+          "cursor",
+          "limit",
+          "project_id",
+          "state",
+          "target"
+        ],
+        "required": []
+      },
+      "list_domains": {
+        "args": [
+          "cursor",
+          "limit"
+        ],
+        "required": []
+      },
+      "list_projects": {
+        "args": [
+          "cursor",
+          "limit",
+          "search"
+        ],
+        "required": []
+      },
+      "promote_deployment": {
+        "args": [
+          "deployment_id",
+          "project_id"
+        ],
+        "required": [
+          "deployment_id",
+          "project_id"
+        ]
+      }
+    }
+  },
+  "webflow": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "token": {
+          "minLength": 30,
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "create_item": {
+        "args": [
+          "collection_id",
+          "field_data"
+        ],
+        "required": [
+          "collection_id",
+          "field_data"
+        ]
+      },
+      "get_collection": {
+        "args": [
+          "collection_id"
+        ],
+        "required": [
+          "collection_id"
+        ]
+      },
+      "list_collections": {
+        "args": [
+          "site_id"
+        ],
+        "required": [
+          "site_id"
+        ]
+      },
+      "list_form_submissions": {
+        "args": [
+          "cursor",
+          "limit",
+          "site_id"
+        ],
+        "required": [
+          "site_id"
+        ]
+      },
+      "list_items": {
+        "args": [
+          "collection_id",
+          "cursor",
+          "limit"
+        ],
+        "required": [
+          "collection_id"
+        ]
+      },
+      "list_sites": {
+        "args": [],
+        "required": []
+      },
+      "publish_items": {
+        "args": [
+          "collection_id",
+          "item_ids"
+        ],
+        "required": [
+          "collection_id",
+          "item_ids"
+        ]
+      },
+      "update_item": {
+        "args": [
+          "collection_id",
+          "field_data",
+          "item_id"
+        ],
+        "required": [
+          "collection_id",
+          "field_data",
+          "item_id"
+        ]
+      }
+    }
+  },
+  "whatsapp": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "apiVersion": {
+          "default": "v23.0",
+          "pattern": "^v\\d+\\.\\d+$",
+          "type": "string"
+        },
+        "graphApiUrl": {
+          "default": "https://graph.facebook.com",
+          "format": "uri",
+          "type": "string"
+        },
+        "mode": {
+          "default": "cloud",
+          "enum": [
+            "cloud"
+          ],
+          "type": "string"
+        },
+        "pacing": {
+          "properties": {
+            "maxGapMs": {
+              "maximum": 600000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "minGapMs": {
+              "maximum": 600000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "newContactsPerDay": {
+              "maximum": 500,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "perDay": {
+              "maximum": 20000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "perHour": {
+              "maximum": 3000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "perMinute": {
+              "maximum": 60,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "typing": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "phoneNumberId": {
+          "pattern": "^\\d{5,25}$",
+          "type": "string"
+        },
+        "wabaId": {
+          "pattern": "^\\d{5,25}$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "accessToken": {
+          "minLength": 20,
+          "type": "string"
+        },
+        "appSecret": {
+          "pattern": "^[0-9a-f]{32}$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "end_conversation": {
+        "args": [
+          "chat"
+        ],
+        "required": [
+          "chat"
+        ]
+      },
+      "get_attachment": {
+        "args": [
+          "attachment",
+          "message"
+        ],
+        "required": [
+          "attachment",
+          "message"
+        ]
+      },
+      "list_chats": {
+        "args": [
+          "cursor",
+          "limit",
+          "query",
+          "unread_only"
+        ],
+        "required": []
+      },
+      "list_templates": {
+        "args": [
+          "query"
+        ],
+        "required": []
+      },
+      "mark_read": {
+        "args": [
+          "chat"
+        ],
+        "required": [
+          "chat"
+        ]
+      },
+      "read_chat": {
+        "args": [
+          "before",
+          "chat",
+          "limit"
+        ],
+        "required": [
+          "chat"
+        ]
+      },
+      "search": {
+        "args": [
+          "chat",
+          "cursor",
+          "from",
+          "limit",
+          "query",
+          "since",
+          "until"
+        ],
+        "required": []
+      },
+      "send": {
+        "args": [
+          "chat",
+          "file_base64",
+          "file_id",
+          "file_kind",
+          "file_name",
+          "file_url",
+          "reply_to",
+          "text",
+          "to"
+        ],
+        "required": []
+      },
+      "send_template": {
+        "args": [
+          "chat",
+          "language",
+          "template",
+          "to",
+          "variables"
+        ],
+        "required": [
+          "template"
+        ]
+      },
+      "start_conversation": {
+        "args": [
+          "chat",
+          "goal",
+          "hours",
+          "max_messages"
+        ],
+        "required": [
+          "chat",
+          "goal"
+        ]
+      },
+      "wait_for_reply": {
+        "args": [
+          "chat",
+          "cursor",
+          "timeout_seconds"
+        ],
+        "required": []
+      },
+      "whats_new": {
+        "args": [
+          "cursor",
+          "include_own",
+          "limit",
+          "since_hours"
+        ],
+        "required": []
+      }
+    }
+  },
+  "wordpress": {
+    "version": 1,
+    "config": {
+      "properties": {
+        "site": {
+          "pattern": "^[a-zA-Z0-9.-]+(:[0-9]+)?(\\/[\\w.~-]+)*$",
+          "type": "string"
+        },
+        "username": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "site",
+        "username"
+      ],
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "appPassword": {
+          "pattern": "^[A-Za-z0-9 ]{24,}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "appPassword"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "create_post": {
+        "args": [
+          "categories",
+          "content",
+          "excerpt",
+          "slug",
+          "status",
+          "tags",
+          "title"
+        ],
+        "required": [
+          "title"
+        ]
+      },
+      "get_post": {
+        "args": [
+          "post_id"
+        ],
+        "required": [
+          "post_id"
+        ]
+      },
+      "list_categories": {
+        "args": [
+          "cursor",
+          "per_page",
+          "search"
+        ],
+        "required": []
+      },
+      "list_comments": {
+        "args": [
+          "cursor",
+          "per_page",
+          "post",
+          "status"
+        ],
+        "required": []
+      },
+      "list_pages": {
+        "args": [
+          "cursor",
+          "per_page",
+          "search",
+          "status"
+        ],
+        "required": []
+      },
+      "list_posts": {
+        "args": [
+          "categories",
+          "cursor",
+          "per_page",
+          "search",
+          "status"
+        ],
+        "required": []
+      },
+      "moderate_comment": {
+        "args": [
+          "comment_id",
+          "status"
+        ],
+        "required": [
+          "comment_id",
+          "status"
+        ]
+      },
+      "publish_post": {
+        "args": [
+          "date",
+          "post_id"
+        ],
+        "required": [
+          "post_id"
+        ]
+      },
+      "update_post": {
+        "args": [
+          "categories",
+          "content",
+          "excerpt",
+          "post_id",
+          "slug",
+          "tags",
+          "title"
+        ],
+        "required": [
+          "post_id"
+        ]
+      }
+    }
+  },
+  "zendesk": {
+    "version": 2,
+    "config": {
+      "properties": {
+        "subdomain": {
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "subdomain"
+      ],
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "clientId": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "clientSecret": {
+          "minLength": 10,
+          "type": "string"
+        }
+      },
+      "required": [
+        "clientId",
+        "clientSecret"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "add_note": {
+        "args": [
+          "body",
+          "ticket_id"
+        ],
+        "required": [
+          "body",
+          "ticket_id"
+        ]
+      },
+      "get_ticket": {
+        "args": [
+          "ticket_id"
+        ],
+        "required": [
+          "ticket_id"
+        ]
+      },
+      "list_comments": {
+        "args": [
+          "cursor",
+          "ticket_id"
+        ],
+        "required": [
+          "ticket_id"
+        ]
+      },
+      "reply": {
+        "args": [
+          "body",
+          "status",
+          "ticket_id"
+        ],
+        "required": [
+          "body",
+          "ticket_id"
+        ]
+      },
+      "search_tickets": {
+        "args": [
+          "cursor",
+          "per_page",
+          "query"
+        ],
+        "required": [
+          "query"
+        ]
+      },
+      "search_users": {
+        "args": [
+          "query"
+        ],
+        "required": [
+          "query"
+        ]
+      },
+      "update_ticket": {
+        "args": [
+          "assignee_id",
+          "priority",
+          "status",
+          "tags",
+          "ticket_id",
+          "type"
+        ],
+        "required": [
+          "ticket_id"
+        ]
+      }
+    }
+  },
+  "zoom": {
+    "version": 1,
+    "config": {
+      "properties": {},
+      "type": "object"
+    },
+    "credentials": {
+      "properties": {
+        "accountId": {
+          "maxLength": 64,
+          "minLength": 10,
+          "type": "string"
+        },
+        "clientId": {
+          "maxLength": 64,
+          "minLength": 10,
+          "type": "string"
+        },
+        "clientSecret": {
+          "maxLength": 128,
+          "minLength": 10,
+          "type": "string"
+        }
+      },
+      "required": [
+        "accountId",
+        "clientId",
+        "clientSecret"
+      ],
+      "type": "object"
+    },
+    "scopes": [],
+    "actions": {
+      "cancel_meeting": {
+        "args": [
+          "meeting_id"
+        ],
+        "required": [
+          "meeting_id"
+        ]
+      },
+      "create_meeting": {
+        "args": [
+          "agenda",
+          "duration",
+          "start",
+          "timezone",
+          "topic",
+          "waiting_room"
+        ],
+        "required": [
+          "start",
+          "topic"
+        ]
+      },
+      "get_meeting": {
+        "args": [
+          "meeting_id"
+        ],
+        "required": [
+          "meeting_id"
+        ]
+      },
+      "list_meetings": {
+        "args": [
+          "cursor",
+          "from",
+          "limit",
+          "to",
+          "type"
+        ],
+        "required": []
+      },
+      "list_recordings": {
+        "args": [
+          "cursor",
+          "from",
+          "limit",
+          "to"
+        ],
+        "required": []
+      },
+      "update_meeting": {
+        "args": [
+          "agenda",
+          "duration",
+          "meeting_id",
+          "start",
+          "timezone",
+          "topic"
+        ],
+        "required": [
+          "meeting_id"
+        ]
+      }
+    }
+  }
+}
