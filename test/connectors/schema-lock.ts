@@ -170,7 +170,10 @@ function uncovered(id: string, steps: ConnectorMigration[], found: ReturnType<ty
   const scoped = new Set(steps.flatMap((s) => s.addedScopes ?? []));
   const missing = found.scopes.filter((s) => !scoped.has(s));
   if (missing.length)
-    out.push(`${id}: new OAuth scopes not in any step's \`addedScopes\`: ${missing.join(', ')}`);
+    // Counted, not named: scope values come from the OAuth setup, which code scanning treats as secret.
+    out.push(
+      `${id}: ${missing.length} new OAuth scope(s) of \`oauth.scopes\` not in any step's \`addedScopes\``,
+    );
   const moved = new Set(
     steps.flatMap((s) => [...Object.keys(s.renamedActions ?? {}), ...(s.removedActions ?? [])]),
   );
@@ -209,7 +212,7 @@ export function checkLock(lock: Lock, connectors: ConnectorDefinition[]): { prob
     if (now.version === locked.version) {
       const lines = [
         ...found.account,
-        ...found.scopes.map((s) => `new OAuth scope ${s}`),
+        ...(found.scopes.length ? [`${found.scopes.length} new OAuth scope(s) in \`oauth.scopes\``] : []),
         ...found.actions.map((a) => `action ${a} removed or renamed`),
         ...Object.entries(found.inputs).flatMap(([a, l]) => l.map((x) => `${a}: ${x}`)),
       ];
