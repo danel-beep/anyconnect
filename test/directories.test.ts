@@ -30,6 +30,7 @@ function account(connectorId: string, name: string): AccountRow {
     config: {},
     dataKeyEncrypted: null,
     credentialsEncrypted: null,
+    schemaVersion: null,
     enabled: true,
     status: 'active',
     statusMessage: null,

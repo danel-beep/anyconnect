@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, arrayOverlaps, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import type { StandingApprovalSpec } from '../connectors/sdk.js';
 import type { Principal } from '../core/principal.js';
 import type { Db } from '../db/client.js';
@@ -19,7 +19,8 @@ export const MAX_APPROVAL_USES = 500;
 export interface ApprovalTarget {
   connectorId: string;
   accountId: string;
-  action: string;
+  /** The action's names: its current one, then the older ones an approval may have been saved under. */
+  actions: string[];
   scope: string;
 }
 
@@ -200,7 +201,7 @@ export class StandingApprovals {
       eq(standingApprovals.connectorId, target.connectorId),
       eq(standingApprovals.accountId, target.accountId),
       eq(standingApprovals.scope, target.scope),
-      sql`${target.action} = any(${standingApprovals.actions})`,
+      arrayOverlaps(standingApprovals.actions, target.actions),
       isNull(standingApprovals.revokedAt),
       gt(standingApprovals.expiresAt, new Date()),
       lt(standingApprovals.uses, standingApprovals.maxUses),

@@ -1,11 +1,13 @@
 import { and, asc, eq, inArray, isNull, type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { currentActionNames, schemaVersion, upgradeAccount } from '../connectors/migrations.js';
 import type { ConnectorResolver } from '../connectors/registry.js';
 import {
   type AccountContext,
   type ConnectorDefinition,
   ConnectorError,
   type ConnectorLogger,
+  type StoredAccount,
   type TestResult,
 } from '../connectors/sdk.js';
 import type { Db, DbExecutor } from '../db/client.js';
@@ -423,6 +425,7 @@ export class AccountService {
             credentialsEncrypted: hasCredentials
               ? this.keys.encryptCredentials({ id }, key, credentials)
               : null,
+            schemaVersion: schemaVersion(connector),
             enabled: input.enabled ?? true,
             settings: {
               ...(disabledActions ? { disabledActions } : {}),
@@ -488,13 +491,28 @@ export class AccountService {
       }
       if (input.credentials !== undefined) {
         await this.prepareKeys(existing);
-        const current = existing.credentialsEncrypted
+        const saved = existing.credentialsEncrypted
           ? this.keys.decryptCredentials<Record<string, unknown>>(existing, existing.credentialsEncrypted)
           : {};
-        const merged = parseWith(connector.credentials, { ...current, ...input.credentials }, 'credentials');
+        // The new values are in the current shape; what they leave as it was is brought up to it
+        // first. Old values that cannot be carried over are dropped (the new ones replace them).
+        const upgraded = upgradeAccount(connector, existing.schemaVersion, {
+          config: patch.config ?? existing.config,
+          credentials: saved,
+        });
+        const current = upgraded.ok
+          ? upgraded.stored
+          : { config: patch.config ?? existing.config, credentials: {} };
+        const merged = parseWith(
+          connector.credentials,
+          { ...current.credentials, ...input.credentials },
+          'credentials',
+        );
+        patch.config = parseWith(connector.config, current.config, 'config');
         const { key, dataKeyEncrypted } = this.dataKeyFor(existing);
         patch.dataKeyEncrypted = dataKeyEncrypted;
         patch.credentialsEncrypted = this.keys.encryptCredentials(existing, key, merged);
+        patch.schemaVersion = schemaVersion(connector);
         // New credentials: give the account a fresh chance.
         patch.status = 'active';
         patch.statusMessage = null;
@@ -791,10 +809,65 @@ export class AccountService {
     names: string[] | undefined,
   ): string[] | undefined {
     if (!names) return undefined;
+    // Names saved before an update that renamed or removed an action count as the current ones.
+    names = currentActionNames(connector, names);
     const known = new Set(connector.actions.map((a) => a.name));
     const unknown = names.filter((n) => !known.has(n));
     if (unknown.length) throw badRequest(`Unknown actions for ${connector.name}: ${unknown.join(', ')}`);
     return [...new Set(names)];
+  }
+
+  /**
+   * An account saved in an older shape of its service, brought up to date (see
+   * `connectors/migrations.ts`) and saved so, unless it changed meanwhile (then the next read does
+   * it again). When it cannot be carried over, the account needs a new sign-in: the error marks it
+   * so wherever it is used, and says why to the AI and in the panel.
+   */
+  private async upgradeStored(
+    connector: ConnectorDefinition,
+    row: AccountRow,
+    stored: StoredAccount,
+    grantedScopes: readonly string[] | undefined,
+  ): Promise<StoredAccount> {
+    const upgraded = upgradeAccount(connector, row.schemaVersion, stored, grantedScopes);
+    const fresh = upgraded.ok
+      ? {
+          config: connector.config.safeParse(upgraded.stored.config),
+          credentials: connector.credentials.safeParse(upgraded.stored.credentials),
+        }
+      : undefined;
+    if (!upgraded.ok || !fresh?.config.success || !fresh.credentials.success) {
+      throw new ConnectorError(
+        'auth',
+        upgraded.ok
+          ? `${connector.name} changed how accounts connect and this account's saved settings no longer fit: connect it again`
+          : upgraded.reason,
+      );
+    }
+    const hasCredentials =
+      row.credentialsEncrypted !== null || Object.keys(upgraded.stored.credentials).length > 0;
+    const { key, dataKeyEncrypted } = this.dataKeyFor(row);
+    const credentialsEncrypted = hasCredentials
+      ? this.keys.encryptCredentials(row, key, fresh.credentials.data)
+      : null;
+    const saved = await this.db
+      .update(accounts)
+      .set({
+        config: fresh.config.data,
+        dataKeyEncrypted,
+        credentialsEncrypted,
+        schemaVersion: upgraded.version,
+        updatedAt: sql`${accounts.updatedAt}`,
+      })
+      .where(and(eq(accounts.id, row.id), eq(accounts.revision, row.revision), this.unchanged(row)))
+      .returning({ id: accounts.id });
+    if (saved.length) {
+      row.dataKeyEncrypted = dataKeyEncrypted;
+      row.credentialsEncrypted = credentialsEncrypted;
+      row.config = fresh.config.data;
+      row.schemaVersion = upgraded.version;
+    }
+    return { config: fresh.config.data, credentials: fresh.credentials.data };
   }
 
   /** Builds the context a connector receives for one account: decrypted credentials and helpers. */
@@ -803,9 +876,8 @@ export class AccountService {
     row: AccountRow,
     options: { signal: AbortSignal; logger: ConnectorLogger },
   ): Promise<AccountContext<unknown, unknown>> {
-    const config = parseWith(connector.config, row.config, `config of account "${row.name}"`);
     await this.prepareKeys(row);
-    let credentials: unknown = {};
+    let credentials: Record<string, unknown> = {};
     if (row.credentialsEncrypted) {
       try {
         credentials = this.keys.decryptCredentials(row, row.credentialsEncrypted);
@@ -818,6 +890,12 @@ export class AccountService {
         );
       }
     }
+    const oauth = await this.oauthAccess(connector, row, options.signal);
+    let stored: StoredAccount = { config: row.config, credentials };
+    if ((row.schemaVersion ?? 1) < schemaVersion(connector))
+      stored = await this.upgradeStored(connector, row, stored, oauth?.scopes);
+    const config = parseWith(connector.config, stored.config, `config of account "${row.name}"`);
+    credentials = stored.credentials;
     return {
       account: {
         id: row.id,
@@ -839,7 +917,7 @@ export class AccountService {
       },
       signal: options.signal,
       logger: options.logger,
-      oauth: await this.oauthAccess(connector, row, options.signal),
+      oauth,
       fetch: boundFetch(this.network.fetch, options.signal),
       network: { lookup: this.network.lookup, assertHostAllowed: this.network.assertHostAllowed },
       files: this.files?.forWorkspace(row.workspaceId),

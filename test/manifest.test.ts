@@ -183,6 +183,7 @@ describe('HTTP manifest connectors', () => {
           config: {},
           dataKeyEncrypted: null,
           credentialsEncrypted: null,
+          schemaVersion: null,
           enabled: true,
           status: 'active',
           statusMessage: null,

@@ -600,7 +600,7 @@ describe('messengers over official APIs (Telegram Bot API, WhatsApp Cloud API)',
         await hub.services.approvals.find(otherApp, {
           connectorId: 'telegram_bot',
           accountId: account.id,
-          action: 'send',
+          actions: ['send'],
           scope: chat.id,
         }),
       ).toBeUndefined();
@@ -611,7 +611,12 @@ describe('messengers over official APIs (Telegram Bot API, WhatsApp Cloud API)',
       const start = { chat: chat.id, goal: 'Ответить на вопрос о доставке' };
       // With "never ask" rules the conversation starts at once.
       expect(json(await call('telegram_bot_start_conversation', start)).status).toBe('started');
-      const target = { connectorId: 'telegram_bot', accountId: account.id, action: 'send', scope: chat.id };
+      const target = {
+        connectorId: 'telegram_bot',
+        accountId: account.id,
+        actions: ['send'],
+        scope: chat.id,
+      };
       expect(await hub.services.approvals.find(principal, target)).toMatchObject({
         usesLeft: 20,
         purpose: 'Ответить на вопрос о доставке',

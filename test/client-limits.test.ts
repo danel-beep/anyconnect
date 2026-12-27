@@ -24,6 +24,7 @@ function accountsFor(services: string[], perService: number): AccountRow[] {
       config: {},
       dataKeyEncrypted: null,
       credentialsEncrypted: null,
+      schemaVersion: null,
       enabled: true,
       status: 'active' as const,
       statusMessage: null,

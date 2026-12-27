@@ -316,7 +316,7 @@ export const SETUP_ACTIONS: ActionDefinition[] = [
       if (enabled !== true && !enable_tools?.length) return undefined;
       const row = await ctx.admin.accountFor(ctx.principal, account, { manage: true }).catch(() => undefined);
       if (!row) return undefined; // run() reports the unknown account
-      const disabled = new Set(row.settings.disabledActions ?? []);
+      const disabled = new Set(await ctx.admin.disabledActions(row));
       const back = (enable_tools ?? []).filter((name) => disabled.has(name));
       const ref = `${row.connectorId}:${row.name}`;
       if (enabled === true && !row.enabled) {

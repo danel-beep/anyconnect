@@ -82,6 +82,7 @@ function account(connectorId: string): AccountRow {
     description: null,
     config: {},
     credentialsEncrypted: null,
+    schemaVersion: null,
     dataKeyEncrypted: null,
     enabled: true,
     status: 'active',

@@ -460,6 +460,11 @@ export const accounts = pgTable(
     dataKeyEncrypted: text(),
     /** Secret credentials, encrypted with the account's data key (AAD = account id). */
     credentialsEncrypted: text(),
+    /**
+     * The connector's schema version `config` and the credentials were last saved in (see
+     * `connectors/migrations.ts`); null: saved before versioning, read as version 1.
+     */
+    schemaVersion: integer(),
     enabled: boolean().notNull().default(true),
     status: text().$type<'active' | 'error' | 'needs_reauth'>().notNull().default('active'),
     statusMessage: text(),

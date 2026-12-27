@@ -1,6 +1,6 @@
 import { defineManifestConnector } from '../manifest/compile.js';
 import type { CapabilityBinding, CapabilityOutput } from '../sdk.js';
-import { type ConnectorUi, withUi } from '../sdk.js';
+import { type ConnectorMigration, type ConnectorUi, withMigrations, withUi } from '../sdk.js';
 
 /**
  * Zendesk Support API through the customer's own OAuth client (client credentials grant). Zendesk
@@ -419,4 +419,18 @@ const ui: ConnectorUi = {
   },
 };
 
-export default withUi(manifest, ui);
+/** How accounts of earlier versions are carried over (see `ConnectorDefinition.migrations`). */
+export const migrations: ConnectorMigration[] = [
+  {
+    note: 'Nov 2026: Zendesk turned API tokens off; accounts connect with their own OAuth client',
+    account: (stored) =>
+      typeof stored.credentials.clientId === 'string'
+        ? stored
+        : {
+            reconnect:
+              'Zendesk no longer accepts API tokens: connect the account again with an OAuth client (Client ID and secret, see the setup guide)',
+          },
+  },
+];
+
+export default withMigrations(withUi(manifest, ui), migrations);

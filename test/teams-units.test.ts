@@ -168,6 +168,7 @@ function account(partial: Partial<AccountRow> & { name: string }): AccountRow {
     config: {},
     dataKeyEncrypted: null,
     credentialsEncrypted: null,
+    schemaVersion: null,
     enabled: true,
     status: 'active',
     statusMessage: null,

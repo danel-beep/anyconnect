@@ -1,6 +1,6 @@
 import { defineManifestConnector } from '../manifest/compile.js';
 import type { CapabilityBinding, CapabilityOutput } from '../sdk.js';
-import { type ConnectorUi, withUi } from '../sdk.js';
+import { type ConnectorMigration, type ConnectorUi, withMigrations, withUi } from '../sdk.js';
 
 /**
  * Pipedrive API v2 with a personal API token (sent in a header, not the URL). The v1 versions of
@@ -377,4 +377,21 @@ const ui: ConnectorUi = {
   },
 };
 
-export default withUi(manifest, ui);
+/** A single address or number of the v1 API as a v2 contact point list. */
+const contactPoints = (value: unknown) => (typeof value === 'string' && value ? [{ value }] : undefined);
+
+/** How saved calls of earlier versions are carried over (see `ConnectorDefinition.migrations`). */
+export const migrations: ConnectorMigration[] = [
+  {
+    note: 'Nov 2026: Pipedrive API v2; create_person takes lists of emails and phones',
+    inputs: {
+      create_person: ({ email, phone, ...input }) => ({
+        ...input,
+        ...(input.emails === undefined && contactPoints(email) ? { emails: contactPoints(email) } : {}),
+        ...(input.phones === undefined && contactPoints(phone) ? { phones: contactPoints(phone) } : {}),
+      }),
+    },
+  },
+];
+
+export default withMigrations(withUi(manifest, ui), migrations);

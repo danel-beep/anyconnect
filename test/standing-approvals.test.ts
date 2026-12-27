@@ -23,7 +23,12 @@ describe('standing approvals', () => {
   let chatgpt: Principal;
 
   const target = () => ({ connectorId: 'demo', accountId, grantedBy: 'pnd_1' });
-  const covered = (action = 'send') => ({ connectorId: 'demo', accountId, action, scope: 'chat:1' });
+  const covered = (action = 'send') => ({
+    connectorId: 'demo',
+    accountId,
+    actions: [action],
+    scope: 'chat:1',
+  });
   const spec = (extra: Record<string, unknown> = {}) => ({
     scope: 'chat:1',
     actions: ['send'],

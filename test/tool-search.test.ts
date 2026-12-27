@@ -26,6 +26,7 @@ function catalogFor(services: string[]) {
       config: {},
       dataKeyEncrypted: null,
       credentialsEncrypted: null,
+      schemaVersion: null,
       enabled: true,
       status: 'active' as const,
       statusMessage: null,

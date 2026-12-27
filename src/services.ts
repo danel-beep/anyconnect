@@ -14,6 +14,7 @@ import { NO_HUB_BOT, type TelegramHubBot } from './connectors/builtin/telegram-b
 import { describeFileArguments } from './connectors/file-input.js';
 import { type BuiltinDeps, createBuiltinRegistry } from './connectors/index.js';
 import type { MessagingPort } from './connectors/messaging.js';
+import { currentActionName } from './connectors/migrations.js';
 import type { ConnectorRegistry } from './connectors/registry.js';
 import { actionText, type ConnectorDefinition, connectorText } from './connectors/sdk.js';
 import { AccountAlerts } from './core/account-alerts.js';
@@ -561,7 +562,9 @@ export function createServices(
     return Promise.all(
       rows.map(async (row) => {
         const connector = await connectorOf(row);
-        const action = connector?.actions.find((a) => a.name === row.action);
+        // Held back before an update that renamed the action: shown under its current name.
+        const name = connector ? (currentActionName(connector, row.action) ?? row.action) : row.action;
+        const action = connector?.actions.find((a) => a.name === name);
         const named = account(row);
         return {
           service: connector ? connectorText(connector, locale).name : row.connectorId,

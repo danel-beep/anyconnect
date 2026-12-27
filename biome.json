@@ -5,6 +5,7 @@
     "includes": [
       "**",
       "!drizzle/meta",
+      "!test/connectors/schema-lock.json",
       "!**/*.md",
       "!server.json",
       "!glama.json",
