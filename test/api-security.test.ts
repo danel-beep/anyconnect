@@ -49,6 +49,50 @@ describe('REST API: security settings stay inside their workspace', () => {
     await hub?.close();
   });
 
+  it('stops accepting a personal token when it expires or is revoked', async () => {
+    const s = hub.services;
+    const { token, row } = await s.apiTokens.create({
+      workspaceId: mine.workspaceId,
+      userId: mine.userId,
+      name: 'expiring',
+      scopes: ['mcp', 'api'],
+      expiresInDays: 1,
+    });
+    const who = { token };
+    expect(row.expiresAt!.getTime() - Date.now()).toBeGreaterThan(86_000_000);
+    expect(row.tokenPrefix).toBe(`${token.slice(0, 11)}…`);
+    expect(row.shared).toBe(false);
+    expect((await api(who, '/security')).status).toBe(200);
+    await s.database.pool.query(
+      "UPDATE api_tokens SET expires_at = now() - interval '1 second' WHERE id = $1",
+      [row.id],
+    );
+    expect((await api(who, '/security')).status).toBe(401);
+    expect(await s.apiTokens.verify(token)).toBeUndefined();
+
+    const revoked = await s.apiTokens.create({
+      workspaceId: mine.workspaceId,
+      userId: mine.userId,
+      name: 'r',
+    });
+    expect(await s.apiTokens.verify(revoked.token)).toBeDefined();
+    await s.apiTokens.revoke(mine.workspaceId, revoked.row.id);
+    expect(await s.apiTokens.verify(revoked.token)).toBeUndefined();
+    await expect(s.apiTokens.revoke(theirs.workspaceId, row.id)).rejects.toThrow();
+  });
+
+  it('never gives a token bound to an access profile the management API', async () => {
+    await expect(
+      hub.services.apiTokens.create({
+        workspaceId: mine.workspaceId,
+        userId: mine.userId,
+        name: 'profile',
+        scopes: ['mcp', 'api'],
+        personaId: 'prs_any',
+      }),
+    ).rejects.toThrow(/only use MCP/);
+  });
+
   it('reads and changes the default policy of the caller’s workspace only', async () => {
     const before = await api(mine, '/security');
     expect(before.status).toBe(200);

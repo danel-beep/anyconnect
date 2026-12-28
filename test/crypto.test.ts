@@ -46,6 +46,12 @@ describe('known answers (stored data stays readable)', () => {
     );
   });
 
+  it('verifies passwords hashed by earlier releases', async () => {
+    const stored = 'scrypt$32768$8$1$V9vEzWy2WrGvDfu5s8Up1w$mAjoQxiPirTcSZnPGKtJAh82c_ktmxFmHbvnWS0kf3M';
+    expect(await verifyPassword('known answer', stored)).toBe(true);
+    expect(await verifyPassword('known answer!', stored)).toBe(false);
+  });
+
   it('hashes tokens and PKCE verifiers the same way', () => {
     expect(hashToken('mp_token')).toBe('49733ada6757d7b5a0fae7ceaee98fb092312a16e6045f684decc9eafb1be509');
     expect(sha256Base64Url('verifier')).toBe('iMnq5o6zALKXGivsnlom_0F5_WYda32GHkxlV7mq7hQ');
@@ -102,8 +108,12 @@ describe('SecretBox', () => {
     expect(parseKey(` ${bytes.toString('base64')}\n`)).toEqual(bytes);
     expect(parseKey(bytes.toString('base64url'))).toEqual(bytes);
     // 64 hex digits inside a longer string are a passphrase, not a hex key.
-    expect(parseKey(`${KAT_KEY}00`)).not.toEqual(bytes);
-    expect(parseKey(`x${KAT_KEY}`)).not.toEqual(bytes);
+    expect(parseKey(` ${KAT_KEY}\n`)).toEqual(bytes);
+    for (const passphrase of [`${KAT_KEY}00`, `x${KAT_KEY}`]) {
+      const key = parseKey(passphrase);
+      expect(key).toHaveLength(32);
+      expect(key).not.toEqual(bytes);
+    }
     // A passphrase needs 32 characters.
     expect(parseKey('p'.repeat(32))).toHaveLength(32);
     expect(() => parseKey('p'.repeat(31))).toThrow(/32 bytes/);

@@ -63,6 +63,8 @@ export const GROUPS = {
       'tenant-isolation.e2e',
       'teams-units',
       'teams.e2e',
+      'team-journey.e2e',
+      'e2e/token-refresh.e2e',
     ],
   },
 };
