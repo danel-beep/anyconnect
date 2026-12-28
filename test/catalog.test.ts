@@ -94,6 +94,54 @@ describe('tool catalog', () => {
     ]);
   });
 
+  it('lists only what the access rules allow, per action and per account', () => {
+    const work = account({ name: 'work' });
+    const home = account({ name: 'home' });
+    const locked = account({ name: 'locked' });
+    // home may only echo; locked may do nothing; work may do everything but fail.
+    const allow = (_c: unknown, action: { name: string }, acc?: AccountRow) =>
+      acc?.name === 'work' ? action.name !== 'fail' : acc?.name === 'home' && action.name === 'echo';
+    for (const mode of ['grouped', 'per_account'] as const) {
+      const catalog = buildCatalog({ connectors: [demo], accounts: [work, home, locked], allow, mode });
+      const targets = catalog.tools.flatMap((t) =>
+        t.target.kind === 'action' ? t.target.accounts.map((a) => `${t.target.action}@${a.name}`) : [],
+      );
+      expect(targets.sort()).toEqual(['account_info@work', 'echo@home', 'echo@work']);
+      // An account the caller may not use at all is not even named.
+      expect(catalog.services.flatMap((s) => s.accounts.map((a) => a.name)).sort()).toEqual(['home', 'work']);
+      expect(catalog.instructions).not.toContain('locked');
+    }
+  });
+
+  it('keeps setup tools the rules forbid out of the list', () => {
+    const setup = defineConnector({
+      id: 'manyplug',
+      name: 'Manyplug',
+      description: 'Setup',
+      version: '1',
+      actions: (action) => [
+        action({
+          name: 'list',
+          description: 'List',
+          input: z.object({}),
+          hints: { readOnly: true },
+          run: () => 1,
+        }),
+        action({
+          name: 'remove',
+          description: 'Remove',
+          input: z.object({}),
+          risk: 'dangerous',
+          run: () => 1,
+        }),
+      ],
+    });
+    const allow = (_c: unknown, action: { name: string }) => action.name !== 'remove';
+    const names = buildCatalog({ connectors: [demo], accounts: [], setup, allow }).tools.map((t) => t.name);
+    expect(names).toContain('manyplug_list');
+    expect(names).not.toContain('manyplug_remove');
+  });
+
   it('keeps tool names valid for every AI client', () => {
     const long = defineConnector({
       id: 'a_very_long_service_id_x',
@@ -146,6 +194,119 @@ describe('tool catalog', () => {
       destructiveHint: true,
     });
     expect(catalog.tools.find((t) => t.name === 'svc_read')!.annotations.destructiveHint).toBe(false);
+  });
+
+  it('never lets a hint make a dangerous action look harmless, and says when it reaches outside', () => {
+    const svc = defineConnector({
+      id: 'svc',
+      name: 'Svc',
+      description: 'x',
+      version: '1',
+      actions: (action) => [
+        action({
+          name: 'wipe',
+          description: 'Wipe',
+          input: z.object({}),
+          risk: 'dangerous',
+          hints: { destructive: false, openWorld: false },
+          run: () => 'ok',
+        }),
+        action({
+          name: 'note',
+          description: 'Note',
+          input: z.object({}),
+          risk: 'write',
+          hints: { destructive: false },
+          run: () => 'ok',
+        }),
+        action({ name: 'send', description: 'Send', input: z.object({}), risk: 'write', run: () => 'ok' }),
+      ],
+    });
+    const catalog = buildCatalog({
+      connectors: [svc],
+      accounts: [account({ name: 'a', connectorId: 'svc' })],
+    });
+    const hints = (name: string) => catalog.tools.find((t) => t.name === name)!.annotations;
+    expect(hints('svc_wipe')).toMatchObject({ destructiveHint: true, openWorldHint: false });
+    expect(hints('svc_note')).toMatchObject({ destructiveHint: false, openWorldHint: true });
+    // A declared write without hints is not assumed destructive (only an undeclared risk is).
+    expect(hints('svc_send')).toMatchObject({ destructiveHint: false, openWorldHint: true });
+  });
+
+  it('offers "mine" in a team only when it picks some but not all accounts', () => {
+    const svc = defineConnector({
+      id: 'svc',
+      name: 'Svc',
+      description: 'x',
+      version: '1',
+      actions: (action) => [
+        action({
+          name: 'read',
+          description: 'Read',
+          input: z.object({}),
+          hints: { readOnly: true },
+          run: () => 1,
+        }),
+        action({ name: 'send', description: 'Send', input: z.object({}), risk: 'write', run: () => 1 }),
+      ],
+    });
+    const accounts = ['me1', 'me2', 'ann'].map((name) => account({ name, connectorId: 'svc' }));
+    const enums = (owners: Record<string, { kind: 'self' } | { kind: 'team' }>) => {
+      const catalog = buildCatalog({
+        connectors: [svc],
+        accounts,
+        team: { name: 'T', member: 'Me', owners },
+      });
+      const enumOf = (name: string) =>
+        (
+          catalog.tools.find((t) => t.name === name)!.inputSchema.properties as Record<
+            string,
+            { enum: string[] }
+          >
+        ).account!.enum;
+      return {
+        read: enumOf('svc_read'),
+        send: enumOf('svc_send'),
+        required: catalog.tools.find((t) => t.name === 'svc_send')!.inputSchema.required,
+      };
+    };
+    const self = { kind: 'self' } as const;
+    const team = { kind: 'team' } as const;
+    // Two own accounts: "mine" reads both, but cannot pick one account to send from.
+    expect(enums({ acc_me1: self, acc_me2: self, acc_ann: team })).toMatchObject({
+      read: ['me1', 'me2', 'ann', 'all', 'mine'],
+      send: ['me1', 'me2', 'ann'],
+      required: ['account'],
+    });
+    // One own account: "mine" names it for sending too.
+    expect(enums({ acc_me1: self, acc_me2: team, acc_ann: team })).toMatchObject({
+      read: ['me1', 'me2', 'ann', 'all', 'mine'],
+      send: ['me1', 'me2', 'ann', 'mine'],
+    });
+    // All or none of them own: "mine" would say nothing new.
+    expect(enums({ acc_me1: self, acc_me2: self, acc_ann: self }).read).toEqual(['me1', 'me2', 'ann', 'all']);
+    expect(enums({ acc_me1: team, acc_me2: team, acc_ann: team }).send).toEqual(['me1', 'me2', 'ann']);
+  });
+
+  it('lists account names as choices up to 40, and as free text beyond', () => {
+    const svc = defineConnector({
+      id: 'svc',
+      name: 'Svc',
+      description: 'x',
+      version: '1',
+      actions: (action) => [
+        action({ name: 'send', description: 'Send', input: z.object({}), risk: 'write', run: () => 1 }),
+      ],
+    });
+    const accountEnum = (count: number) => {
+      const accounts = Array.from({ length: count }, (_, i) =>
+        account({ name: `a${i}`, connectorId: 'svc' }),
+      );
+      const tool = buildCatalog({ connectors: [svc], accounts }).tools.find((t) => t.name === 'svc_send')!;
+      return (tool.inputSchema.properties as Record<string, { enum?: string[] }>).account!.enum;
+    };
+    expect(accountEnum(40)).toHaveLength(40);
+    expect(accountEnum(41)).toBeUndefined();
   });
 });
 

@@ -8,3 +8,5 @@ coverage/
 .DS_Store
 .claude/worktrees/
 visual-failures/
+reports/
+.stryker-tmp/
