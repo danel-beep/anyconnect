@@ -55,6 +55,25 @@ describe('who may use which account in a team', () => {
     expect(access.manages.has('acc_ann')).toBe(false);
   });
 
+  it('never opens an account shared with another member', () => {
+    const shares = [
+      { accountId: 'acc_ann', userId: 'usr_cy', access: 'full' as const },
+      { accountId: 'acc_cy', userId: null, access: 'full' as const },
+      { accountId: 'acc_cy', userId: 'usr_bob', access: 'read' as const },
+    ];
+    const access = memberAccess({ accounts, shares, viewer: bob, names });
+    expect(access.access).toEqual({ acc_bob: 'full', acc_cy: 'full', acc_team: 'full' });
+    expect(
+      memberAccess({ accounts, shares, viewer: { ...bob, userId: 'usr_cy' }, names }).access.acc_ann,
+    ).toBe('full');
+  });
+
+  it('lets team admins manage the team’s accounts, like the owner', () => {
+    const admin = { kind: 'member' as const, userId: 'usr_cy', role: 'admin' as const };
+    const access = memberAccess({ accounts, shares: [], viewer: admin, names });
+    expect([...access.manages].sort()).toEqual(['acc_cy', 'acc_team']);
+  });
+
   it('gives the shared connection the team’s accounts and whole-team shares only', () => {
     const shares = [
       { accountId: 'acc_ann', userId: null, access: 'read' as const },
@@ -72,6 +91,11 @@ describe('who may use which account in a team', () => {
     expect(memberHandle({ name: 'Аня', email: 'c@x.io' }, new Set())).toBe('anya');
     expect(memberHandle({ name: 'All', email: 'd@x.io' }, new Set())).toBe('all2');
     expect(memberHandle({ name: '★', email: '★@x.io' }, new Set())).toBe('member');
+    expect(memberHandle({ name: 'Ann', email: 'a@x.io' }, new Set(['ann', 'ann2']))).toBe('ann3');
+    expect(memberHandle({ name: '  Ann \t Lee', email: 'a@x.io' }, new Set())).toBe('ann');
+    expect(memberHandle({ name: 'Bartholomew-Maximilian-Fitzgerald', email: 'a@x.io' }, new Set())).toBe(
+      'bartholomewmaximilia',
+    );
   });
 });
 

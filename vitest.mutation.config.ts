@@ -6,13 +6,17 @@ import base from './vitest.config.js';
  * Vitest as Stryker runs it (`npm run test:mutation`, see stryker.config.mjs and docs/TESTING.md,
  * «Мутационное тестирование»). Stryker starts several test runners at once, each a Vitest of its
  * own with workers numbered from 1: without this they would all reset `manyplug_test_w1`. Each
- * runner gets its own family of databases (`manyplug_test_m2_w1`…) next to `TEST_DATABASE_URL`.
+ * runner of each group gets its own family of databases (`manyplug_test_security_m2_w1`…) next to
+ * `TEST_DATABASE_URL`, so `npm test` and runs of other groups can go on at the same time.
  */
 const runner = process.env.STRYKER_MUTATOR_WORKER;
 if (runner !== undefined) {
   const current = process.env.TEST_DATABASE_URL ?? DEFAULT_TEST_DATABASE_URL;
   if (!/_m\d+$/.test(new URL(current).pathname)) {
-    process.env.TEST_DATABASE_URL = siblingDatabaseUrl(current, `m${runner}`);
+    process.env.TEST_DATABASE_URL = siblingDatabaseUrl(
+      current,
+      `${process.env.MUTATION_RUN ?? 'all'}_m${runner}`,
+    );
   }
 }
 

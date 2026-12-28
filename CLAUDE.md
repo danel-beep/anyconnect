@@ -47,6 +47,10 @@ develop further. In practice:
 - `npm run load:mcp -- <url of a scratch db>` — hundreds of AI apps on /mcp at once (OAuth, fake
   internet): p50/p99, Postgres pool, memory; `test/perf/mcp-load.test.ts` is its small guard
   (docs/TESTING.md, «Нагрузка на MCP»)
+- `npm run test:mutation` — mutation testing (Stryker) of the security modules, by group
+  (`MUTATION_GROUP=crypto|executor|catalog|security|tokens`); not in CI, report in `reports/mutation/`.
+  A new module that decides access or keeps secrets goes into a group in `stryker.config.mjs`
+  (docs/TESTING.md, «Мутационное тестирование»)
 - `npm run cli -- help` — admin CLI
 
 ## Working on a token budget

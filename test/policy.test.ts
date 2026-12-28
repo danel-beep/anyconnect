@@ -108,6 +108,64 @@ describe('access policy', () => {
     expect(evaluatePolicy(rules, claude, telegram, 'write').allowed).toBe(true);
   });
 
+  it('lets the rule naming more of the caller win within one scope', () => {
+    const persona = { id: 'prs_work', accountIds: ['acc_work'], maxAccess: 'full' as const };
+    const rules = [
+      rule({ accountId: 'acc_work', access: 'none' }),
+      rule({ aiClientId: 'app_chatgpt', accountId: 'acc_work', access: 'write' }),
+      rule({ aiClientId: 'app_chatgpt', personaId: 'prs_work', accountId: 'acc_work', access: 'read' }),
+    ];
+    // Account + app beats account alone; account + app + persona beats account + app.
+    expect(evaluatePolicy(rules, chatgpt, gmailWork, 'write').access).toBe('write');
+    expect(evaluatePolicy(rules, { ...chatgpt, persona }, gmailWork, 'write').access).toBe('read');
+    expect(evaluatePolicy(rules, claude, gmailWork, 'read')).toMatchObject({
+      allowed: false,
+      reason: 'access',
+    });
+  });
+
+  it('takes each field from the most specific rule that sets it', () => {
+    // The account rule sets only confirmation: access still comes from the wider rule.
+    const rules = [rule({ access: 'read' }), rule({ accountId: 'acc_work', confirm: 'always' })];
+    expect(evaluatePolicy(rules, claude, gmailWork, 'read')).toMatchObject({
+      access: 'read',
+      confirm: true,
+      allowed: true,
+    });
+    expect(evaluatePolicy(rules, claude, gmailWork, 'write').allowed).toBe(false);
+  });
+
+  it('breaks ties toward less access, more asking and a longer undo window, keeping the first of equals', () => {
+    const [full, read] = [
+      rule({ connectorId: 'gmail', access: 'full' }),
+      rule({ connectorId: 'gmail', access: 'read' }),
+    ];
+    const [never, always] = [
+      rule({ connectorId: 'gmail', confirm: 'never' }),
+      rule({ connectorId: 'gmail', confirm: 'always' }),
+    ];
+    const [short, long] = [
+      rule({ connectorId: 'gmail', undoWindowSeconds: 5 }),
+      rule({ connectorId: 'gmail', undoWindowSeconds: 60 }),
+    ];
+    const decision = evaluatePolicy([full, read, never, always, short, long], claude, gmailWork, 'read');
+    expect(decision).toMatchObject({ access: 'read', confirm: true });
+    expect(decision.ruleIds).toEqual([read.id, always.id, long.id]);
+    expect(evaluatePolicy([long, short], claude, gmailWork, 'write').undoWindowSeconds).toBe(60);
+    const twin = rule({ connectorId: 'gmail', access: 'read' });
+    expect(evaluatePolicy([read, twin], claude, gmailWork, 'read').ruleIds).toEqual([read.id]);
+  });
+
+  it('keeps a persona away from the hub’s setup tools', () => {
+    const persona = { id: 'prs_work', accountIds: ['acc_work'], maxAccess: 'full' as const };
+    expect(
+      evaluatePolicy([], { ...claude, persona }, { connectorId: 'manyplug', accountId: null }, 'read'),
+    ).toMatchObject({ allowed: false, reason: 'persona', ruleIds: [] });
+    expect(evaluatePolicy([], claude, { connectorId: 'manyplug', accountId: null }, 'read').allowed).toBe(
+      true,
+    );
+  });
+
   it('never needs confirmation for something that is not allowed', () => {
     const rules = [rule({ access: 'read', confirm: 'always' })];
     expect(evaluatePolicy(rules, claude, gmailWork, 'write')).toMatchObject({
@@ -153,6 +211,91 @@ describe('rule changes and what they loosen', () => {
     expect(cleared.rules).toEqual([]);
     const defaults = applyRuleChange(empty, { kind: 'defaults', confirm: 'never', undoWindowSeconds: 30 });
     expect(defaults.settings).toEqual({ defaultConfirm: 'never', undoWindowSeconds: 30 });
+  });
+
+  it('never touches rules at another place: other app, account, persona or service', () => {
+    const others = [
+      rule({ aiClientId: 'app_chatgpt', access: 'read' }),
+      rule({ accountId: 'acc_work', access: 'read' }),
+      rule({ aiClientId: 'app_claude', accountId: 'acc_work', access: 'read' }),
+      rule({ aiClientId: 'app_chatgpt', accountId: 'acc_work', personaId: 'prs_1', access: 'read' }),
+      rule({ aiClientId: 'app_chatgpt', accountId: 'acc_work', connectorId: 'gmail', access: 'read' }),
+    ];
+    const state: PolicyState = { rules: others, settings: { undoWindowSeconds: 9 } };
+    const after = applyRuleChange(state, {
+      kind: 'rule',
+      aiClientId: 'app_chatgpt',
+      accountId: 'acc_work',
+      access: 'none',
+    });
+    expect(after.rules.slice(0, others.length)).toEqual(others);
+    expect(after.rules.at(-1)).toEqual({
+      id: 'new',
+      aiClientId: 'app_chatgpt',
+      personaId: null,
+      connectorId: null,
+      accountId: 'acc_work',
+      access: 'none',
+      confirm: null,
+      undoWindowSeconds: null,
+    });
+    expect(after.settings).toBe(state.settings);
+    // Editing it again keeps its id and its other values.
+    const saved = { ...after.rules.at(-1)!, id: 'rul_saved', undoWindowSeconds: 30 };
+    const again = applyRuleChange(
+      { rules: [...others, saved], settings: {} },
+      {
+        kind: 'rule',
+        aiClientId: 'app_chatgpt',
+        accountId: 'acc_work',
+        confirm: 'always',
+      },
+    );
+    expect(again.rules.at(-1)).toMatchObject({
+      id: 'rul_saved',
+      access: 'none',
+      confirm: 'always',
+      undoWindowSeconds: 30,
+    });
+    // A rule that still has an undo window is kept when access and confirmation are cleared.
+    const kept = applyRuleChange(
+      { rules: [saved], settings: {} },
+      {
+        kind: 'rule',
+        aiClientId: 'app_chatgpt',
+        accountId: 'acc_work',
+        access: null,
+      },
+    );
+    expect(kept.rules).toEqual([{ ...saved, access: null }]);
+  });
+
+  it('changes only the defaults named, and keeps the others', () => {
+    const state: PolicyState = {
+      rules: [],
+      settings: { defaultAccess: 'read', defaultConfirm: 'write', undoWindowSeconds: 9, confirmIn: 'chat' },
+    };
+    expect(applyRuleChange(state, { kind: 'defaults', access: 'full' }).settings).toEqual({
+      ...state.settings,
+      defaultAccess: 'full',
+    });
+    expect(applyRuleChange(state, { kind: 'defaults', confirmIn: 'link' }).settings).toEqual({
+      ...state.settings,
+      confirmIn: 'link',
+    });
+    expect(state.settings.defaultAccess).toBe('read');
+  });
+
+  it('does not call a lost access or a page link for an action that never asked a loosening', () => {
+    // Access goes away while the undo window shrinks: nothing is looser.
+    const before: PolicyState = { rules: [], settings: { undoWindowSeconds: 30 } };
+    const after: PolicyState = { rules: [], settings: { defaultAccess: 'none', undoWindowSeconds: 0 } };
+    expect(loosenings(before, after, universe)).toEqual([]);
+    // Asking moves to the chat while a rule stops asking first: that is "confirm", not "confirm_in".
+    const asks: PolicyState = { rules: [], settings: { defaultConfirm: 'write' } };
+    const chat: PolicyState = { rules: [], settings: { defaultConfirm: 'dangerous', confirmIn: 'chat' } };
+    const kinds = loosenings(asks, chat, universe).map((l) => `${l.risk}:${l.change}`);
+    expect(new Set(kinds)).toEqual(new Set(['write:confirm', 'dangerous:confirm_in']));
   });
 
   it('finds nothing to confirm when a change only tightens', () => {

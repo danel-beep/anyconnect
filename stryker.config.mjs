@@ -35,6 +35,7 @@ export const GROUPS = {
     ],
     tests: [
       'policy',
+      'security-stages',
       'teams-units',
       'untrusted',
       'confirm-preview',
@@ -43,6 +44,8 @@ export const GROUPS = {
       'confirm-outcomes.e2e',
       'hub-executor.e2e',
       'exposure.e2e',
+      'oauth-client-compat',
+      'api',
     ],
   },
   tokens: {
@@ -69,7 +72,9 @@ if (group !== undefined && !(group in GROUPS)) {
   throw new Error(`MUTATION_GROUP must be one of: ${Object.keys(GROUPS).join(', ')}`);
 }
 const chosen = group ? [GROUPS[group]] : Object.values(GROUPS);
-// Read by vitest.mutation.config.ts in every test runner Stryker starts (they inherit the env).
+// Read by vitest.mutation.config.ts in every test runner Stryker starts (they inherit the env): the
+// tests to run, and the name its databases carry, so runs of different groups can go side by side.
+process.env.MUTATION_RUN = group ?? 'all';
 process.env.MUTATION_TESTS = JSON.stringify(chosen.flatMap((g) => g.tests.map((t) => `test/${t}.test.ts`)));
 
 /** @type {import('@stryker-mutator/api/core').PartialStrykerOptions} */
