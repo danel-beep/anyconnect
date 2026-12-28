@@ -143,13 +143,18 @@ function memoryPending() {
     requestConfirmation: vi.fn(async (input: PendingCallInput) => create(input, 'awaiting_confirmation')),
     schedule: vi.fn(async (input: PendingCallInput) => create(input, 'scheduled')),
     get: async (id: string) => rows.get(id),
-    findRepeat: async (p: Principal, toolName: string, accountId: string | null, args: unknown) =>
+    findRepeat: async (
+      p: Principal,
+      toolName: string,
+      accountId: string | null,
+      args: Record<string, unknown>,
+    ) =>
       [...rows.values()].find(
         (r) => !r.consumed && r.owner === key(p) && r.argsHash === hashOf({ toolName, accountId, args }),
       ),
     decide: vi.fn(async (id: string, approve: boolean) => {
       const row = rows.get(id)!;
-      row.status = approve ? (row.undoWindowSeconds > 0 ? 'scheduled' : 'approved') : 'denied';
+      row.status = approve ? (row.undoWindowSeconds > 0 ? 'scheduled' : 'running') : 'denied';
       return row;
     }),
     approveAndClaim: vi.fn(async (id: string) => {
@@ -473,7 +478,7 @@ describe('approvals stage', () => {
         description: 'Start a conversation',
         input: z.object({ chat: z.string() }),
         risk: 'write',
-        grants: (input) => ({ scope: String(input.chat), minutes: 60 }),
+        grants: (input) => ({ actions: ['start'], scope: String(input.chat), minutes: 60, maxUses: 5 }),
         run: () => 1,
       }),
     ],
@@ -508,7 +513,7 @@ describe('approvals stage', () => {
     expect(grant).toHaveBeenCalledWith(
       owner,
       { connectorId: 'svc', accountId: 'acc_1', grantedBy: 'svc_send' },
-      { scope: 'c1', minutes: 60 },
+      { actions: ['start'], scope: 'c1', minutes: 60, maxUses: 5 },
     );
     expect(invoked.audit.approval).toBe('apv_1');
   });

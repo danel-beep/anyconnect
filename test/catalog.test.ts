@@ -103,8 +103,8 @@ describe('tool catalog', () => {
       acc?.name === 'work' ? action.name !== 'fail' : acc?.name === 'home' && action.name === 'echo';
     for (const mode of ['grouped', 'per_account'] as const) {
       const catalog = buildCatalog({ connectors: [demo], accounts: [work, home, locked], allow, mode });
-      const targets = catalog.tools.flatMap((t) =>
-        t.target.kind === 'action' ? t.target.accounts.map((a) => `${t.target.action}@${a.name}`) : [],
+      const targets = catalog.tools.flatMap(({ target }) =>
+        target.kind === 'action' ? target.accounts.map((a) => `${target.action}@${a.name}`) : [],
       );
       expect(targets.sort()).toEqual(['account_info@work', 'echo@home', 'echo@work']);
       // An account the caller may not use at all is not even named.

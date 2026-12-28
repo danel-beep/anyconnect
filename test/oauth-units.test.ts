@@ -32,7 +32,9 @@ describe('redirect URIs', () => {
     expect(redirectUriMatches(registered, 'http://localhost:51234/other')).toBe(false);
     expect(redirectUriMatches(registered, 'https://claude.ai/api/mcp/auth_callback?x=1')).toBe(false);
     expect(redirectUriMatches(registered, 'http://localhost:51234/callback?next=/admin')).toBe(false);
-    expect(redirectUriMatches(['http://localhost/callback?a=1'], 'http://localhost:9/callback?a=1')).toBe(true);
+    expect(redirectUriMatches(['http://localhost/callback?a=1'], 'http://localhost:9/callback?a=1')).toBe(
+      true,
+    );
     expect(isLoopbackRedirect('http://[::1]:8080/cb')).toBe(true);
   });
 
