@@ -5,8 +5,13 @@ import type { Principal } from '../src/core/principal.js';
 import { buildCatalog } from '../src/hub/catalog.js';
 import type { CallContext } from '../src/hub/executor.js';
 import { dataResult, type ExecResult, resultText } from '../src/hub/result.js';
-import { MacKeys } from '../src/lib/crypto.js';
-import type { PendingCallInput, PendingCallRow } from '../src/security/pending-calls.js';
+import { MacKeys, SecretBox } from '../src/lib/crypto.js';
+import {
+  argumentsHash,
+  type PendingCallInput,
+  type PendingCallRow,
+  PendingCallService,
+} from '../src/security/pending-calls.js';
 import type { PolicyRule } from '../src/security/policy.js';
 import { CallerPolicy, type PolicyService } from '../src/security/policy-service.js';
 import { approvalsStage, confirmStage, policyStage } from '../src/security/stages.js';
@@ -353,6 +358,23 @@ describe('confirm stage', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
+  it('spends a standing approval only on a call that would otherwise ask, and never on the floor', async () => {
+    const use = vi.fn(async () => ({ id: 'apv_1' }));
+    const next = vi.fn(ran);
+    // The rules do not ask: nothing to stand in for.
+    await setup({ approvals: { use } }).stage(call('reply'), next);
+    expect(next).toHaveBeenCalledOnce();
+    // The risk check says this call must be confirmed: an approval does not cover it.
+    const floor = setup({ rules: askRules, approvals: { use } });
+    await floor.stage(call('reply', { mustConfirm: true }), next);
+    expect(next).toHaveBeenCalledOnce();
+    expect(use).not.toHaveBeenCalled();
+    // The hub’s setup tools have no account to approve a series on.
+    const setupCall = call('reply', { scope: 'workspace', account: undefined });
+    await setup({ rules: askRules, approvals: { use } }).stage(setupCall, next);
+    expect(use).not.toHaveBeenCalled();
+  });
+
   it('lets a trigger the user approved act without the rules’ question, but not without the floor', async () => {
     const { stage } = setup({ rules: askRules });
     expect(await stage(call('send', { ruleApproved: true }), ran)).toMatchObject({ data: { sent: true } });
@@ -380,6 +402,35 @@ describe('confirm stage', () => {
     expect(next).not.toHaveBeenCalled();
     expect(await stage(call('send'), next)).toMatchObject({ data: { sent: true } });
     expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('does not run a chat-confirmed call repeated by a caller who may not confirm in the chat', async () => {
+    const { stage } = setup({ rules: askRules, settings: { confirmIn: 'chat' } });
+    const next = vi.fn(ran);
+    await stage(call('send'), next);
+    await stage(call('send', { principal: { ...owner, kind: 'automation' } }), next);
+    await stage(call('send', { principal: { ...owner, shared: true } }), next);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('asks the chat form again only for a call that was asked there', async () => {
+    const { stage } = setup({ rules: askRules });
+    await stage(call('send'), ran);
+    // Held for the web page: a client that can ask now still gets the link, not a form.
+    const again = await stage(call('send', { interaction: ask }), ran);
+    expect(again.question).toBeUndefined();
+    expect(again.structuredContent).toMatchObject({ confirmation: { confirm_in: 'link' } });
+    const viaForm = setup({ rules: askRules });
+    await viaForm.stage(call('send', { interaction: ask }), ran);
+    const unit = call('send', { interaction: ask });
+    expect((await viaForm.stage(unit, ran)).question).toBeDefined();
+    expect(unit.audit.repeat).toBe(true);
+    // The shared connection is never asked through the form.
+    const shared = await viaForm.stage(
+      call('send', { interaction: ask, principal: { ...owner, shared: true } }),
+      ran,
+    );
+    expect(shared.question).toBeUndefined();
   });
 
   it('does not run a call held for the web page when the AI repeats it', async () => {
@@ -460,5 +511,60 @@ describe('approvals stage', () => {
       { scope: 'c1', minutes: 60 },
     );
     expect(invoked.audit.approval).toBe('apv_1');
+  });
+});
+
+describe('whose a held-back call is', () => {
+  const service = new PendingCallService({} as never, new SecretBox(undefined), {
+    confirmationTtlMs: 60_000,
+  });
+  const row = (principal: Partial<Principal>, workspaceId = 'wsp_1') =>
+    ({
+      workspaceId,
+      principal: { kind: 'oauth', userId: 'usr_1', scopes: [], ...principal },
+    }) as PendingCallRow;
+  const me: Principal = { ...owner, aiClientId: 'app_claude' };
+
+  it('belongs only to the same person, through the same AI app', () => {
+    const mine = row({ aiClientId: 'app_claude', credentialId: 'grt_old' });
+    // Another grant of the same app (reconnected) still sees it; the person’s browser too.
+    expect(service.belongsTo(mine, me)).toBe(true);
+    expect(service.belongsTo(mine, { ...me, kind: 'session', aiClientId: undefined })).toBe(true);
+    expect(service.belongsTo(mine, { ...me, aiClientId: 'app_chatgpt' })).toBe(false);
+    expect(service.belongsTo(mine, { ...me, aiClientId: undefined })).toBe(false);
+    expect(service.belongsTo(row({ credentialId: 'grt_1' }), me)).toBe(false);
+    // Another person in the same workspace (a team), or the same ids in another workspace: never.
+    expect(service.belongsTo(mine, { ...me, userId: 'usr_2' })).toBe(false);
+    expect(service.belongsTo(mine, { ...me, kind: 'session', userId: 'usr_2' })).toBe(false);
+    expect(service.belongsTo(row({ aiClientId: 'app_claude' }, 'wsp_2'), me)).toBe(false);
+    expect(service.belongsTo(row({ aiClientId: 'app_claude' }, 'wsp_2'), { ...me, kind: 'session' })).toBe(
+      false,
+    );
+  });
+
+  it('without an AI app, belongs to the same token only', () => {
+    const token: Principal = { ...owner, kind: 'api_token', credentialId: 'tok_1' };
+    expect(service.belongsTo(row({ kind: 'api_token', credentialId: 'tok_1' }), token)).toBe(true);
+    expect(service.belongsTo(row({ kind: 'api_token', credentialId: 'tok_2' }), token)).toBe(false);
+  });
+});
+
+describe('arguments of a held-back call', () => {
+  it('match whatever the key order, and only the same tool, account and values', () => {
+    const hash = argumentsHash('svc_send', 'acc_1', { to: 'ann', opts: { a: 1, b: [{ y: 2, x: 1 }] } });
+    expect(argumentsHash('svc_send', 'acc_1', { opts: { b: [{ x: 1, y: 2 }], a: 1 }, to: 'ann' })).toBe(hash);
+    expect(argumentsHash('svc_send', 'acc_1', { to: 'ann', opts: { a: 1, b: [{ y: 2, x: 2 }] } })).not.toBe(
+      hash,
+    );
+    expect(
+      argumentsHash('svc_send', 'acc_1', { to: 'ann', opts: { a: 1, b: [{ y: 2 }, { x: 1 }] } }),
+    ).not.toBe(hash);
+    expect(argumentsHash('svc_send', 'acc_2', { to: 'ann', opts: { a: 1, b: [{ y: 2, x: 1 }] } })).not.toBe(
+      hash,
+    );
+    expect(argumentsHash('svc_post', 'acc_1', { to: 'ann', opts: { a: 1, b: [{ y: 2, x: 1 }] } })).not.toBe(
+      hash,
+    );
+    expect(argumentsHash('t', null, null)).not.toBe(argumentsHash('t', null, {}));
   });
 });
