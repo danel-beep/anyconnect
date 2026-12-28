@@ -674,6 +674,15 @@ describe('teams: one connector address, everyone signs in as themselves', () => 
     // His app's sign-in to the team stops working; the team page is gone for him.
     expect((await rpc(teamUrl, bobToken, listTools)).status).toBe(401);
     expect((await people.bob.browser.request(teamPage)).status).toBe(404);
+    // A caller who is no member any more sees nothing of the team, not even its own accounts.
+    const stale = await hub.services.teams.view({
+      kind: 'oauth',
+      userId: people.bob.id,
+      workspaceId: teamId,
+      scopes: ['mcp'],
+    });
+    expect(stale?.member).toBeUndefined();
+    expect(stale?.access.access).toEqual({});
     // The moved accounts work in Bob's own space.
     const own: Principal = {
       kind: 'api_token',

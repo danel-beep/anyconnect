@@ -5,13 +5,16 @@ import type { Principal } from '../src/core/principal.js';
 import { buildCatalog } from '../src/hub/catalog.js';
 import { type CallContext, unitKey, unitLabel } from '../src/hub/executor.js';
 import { MemoryIdempotencyStore } from '../src/hub/idempotency.js';
+import type { QuotaGate } from '../src/hub/quota.js';
 import { dataResult, type ExecResult, errorResult } from '../src/hub/result.js';
 import { automationStage, outsideLimits } from '../src/hub/stages/automation.js';
 import { confirmFloorStage } from '../src/hub/stages/confirm-floor.js';
+import { exposureStage } from '../src/hub/stages/exposure.js';
 import { idempotencyStage, stableStringify } from '../src/hub/stages/idempotency.js';
 import { defaultStages } from '../src/hub/stages/index.js';
 import { limitsStage } from '../src/hub/stages/limits.js';
 import { meterStage } from '../src/hub/stages/meter.js';
+import { quotaStage } from '../src/hub/stages/quota.js';
 import { riskStage } from '../src/hub/stages/risk.js';
 import type { UsageMeter } from '../src/hub/usage.js';
 import { CircuitBreaker } from '../src/lib/circuit-breaker.js';
@@ -60,6 +63,45 @@ const svc = defineConnector({
       assessRisk: () => {
         throw new Error('lookup failed');
       },
+      run: () => 'ok',
+    }),
+    action({
+      name: 'publish',
+      description: 'Publish',
+      input: z.object({ text: z.string() }),
+      risk: 'write',
+      tags: ['publishes'],
+      run: () => 'ok',
+    }),
+    action({
+      name: 'wipe',
+      description: 'Wipe',
+      input: z.object({}),
+      risk: 'dangerous',
+      run: () => 'ok',
+    }),
+    action({
+      name: 'lower_check',
+      description: 'Risk check says the call is safer than declared',
+      input: z.object({}),
+      risk: 'write',
+      assessRisk: () => ({ risk: 'read', reason: 'Only to yourself' }),
+      run: () => 'ok',
+    }),
+    action({
+      name: 'same_check',
+      description: 'Risk check confirms the declared risk',
+      input: z.object({}),
+      risk: 'write',
+      assessRisk: () => ({ risk: 'write', reason: 'New recipient' }),
+      run: () => 'ok',
+    }),
+    action({
+      name: 'raise_check',
+      description: 'Risk check raises the risk',
+      input: z.object({}),
+      risk: 'read',
+      assessRisk: () => ({ risk: 'dangerous', reason: 'Deletes everything' }),
       run: () => 'ok',
     }),
     action({
@@ -147,6 +189,24 @@ describe('risk stage edges', () => {
     await riskStage(unit, ok);
     expect(unit).toMatchObject({ risk: 'write', mustConfirm: true, locals: { riskReason: 'Large amount' } });
   });
+
+  it('raises the risk, keeps the reason of a check that agrees, and never lowers it', async () => {
+    const raised = call('raise_check');
+    await riskStage(raised, ok);
+    expect(raised).toMatchObject({ risk: 'dangerous', audit: { riskReason: 'Deletes everything' } });
+    expect(raised.mustConfirm).toBeUndefined();
+
+    const same = call('same_check');
+    await riskStage(same, ok);
+    expect(same).toMatchObject({ risk: 'write', locals: { riskReason: 'New recipient' } });
+    expect(same.mustConfirm).toBeUndefined();
+
+    const lower = call('lower_check');
+    await riskStage(lower, ok);
+    expect(lower.risk).toBe('write');
+    expect(lower.audit.riskReason).toBeUndefined();
+    expect(lower.locals.riskReason).toBeUndefined();
+  });
 });
 
 describe('automation stage edges', () => {
@@ -179,6 +239,60 @@ describe('automation stage edges', () => {
     const unit = call('post', { principal: automation({ tools: ['svc_post'], confirmRisky: false }) });
     await automationStage(unit, ok);
     expect(unit.ruleApproved).toBe(true);
+    expect(unit.mustConfirm).toBeUndefined();
+  });
+
+  it('refuses argument values outside the rule, and only for the tool the rule limits', async () => {
+    const principal = automation({
+      tools: ['svc_post', 'svc_read'],
+      confirmRisky: false,
+      allow: { svc_post: { to: ['alice'] } },
+    });
+    const next = vi.fn(ok);
+    const outside = call('post', { principal, input: { to: 'mallory' } });
+    const refused = await automationStage(outside, next);
+    expect(refused).toMatchObject({ isError: true, error: { kind: 'permission' } });
+    expect(refused.content[0]).toMatchObject({ text: 'The trigger may use svc_post only with to: alice.' });
+    expect(outside.audit.outcome).toBe('denied');
+    expect(next).not.toHaveBeenCalled();
+
+    expect(
+      (await automationStage(call('post', { principal, input: { to: 'alice' } }), next)).isError,
+    ).toBeFalsy();
+    expect((await automationStage(call('read', { principal }), next)).isError).toBeFalsy();
+    expect(next).toHaveBeenCalledTimes(2);
+  });
+
+  it('holds only dangerous calls for the user while the rule asks first', async () => {
+    const principal = automation({ tools: ['svc_post', 'svc_wipe'], confirmRisky: true });
+    const write = call('post', { principal });
+    await automationStage(write, ok);
+    expect(write.mustConfirm).toBeUndefined();
+    expect(write.ruleApproved).toBeUndefined();
+    const wipe = call('wipe', { principal });
+    await automationStage(wipe, ok);
+    expect(wipe.mustConfirm).toBe(true);
+    expect(wipe.ruleApproved).toBeUndefined();
+  });
+
+  it('refuses a tool outside the rule, naming the ones it may use', async () => {
+    const next = vi.fn(ok);
+    const unit = call('wipe', {
+      principal: automation({ tools: ['svc_read', 'svc_post'], confirmRisky: true }),
+    });
+    const refused = await automationStage(unit, next);
+    expect(refused).toMatchObject({ isError: true, error: { kind: 'permission' } });
+    expect(refused.content[0]).toMatchObject({
+      text: 'The trigger may not use svc_wipe. It may use: svc_read, svc_post.',
+    });
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('passes calls that are not a trigger’s untouched', async () => {
+    const unit = call('wipe');
+    await automationStage(unit, ok);
+    expect(unit).toMatchObject({ risk: 'dangerous', audit: {} });
+    expect(unit.ruleApproved).toBeUndefined();
     expect(unit.mustConfirm).toBeUndefined();
   });
 
@@ -257,6 +371,60 @@ describe('limits stage edges', () => {
     expect(Date.now() - started).toBeLessThan(1_000);
   });
 
+  it('counts limits per account and per action, not across them', async () => {
+    const stage = limitsStage({ rateLimiter: new RateLimiter(), maxWaitMs: 0 });
+    const other = { id: 'acc_2', name: 'work', label: 'Work', description: null, identity: null };
+    expect((await stage(call('post'), ok)).isError).toBeFalsy();
+    expect((await stage(call('post', { account: other }), ok)).isError).toBeFalsy();
+    expect((await stage(call('post'), ok)).isError).toBe(true);
+
+    const limited = { ...svc, rateLimit: { requests: 1, perSeconds: 60 } };
+    const svcStage = limitsStage({ rateLimiter: new RateLimiter(), maxWaitMs: 0 });
+    const first = call('read', { connector: limited });
+    expect((await svcStage(first, ok)).isError).toBeFalsy();
+    expect((await svcStage(call('read', { connector: limited, account: other }), ok)).isError).toBeFalsy();
+    const again = await svcStage(call('post', { connector: limited }), ok);
+    expect(again).toMatchObject({ isError: true, error: { kind: 'rate_limited' } });
+    expect(again.content[0]).toMatchObject({
+      text: 'Too many calls to Svc for account "main" (limit 1 per 60 s). Retry after 60 s.',
+    });
+  });
+
+  it('never retries a write, and backs off before retrying a read', async () => {
+    const stage = limitsStage({ rateLimiter: new RateLimiter(), maxWaitMs: 1_000, backoffMs: 40 });
+    const down = vi.fn(async () => errorResult('Down', 'upstream'));
+    await stage(call('pay'), down);
+    expect(down).toHaveBeenCalledOnce();
+
+    const permanent = vi.fn(async () => errorResult('No', 'permission'));
+    await stage(call('read'), permanent);
+    expect(permanent).toHaveBeenCalledOnce();
+
+    const times: number[] = [];
+    const flaky = vi.fn(async () => {
+      times.push(Date.now());
+      return errorResult('Down', 'upstream');
+    });
+    const unit = call('read');
+    await stage(unit, flaky);
+    expect(flaky).toHaveBeenCalledTimes(3);
+    expect(unit.audit.retries).toBe(2);
+    // 40 ms, then 80 ms: exponential, not shrinking.
+    expect(times[2]! - times[1]!).toBeGreaterThanOrEqual(75);
+  });
+
+  it('asks a service that said "slow down" again once, after the time it named', async () => {
+    const stage = limitsStage({ rateLimiter: new RateLimiter(), maxWaitMs: 2_000, backoffMs: 1 });
+    const slow = vi.fn(async () => errorResult('Slow down', 'rate_limited', 1));
+    const started = Date.now();
+    await stage(call('read'), slow);
+    expect(slow).toHaveBeenCalledTimes(2);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(990);
+    const vague = vi.fn(async () => errorResult('Slow down', 'rate_limited'));
+    await stage(call('read'), vague);
+    expect(vague).toHaveBeenCalledOnce();
+  });
+
   it('stops retrying when the provider asks to wait too long or the call is cancelled', async () => {
     const stage = limitsStage({ rateLimiter: new RateLimiter(), maxWaitMs: 1_000, backoffMs: 1 });
     const slow = vi.fn(async () => errorResult('Slow down', 'rate_limited', 30));
@@ -278,6 +446,90 @@ describe('limits stage edges', () => {
     const unit = call('read');
     expect((await stage(unit, recovering)).isError).toBeFalsy();
     expect(unit.audit.retries).toBe(1);
+  });
+});
+
+describe('quota stage', () => {
+  const gate = (decision: Awaited<ReturnType<QuotaGate['checkAction']>>) => {
+    const checkAction = vi.fn(async () => decision);
+    return { gate: { checkAction } as QuotaGate, checkAction };
+  };
+
+  it('refuses a unit over the plan before it reaches the service', async () => {
+    const { gate: g, checkAction } = gate({ allowed: false, message: 'Monthly limit reached' } as never);
+    const next = vi.fn(ok);
+    const unit = call('post', { input: { to: 'x' } });
+    const refused = await quotaStage(g)(unit, next);
+    expect(refused).toMatchObject({ isError: true, error: { kind: 'hub' } });
+    expect(refused.content[0]).toMatchObject({ text: 'Monthly limit reached' });
+    expect(unit.audit.outcome).toBe('quota_exceeded');
+    expect(next).not.toHaveBeenCalled();
+    expect(checkAction).toHaveBeenCalledWith(principal, { connectorId: 'svc', action: 'post' });
+  });
+
+  it('always runs the hub’s own setup tools', async () => {
+    const { gate: g, checkAction } = gate({ allowed: false, message: 'Monthly limit reached' } as never);
+    const result = await quotaStage(g)(call('read', { scope: 'workspace', account: undefined }), ok);
+    expect(result.isError).toBeFalsy();
+    expect(checkAction).not.toHaveBeenCalled();
+  });
+
+  it('adds the near-limit notice to a success, not to an error', async () => {
+    const { gate: g } = gate({ allowed: true, notice: '90% of this month’s actions used' } as never);
+    const success = await quotaStage(g)(call('read'), ok);
+    expect(success.notices).toEqual(['90% of this month’s actions used']);
+    const failure = await quotaStage(g)(call('read'), async () => errorResult('Down', 'upstream'));
+    expect(failure.notices).toBeUndefined();
+    const { gate: quiet } = gate({ allowed: true } as never);
+    expect((await quotaStage(quiet)(call('read'), ok)).notices).toBeUndefined();
+  });
+});
+
+describe('exposure stage', () => {
+  const logger = { warn: vi.fn() } as never;
+  const failingDb = {
+    select: () => {
+      throw new Error('database down');
+    },
+  } as never;
+  const stage = (db = failingDb) => exposureStage({ db, logger, openWorld: async () => true });
+  const person = (extra: Partial<Principal> = {}): Principal => ({
+    ...principal,
+    credentialId: 'tok_1',
+    ...extra,
+  });
+
+  it('looks only at publishing calls that are not already dangerous', async () => {
+    const plain = call('post', { principal: person() });
+    await stage()(plain, ok);
+    expect(plain.risk).toBe('write');
+    const wipe = call('wipe', { principal: person() });
+    await stage()(wipe, ok);
+    expect(wipe.audit.riskReason).toBeUndefined();
+  });
+
+  it('asks before publishing when recent reads cannot be checked', async () => {
+    const unit = call('publish', { principal: person() });
+    await stage()(unit, ok);
+    expect(unit.risk).toBe('dangerous');
+    expect(unit.audit.riskReason).toBe(
+      'Publishes outside the account right after reading third-party content',
+    );
+  });
+
+  it('treats a trigger’s publishing as exposed without a lookup', async () => {
+    const unit = call('publish', { principal: person({ kind: 'automation' }) });
+    await stage()(unit, ok);
+    expect(unit.risk).toBe('dangerous');
+    expect(unit.locals.riskReason).toBe(
+      'Publishes outside the account right after reading the message that started the automation',
+    );
+  });
+
+  it('has nothing to look up for a caller without a credential', async () => {
+    const unit = call('publish', { principal: person({ credentialId: undefined }) });
+    await stage()(unit, ok);
+    expect(unit.risk).toBe('write');
   });
 });
 

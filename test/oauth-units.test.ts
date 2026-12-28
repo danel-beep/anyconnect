@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
+import { aiSubjectFromMeta, usageCaller } from '../src/core/principal.js';
 import { isPublicAddress } from '../src/lib/safe-fetch.js';
 import { slugify } from '../src/lib/slug.js';
 import { isMetadataDocumentClientId } from '../src/oauth/clients.js';
@@ -15,6 +16,12 @@ describe('redirect URIs', () => {
     expect(validateRedirectUri('https://a.example/cb#frag')).toMatch(/fragment/);
     expect(validateRedirectUri('javascript:alert(1)')).toBeDefined();
     expect(validateRedirectUri('not a url')).toBeDefined();
+    // An empty fragment is still a fragment; a user name or a password alone is still a credential.
+    expect(validateRedirectUri('https://a.example/cb#')).toMatch(/fragment/);
+    expect(validateRedirectUri('https://user@a.example/cb')).toMatch(/credentials/);
+    expect(validateRedirectUri('https://:secret@a.example/cb')).toMatch(/credentials/);
+    expect(isLoopbackRedirect('not a url')).toBe(false);
+    expect(isLoopbackRedirect('https://localhost/cb')).toBe(false);
   });
 
   it('matches exactly, except the port of loopback redirects', () => {
@@ -24,6 +31,10 @@ describe('redirect URIs', () => {
     expect(redirectUriMatches(registered, 'http://127.0.0.1:51234/callback')).toBe(false);
     expect(redirectUriMatches(registered, 'http://localhost:51234/other')).toBe(false);
     expect(redirectUriMatches(registered, 'https://claude.ai/api/mcp/auth_callback?x=1')).toBe(false);
+    expect(redirectUriMatches(registered, 'http://localhost:51234/callback?next=/admin')).toBe(false);
+    expect(redirectUriMatches(['http://localhost/callback?a=1'], 'http://localhost:9/callback?a=1')).toBe(
+      true,
+    );
     expect(isLoopbackRedirect('http://[::1]:8080/cb')).toBe(true);
   });
 
@@ -32,6 +43,26 @@ describe('redirect URIs', () => {
     expect(isMetadataDocumentClientId('https://claude.ai/')).toBe(false);
     expect(isMetadataDocumentClientId('http://claude.ai/meta')).toBe(false);
     expect(isMetadataDocumentClientId('cli_123')).toBe(false);
+  });
+});
+
+describe('the AI account behind a call', () => {
+  it('keeps only a hash of a sane provider id', () => {
+    const subject = aiSubjectFromMeta({ 'openai/subject': 'user-123' });
+    expect(subject).toMatch(/^openai:[0-9a-f]{32}$/);
+    expect(subject).not.toContain('user-123');
+    expect(aiSubjectFromMeta({ 'openai/subject': 'x'.repeat(512) })).toMatch(/^openai:/);
+    for (const value of ['', 'x'.repeat(513), 42, null, ['user-123']]) {
+      expect(aiSubjectFromMeta({ 'openai/subject': value })).toBeUndefined();
+    }
+    expect(aiSubjectFromMeta(undefined)).toBeUndefined();
+  });
+
+  it('counts usage by AI account, then by connection, then by person', () => {
+    const base = { kind: 'oauth' as const, userId: 'usr_1', workspaceId: 'w', scopes: [] };
+    expect(usageCaller({ ...base, aiSubject: 'openai:ab', credentialId: 'g' })).toBe('openai:ab');
+    expect(usageCaller({ ...base, credentialId: 'g' })).toBe('oauth:g');
+    expect(usageCaller(base)).toBe('user:usr_1');
   });
 });
 

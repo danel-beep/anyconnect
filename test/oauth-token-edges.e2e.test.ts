@@ -285,6 +285,93 @@ describe('OAuth token endpoint edge cases', () => {
     expect((await refresh(client, refreshed.body.refresh_token)).status).toBe(400);
   });
 
+  it('refuses a refresh token whose grant or which itself was revoked', async () => {
+    const client = await register();
+    const db = hub.services.database.pool;
+    const viaGrant = await tokensFor(client);
+    await db.query(
+      'UPDATE oauth_grants SET revoked_at = now() WHERE id = (SELECT grant_id FROM oauth_tokens WHERE token_hash = $1)',
+      [hashToken(viaGrant.refresh_token)],
+    );
+    expect((await refresh(client, viaGrant.refresh_token)).body.error).toBe('invalid_grant');
+    const viaToken = await tokensFor(client);
+    await db.query('UPDATE oauth_tokens SET revoked_at = now() WHERE token_hash = $1', [
+      hashToken(viaToken.refresh_token),
+    ]);
+    expect((await refresh(client, viaToken.refresh_token)).body.error).toBe('invalid_grant');
+  });
+
+  it('tolerates a refresh token used twice within a minute, and kills the grant after that', async () => {
+    const client = await register();
+    const tokens = await tokensFor(client);
+    // A client that lost the answer retries: both refreshes work.
+    const first = await refresh(client, tokens.refresh_token);
+    const retry = await refresh(client, tokens.refresh_token);
+    expect([first.status, retry.status]).toEqual([200, 200]);
+    // Rotation is recorded once: the grace minute counts from the first use.
+    const { rows } = await hub.services.database.pool.query(
+      "UPDATE oauth_tokens SET rotated_at = rotated_at - interval '2 minutes' WHERE token_hash = $1 RETURNING rotated_at",
+      [hashToken(tokens.refresh_token)],
+    );
+    expect(rows).toHaveLength(1);
+    expect((await refresh(client, tokens.refresh_token)).body.error).toBe('invalid_grant');
+    // Reuse long after rotation looks like a stolen token: everything from the grant stops working.
+    expect(await mcpStatus(retry.body.access_token)).toBe(401);
+    expect((await refresh(client, retry.body.refresh_token)).body.error).toBe('invalid_grant');
+  });
+
+  it('answers an unknown code as invalid, and accepts a verifier only as a whole', async () => {
+    const client = await register();
+    expect((await exchange(client, 'unknown-code')).body.error).toBe('invalid_grant');
+    const code = await authorize(client);
+    for (const bad of [`${verifier}!`, `!${verifier}`, 'v'.repeat(129)]) {
+      expect((await exchange(client, code, { code_verifier: bad })).body.error).toBe('invalid_request');
+    }
+    expect((await exchange(client, code)).status).toBe(200);
+  });
+
+  it('reads a scope list with extra spaces', async () => {
+    const client = await register();
+    const tokens = await tokensFor(client);
+    const spaced = await refresh(client, tokens.refresh_token, { scope: ` ${tokens.scope}  ` });
+    expect(spaced.status).toBe(200);
+    expect(spaced.body.scope).toBe(tokens.scope);
+  });
+
+  it('accepts the form client_id when it agrees with HTTP Basic', async () => {
+    const client = await register('client_secret_basic');
+    const basic = `Basic ${Buffer.from(`${client.client_id}:${client.client_secret}`).toString('base64')}`;
+    const code = await authorize(client);
+    const ok = await post(
+      '/oauth/token',
+      {
+        grant_type: 'authorization_code',
+        code,
+        code_verifier: verifier,
+        redirect_uri: redirectUri,
+        client_id: client.client_id,
+      },
+      basic,
+    );
+    expect(ok.status).toBe(200);
+  });
+
+  it('disconnects an app from the panel only within its own workspace', async () => {
+    const client = await register();
+    const tokens = await tokensFor(client);
+    const {
+      rows: [grant],
+    } = await hub.services.database.pool.query(
+      'SELECT g.id, g.workspace_id FROM oauth_grants g JOIN oauth_tokens t ON t.grant_id = g.id WHERE t.token_hash = $1',
+      [hashToken(tokens.refresh_token)],
+    );
+    expect(await hub.services.oauth.revokeGrant('wsp_someone_else', grant.id)).toBe(false);
+    expect(await mcpStatus(tokens.access_token)).not.toBe(401);
+    expect(await hub.services.oauth.revokeGrant(grant.workspace_id, grant.id)).toBe(true);
+    expect(await mcpStatus(tokens.access_token)).toBe(401);
+    expect((await refresh(client, tokens.refresh_token)).body.error).toBe('invalid_grant');
+  });
+
   it('throttles revocation like the token endpoint: it needs no sign-in and may fetch client metadata', async () => {
     const client = await register();
     const statuses = new Set<number>();
