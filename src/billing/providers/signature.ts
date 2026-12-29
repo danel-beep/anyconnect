@@ -32,8 +32,8 @@ export function parseSignatureHeader(header: string, separator: ';' | ','): Map<
   const out = new Map<string, string[]>();
   for (const part of header.split(separator)) {
     const i = part.indexOf('=');
-    if (i <= 0) continue;
-    const key = part.slice(0, i).trim();
+    const key = i > 0 ? part.slice(0, i).trim() : '';
+    if (!key) continue;
     const value = part.slice(i + 1).trim();
     out.set(key, [...(out.get(key) ?? []), value]);
   }
