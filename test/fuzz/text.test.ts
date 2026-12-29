@@ -81,6 +81,14 @@ describe('fuzz: text from outside', () => {
     });
   });
 
+  it('htmlToText leaves no tag behind, not even one split by another', async () => {
+    expect(htmlToText('<scr<b>ipt>alert(1)</scr</b>ipt> <a href="x"><scr<i>ipt></a>')).not.toContain('<');
+    expect(htmlToText('1 &lt; 2')).toBe('1 < 2');
+    await check(500, tokens(HTML_TOKENS.filter((t) => !t.includes('&'))), (html) => {
+      expect(htmlToText(html.replace(/&/g, ''))).not.toContain('<');
+    });
+  });
+
   it('htmlToText respects maxLength on any HTML', async () => {
     await check(300, tokens(HTML_TOKENS), fc.integer({ min: 1, max: 200 }), (html, max) => {
       const text = htmlToText(html, { maxLength: max });

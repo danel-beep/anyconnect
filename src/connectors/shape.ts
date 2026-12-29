@@ -107,7 +107,7 @@ export function htmlToText(html: string, options: { maxLength?: number } = {}): 
     () => '</a>',
     (m, inner) => {
       const href = HREF.exec(m[1] ?? '')?.[1];
-      const label = inner.replace(ANY_TAG, '').trim();
+      const label = inner.replace(ANY_TAG, '').replace(/</g, '').trim();
       if (!href) return `${m[0]}${inner}</a>`;
       if (!label || label === href || href.startsWith('mailto:') || href.startsWith('#')) return label;
       return `${label} (${href})`;
@@ -116,7 +116,10 @@ export function htmlToText(html: string, options: { maxLength?: number } = {}): 
     .replace(/<\/li\s*>/gi, '')
     .replace(/<li\b[^<>]*>/gi, '\n- ')
     .replace(BLOCK_TAGS, '\n')
-    .replace(ANY_TAG, '');
+    .replace(ANY_TAG, '')
+    // A `<` left over is half a tag (`<scr<b>ipt>` loses `<b>` and would read as `<script>`); a
+    // real one is written `&lt;` and comes back below.
+    .replace(/</g, '');
   text = decodeEntities(text)
     .replace(/[ \t\u00a0]+/g, ' ')
     .replace(/ ?\n ?/g, '\n') // spaces are single after the line above
