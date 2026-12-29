@@ -30,7 +30,8 @@
     "distribution": "tsx scripts/distribution.ts",
     "check": "npm run lint && npm run typecheck && npm run test",
     "check:fast": "npm run lint && npm run typecheck && vitest run --changed origin/main",
-    "test:mutation": "stryker run"
+    "test:mutation": "stryker run",
+    "test:fuzz": "vitest run --config vitest.fuzz.config.ts"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
@@ -69,6 +70,7 @@
     "@types/smtp-server": "^3.5.13",
     "axe-core": "^4.14.0",
     "drizzle-kit": "^0.31.11",
+    "fast-check": "^5.0.1",
     "hoodiecrow-imap": "^3.3.1",
     "pino-pretty": "^13.2.0",
     "playwright": "^1.65.0",

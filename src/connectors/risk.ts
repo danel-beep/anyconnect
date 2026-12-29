@@ -10,7 +10,20 @@ import type { RiskAssessment } from './sdk.js';
  * the user seeing a question. Such calls are `dangerous`, like sending a message.
  */
 
-const EMAIL_ADDRESS = /[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+/;
+/**
+ * Whether text holds something shaped like an address (`a@b.c` inside one word). Checked word by
+ * word: the regex `[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+` backtracks from every character of a long word
+ * without an `@`, so a long enough description took seconds.
+ */
+function namesAnAddress(text: string): boolean {
+  return text.split(/[\s<>]+/).some((word) => {
+    const parts = word.split('@');
+    // `local@domain` with a dot inside the domain (not first, not last).
+    for (let i = 1; i < parts.length; i++)
+      if (parts[i - 1] && parts[i]!.slice(1, -1).includes('.')) return true;
+    return false;
+  });
+}
 
 /** A calendar event with guests: its title, place and description reach every guest. */
 export function guestsRisk(input: unknown): RiskAssessment | undefined {
@@ -22,7 +35,7 @@ export function guestsRisk(input: unknown): RiskAssessment | undefined {
 
 /** Free text a service turns into an event ("Lunch with ann@example.com"): an address invites a guest. */
 export function invitationTextRisk(text: unknown): RiskAssessment | undefined {
-  return typeof text === 'string' && EMAIL_ADDRESS.test(text)
+  return typeof text === 'string' && namesAnAddress(text)
     ? { risk: 'dangerous', reason: 'The text names an email address, which invites a guest' }
     : undefined;
 }

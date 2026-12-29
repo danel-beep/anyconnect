@@ -25,6 +25,7 @@ import {
   secretsEqual,
 } from '../messaging-http.js';
 import { type AccountContext, ConnectorError, defineConnector } from '../sdk.js';
+import { listOf, opt, unixSeconds } from './shared/payload.js';
 import { TELEGRAM_BOT_FILES } from './shared/telegram-files.js';
 
 /**
@@ -203,63 +204,76 @@ async function callBotForAction<T>(api: BotApi, method: string, params: Record<s
   }
 }
 
-interface TgUser {
-  id: number;
-  is_bot?: boolean;
-  first_name?: string;
-  last_name?: string;
-  username?: string;
-}
-interface TgChat {
-  id: number;
-  type: 'private' | 'group' | 'supergroup' | 'channel';
-  title?: string;
-  username?: string;
-  first_name?: string;
-  last_name?: string;
-}
-interface TgFile {
-  file_id: string;
-  file_unique_id?: string;
-  file_size?: number;
-  file_name?: string;
-  mime_type?: string;
-}
-interface TgMessage {
-  message_id: number;
-  date: number;
-  edit_date?: number;
+// Webhook updates are read through these schemas, not cast: whatever shape Telegram sends, a
+// message comes out well formed or not at all (see `shared/payload.ts`).
+const TgUser = z.looseObject({
+  id: z.number(),
+  is_bot: opt(z.boolean()),
+  first_name: opt(z.string()),
+  last_name: opt(z.string()),
+  username: opt(z.string()),
+});
+type TgUser = z.output<typeof TgUser>;
+const TgChat = z.looseObject({
+  id: z.number(),
+  type: z.string(),
+  title: opt(z.string()),
+  username: opt(z.string()),
+  first_name: opt(z.string()),
+  last_name: opt(z.string()),
+});
+type TgChat = z.output<typeof TgChat>;
+const TgFile = z.looseObject({
+  file_id: z.string().min(1),
+  file_unique_id: opt(z.string().min(1)),
+  file_size: opt(z.number()),
+  file_name: opt(z.string()),
+  mime_type: opt(z.string()),
+});
+type TgFile = z.output<typeof TgFile>;
+const TgMessage = z.looseObject({
+  message_id: z.number().int(),
+  date: unixSeconds,
+  edit_date: opt(unixSeconds),
   /** Set on messages of a Telegram Business account the bot is connected to. */
-  business_connection_id?: string;
+  business_connection_id: opt(z.string().min(1)),
   /** The bot that sent this business message on the owner's behalf. */
-  sender_business_bot?: TgUser;
-  chat: TgChat;
-  from?: TgUser;
-  sender_chat?: TgChat;
-  text?: string;
-  caption?: string;
-  reply_to_message?: { message_id: number };
-  photo?: TgFile[];
-  document?: TgFile;
-  video?: TgFile;
-  audio?: TgFile;
-  voice?: TgFile;
-  video_note?: TgFile;
-  sticker?: TgFile & { emoji?: string };
-  animation?: TgFile;
-  location?: { latitude: number; longitude: number };
-  contact?: { phone_number: string; first_name: string; last_name?: string };
-}
-interface TgUpdate {
-  update_id: number;
-  message?: TgMessage;
-  edited_message?: TgMessage;
-  channel_post?: TgMessage;
-  edited_channel_post?: TgMessage;
-  business_message?: TgMessage;
-  edited_business_message?: TgMessage;
-  deleted_business_messages?: { business_connection_id: string; chat: TgChat; message_ids: number[] };
-}
+  sender_business_bot: opt(TgUser),
+  chat: TgChat,
+  from: opt(TgUser),
+  sender_chat: opt(TgChat),
+  text: opt(z.string()),
+  caption: opt(z.string()),
+  reply_to_message: opt(z.looseObject({ message_id: z.number().int() })),
+  photo: opt(listOf(TgFile)),
+  document: opt(TgFile),
+  video: opt(TgFile),
+  audio: opt(TgFile),
+  voice: opt(TgFile),
+  video_note: opt(TgFile),
+  sticker: opt(TgFile.extend({ emoji: opt(z.string()) })),
+  animation: opt(TgFile),
+  location: opt(z.looseObject({ latitude: z.number(), longitude: z.number() })),
+  contact: opt(
+    z.looseObject({ phone_number: z.string(), first_name: opt(z.string()), last_name: opt(z.string()) }),
+  ),
+});
+type TgMessage = z.output<typeof TgMessage>;
+const TgUpdate = z.looseObject({
+  message: opt(TgMessage),
+  edited_message: opt(TgMessage),
+  channel_post: opt(TgMessage),
+  edited_channel_post: opt(TgMessage),
+  business_message: opt(TgMessage),
+  edited_business_message: opt(TgMessage),
+  deleted_business_messages: opt(
+    z.looseObject({
+      business_connection_id: z.string().min(1),
+      chat: TgChat,
+      message_ids: listOf(z.number().int()),
+    }),
+  ),
+});
 
 /** Updates the hub asks Telegram for (setWebhook `allowed_updates`). */
 export const BOT_UPDATES = [
@@ -347,10 +361,13 @@ function chatOf(chat: TgChat, businessConnectionId: string | undefined): Inbound
  * `plainChats` (accounts of the hub's bot) business chats keep their plain Telegram ids.
  */
 export function botUpdateToMessages(
-  update: TgUpdate,
+  body: unknown,
   botId: string,
   options: { plainChats?: boolean } = {},
 ): InboundMessage[] {
+  const parsed = TgUpdate.safeParse(body);
+  if (!parsed.success) return [];
+  const update = parsed.data;
   const connection = (id: string | undefined) => (options.plainChats ? undefined : id);
   const deleted = update.deleted_business_messages;
   if (deleted) {
@@ -544,9 +561,9 @@ const ownBotTransport: DirectTransport<Config, Credentials> = {
       if (request.method !== 'POST') return { status: 405 };
       if (!secretsEqual(request.headers['x-telegram-bot-api-secret-token'], hook.secret))
         return { status: 401 };
-      let update: TgUpdate;
+      let update: unknown;
       try {
-        update = JSON.parse(request.body) as TgUpdate;
+        update = JSON.parse(request.body);
       } catch {
         return { status: 400 };
       }
@@ -572,7 +589,7 @@ function hubBotTransport(port: TelegramHubBot): DirectTransport<Config, Credenti
     routed: {
       async handle(event, _ctx, sink) {
         // Business updates only: the hub's bot gets nothing else for this account.
-        const messages = botUpdateToMessages(event as TgUpdate, '', { plainChats: true });
+        const messages = botUpdateToMessages(event, '', { plainChats: true });
         if (messages.length) await sink.ingest(messages);
       },
     },

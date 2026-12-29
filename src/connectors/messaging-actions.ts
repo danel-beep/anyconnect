@@ -721,7 +721,7 @@ export function fileKindOfMime(mimeType: string): OutboundFile['kind'] {
  * show as photo, video or audio get those kinds; everything else goes as a document.
  */
 export function fileKindOf(url: string): 'photo' | 'video' | 'audio' | 'document' {
-  const ext = /\.([a-z0-9]{1,5})$/i.exec(new URL(url).pathname)?.[1]?.toLowerCase();
+  const ext = /\.([a-z0-9]{1,5})$/i.exec(URL.parse(url)?.pathname ?? '')?.[1]?.toLowerCase();
   if (ext && ['jpg', 'jpeg', 'png'].includes(ext)) return 'photo';
   if (ext && ['mp4', '3gp'].includes(ext)) return 'video';
   if (ext && ['mp3', 'm4a', 'ogg', 'opus', 'aac', 'amr'].includes(ext)) return 'audio';

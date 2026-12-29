@@ -8,6 +8,8 @@
  * Part of the connector SDK: no imports from app code.
  */
 
+import { defineValue, ownValue } from './own-keys.js';
+
 const ENTITIES: Record<string, string> = {
   amp: '&',
   lt: '<',
@@ -36,31 +38,88 @@ function decodeEntities(text: string): string {
   });
 }
 
+// Tag patterns stop at the next `<` instead of running to the next `>`: on text full of `<`
+// without a `>` (hostile or broken HTML), `[^>]*` would scan to the end from every `<` and make
+// the conversion quadratic — seconds on a large mail body.
 const BLOCK_TAGS =
-  /<\/?(p|div|br|li|ul|ol|tr|table|h[1-6]|blockquote|section|article|header|footer|pre|hr)\b[^>]*>/gi;
+  /<\/?(p|div|br|li|ul|ol|tr|table|h[1-6]|blockquote|section|article|header|footer|pre|hr)\b[^<>]*>/gi;
+const ANY_TAG = /<[^<>]+>/g;
+const LINK_OPEN = /<a\b([^<>]*)>/gi;
+const HREF = /\bhref\s*=\s*["']([^"']+)["']/i;
+const DROPPED_OPEN = /<(script|style|head|svg)\b/gi;
+
+/**
+ * Finds the end of each element that starts at a match of `open` (`close(name)` finds its closing
+ * tag from a position) and hands the span to `replace`. Linear on any input: once a closing tag is
+ * missing after one position, it is missing after every later one, so the search is not repeated —
+ * a lazy regex (`<script[\s\S]*?</script>`) rescans the rest of the text from every unclosed tag.
+ */
+function replaceElements(
+  html: string,
+  open: RegExp,
+  closeOf: (match: RegExpExecArray) => string,
+  replace: (match: RegExpExecArray, inner: string) => string,
+): string {
+  const missing = new Set<string>();
+  const out: string[] = [];
+  let last = 0;
+  open.lastIndex = 0;
+  for (let match = open.exec(html); match; match = open.exec(html)) {
+    const closing = closeOf(match);
+    const key = closing.toLowerCase();
+    if (missing.has(key)) continue;
+    const start = match.index + match[0].length;
+    const end = indexOfIgnoreCase(html, closing, start);
+    if (end < 0) {
+      missing.add(key);
+      continue;
+    }
+    out.push(html.slice(last, match.index), replace(match, html.slice(start, end)));
+    last = end + closing.length;
+    open.lastIndex = last;
+  }
+  out.push(html.slice(last));
+  return out.join('');
+}
+
+function indexOfIgnoreCase(text: string, needle: string, from: number): number {
+  const re = new RegExp(needle.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'), 'gi');
+  re.lastIndex = from;
+  return re.exec(text)?.index ?? -1;
+}
 
 /**
  * Converts HTML (emails, rich-text fields) to readable plain text: drops scripts, styles and
  * comments, keeps paragraphs and list items as lines, keeps link targets as `text (url)`.
+ * Linear in the size of the input, whatever it holds.
  */
 export function htmlToText(html: string, options: { maxLength?: number } = {}): string {
-  let text = html
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<(script|style|head|svg)\b[\s\S]*?<\/\1>/gi, '')
-    .replace(/<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, inner) => {
-      const label = String(inner)
-        .replace(/<[^>]+>/g, '')
-        .trim();
+  let text = html.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+  text = replaceElements(
+    text,
+    DROPPED_OPEN,
+    (m) => `</${m[1]}>`,
+    () => '',
+  );
+  text = replaceElements(
+    text,
+    LINK_OPEN,
+    () => '</a>',
+    (m, inner) => {
+      const href = HREF.exec(m[1] ?? '')?.[1];
+      const label = inner.replace(ANY_TAG, '').trim();
+      if (!href) return `${m[0]}${inner}</a>`;
       if (!label || label === href || href.startsWith('mailto:') || href.startsWith('#')) return label;
       return `${label} (${href})`;
-    })
+    },
+  )
     .replace(/<\/li\s*>/gi, '')
-    .replace(/<li\b[^>]*>/gi, '\n- ')
+    .replace(/<li\b[^<>]*>/gi, '\n- ')
     .replace(BLOCK_TAGS, '\n')
-    .replace(/<[^>]+>/g, '');
+    .replace(ANY_TAG, '');
   text = decodeEntities(text)
-    .replace(/[ \t ]+/g, ' ')
-    .replace(/ *\n */g, '\n')
+    .replace(/[ \t\u00a0]+/g, ' ')
+    .replace(/ ?\n ?/g, '\n') // spaces are single after the line above
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   return options.maxLength ? truncateText(text, options.maxLength) : text;
@@ -74,11 +133,14 @@ const INVISIBLE = '­͏؜ᅟᅠ឴឵᠋-᠏​‎‏‪-‮⁠-⁤⁦-⁯ㅤ﻿
 const JOINERS = '‌‍';
 // Spaces other than the plain one: no-break, figure, thin, ideographic…
 const ODD_SPACES = '   -   　';
-/** A run of blank characters that holds at least one invisible character or odd space. */
-const BLANK_RUN = new RegExp(
-  `[\\s${INVISIBLE}${JOINERS}]*[${INVISIBLE}${JOINERS}${ODD_SPACES}][\\s${INVISIBLE}${JOINERS}]*`,
-  'gu',
-);
+/** Characters that make a run of blanks worth rewriting. */
+const SPECIAL = new RegExp(`[${INVISIBLE}${JOINERS}${ODD_SPACES}]`, 'u');
+/**
+ * A maximal run of blank characters. One greedy character class, so matching stays linear: a
+ * pattern that looks for a special character inside a run (`[blank]*[special][blank]*`) backtracks
+ * over every plain run and took seconds on a body of spaces or tabs.
+ */
+const BLANK_RUN = new RegExp(`[\\s${INVISIBLE}${JOINERS}]+`, 'gu');
 const LONE_JOINER = new RegExp(`^[${JOINERS}]$`);
 
 /**
@@ -87,14 +149,14 @@ const LONE_JOINER = new RegExp(`^[${JOINERS}]$`);
  * layout. The hub applies it to every result (`src/hub/shaping.ts`).
  */
 export function stripInvisible(text: string): string {
-  if (!BLANK_RUN.test(text)) return text;
-  BLANK_RUN.lastIndex = 0;
+  if (!SPECIAL.test(text)) return text;
   return text.replace(BLANK_RUN, (run: string, offset: number) => {
+    if (!SPECIAL.test(run)) return run;
     const atEdge = offset === 0 || offset + run.length === text.length;
     if (LONE_JOINER.test(run)) return atEdge ? '' : run;
     const lines = run.split('\n').length - 1;
     if (lines > 0) return '\n'.repeat(Math.min(lines, 2));
-    const blank = [...run].some((c) => /\s/u.test(c) && c !== '﻿');
+    const blank = [...run].some((c) => /\s/u.test(c) && c !== '\ufeff');
     return blank && !atEdge ? ' ' : '';
   });
 }
@@ -125,21 +187,21 @@ export function truncateText(text: string, max: number): string {
 
 function getPath(value: unknown, path: string[]): unknown {
   let current = value;
-  for (const key of path) {
-    if (typeof current !== 'object' || current === null) return undefined;
-    current = (current as Record<string, unknown>)[key];
-  }
+  for (const key of path) current = ownValue(current, key);
   return current;
 }
 
 function setPath(target: Record<string, unknown>, path: string[], value: unknown): void {
   let current = target;
   for (const key of path.slice(0, -1)) {
-    const next = current[key];
-    if (typeof next !== 'object' || next === null || Array.isArray(next)) current[key] = {};
-    current = current[key] as Record<string, unknown>;
+    let next = ownValue(current, key);
+    if (typeof next !== 'object' || next === null || Array.isArray(next)) {
+      next = {};
+      defineValue(current, key, next);
+    }
+    current = next as Record<string, unknown>;
   }
-  current[path[path.length - 1]!] = value;
+  defineValue(current, path[path.length - 1]!, value);
 }
 
 function pickOne(value: unknown, paths: string[][]): unknown {
@@ -206,7 +268,7 @@ export function compact<T>(value: T): T {
     const out: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value)) {
       const next = compact(entry);
-      if (!isEmpty(next)) out[key] = next;
+      if (!isEmpty(next)) defineValue(out, key, next);
     }
     return out as T;
   }

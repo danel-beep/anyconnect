@@ -28,7 +28,22 @@ export const ReadOptions = {
 };
 
 export const formatAddress = (a: { name?: string | undefined; address?: string | undefined }): string =>
-  a.name && a.address ? `${a.name} <${a.address}>` : (a.address ?? a.name ?? '');
+  a.name && a.address ? `${displayName(a.name)} <${a.address}>` : (a.address ?? a.name ?? '');
+
+/** Names made only of letters, digits, spaces and `.'_-` read the same without quotes. */
+const PLAIN_NAME = /^[\p{L}\p{M}\p{N} .'_-]*$/u;
+
+/**
+ * A display name as it goes into an address string. The sender chooses it, and unquoted it is
+ * parsed as part of the address list: `"Ann <evil@x.example>" <ann@y.example>` printed as
+ * `Ann <evil@x.example> <ann@y.example>` reads back as evil@x.example, so a reply (or an AI that
+ * copies the address) would go to someone the person never wrote to. Anything beyond plain words is
+ * quoted, with quotes and backslashes escaped and line breaks turned into spaces.
+ */
+function displayName(name: string): string {
+  const oneLine = name.replace(/\p{Cc}+/gu, ' ');
+  return PLAIN_NAME.test(oneLine) ? oneLine : `"${oneLine.replace(/[\\"]/g, '\\$&')}"`;
+}
 
 export const isoDate = (value: Date | string | number | undefined): string | undefined => {
   if (value === undefined || value === '') return undefined;
@@ -63,8 +78,21 @@ export function addressObject(value: string | undefined): AddressObject | undefi
   return list.length ? { value: list, text: value, html: '' } : undefined;
 }
 
-export function parseRaw(raw: Buffer | string): Promise<ParsedMail> {
-  return simpleParser(raw, { skipImageLinks: true, skipTextToHtml: true, skipTextLinks: true });
+/**
+ * Parses a raw message. Anyone can send a message, so a structure mailparser refuses (it stops at
+ * thousands of nested parts) is this message's problem, not the mail service's or the hub's: it is
+ * reported as such, and does not count against the account's health.
+ */
+export async function parseRaw(raw: Buffer | string): Promise<ParsedMail> {
+  try {
+    return await simpleParser(raw, { skipImageLinks: true, skipTextToHtml: true, skipTextLinks: true });
+  } catch (error) {
+    throw new ConnectorError(
+      'invalid_input',
+      `This message cannot be read: its structure is broken (${error instanceof Error ? error.message : 'unknown error'}).`,
+      { cause: error },
+    );
+  }
 }
 
 const addressList = (value: AddressObject | AddressObject[] | undefined): EmailAddress[] =>

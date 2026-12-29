@@ -21,6 +21,7 @@ import {
 } from '../messaging-actions.js';
 import { deliveryFetch, readJson, secretsEqual } from '../messaging-http.js';
 import { type AccountContext, type ActionFactory, ConnectorError, defineConnector } from '../sdk.js';
+import { listOf, opt, unixSeconds } from './shared/payload.js';
 
 const config = z.object({
   mode: z
@@ -136,47 +137,87 @@ async function callGraphForAction<T>(ctx: Ctx, method: string, path: string, bod
 // Webhook payloads
 // ---------------------------------------------------------------------------
 
-interface WaMedia {
-  id: string;
-  mime_type?: string;
-  caption?: string;
-  filename?: string;
-}
-interface WaMessage {
-  from: string;
-  id: string;
-  timestamp: string;
-  type: string;
-  text?: { body: string };
-  image?: WaMedia;
-  video?: WaMedia;
-  audio?: WaMedia & { voice?: boolean };
-  document?: WaMedia;
-  sticker?: WaMedia;
-  location?: { latitude: number; longitude: number; name?: string; address?: string };
-  contacts?: { name?: { formatted_name?: string }; phones?: { phone?: string }[] }[];
-  button?: { text?: string };
-  interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } };
-  reaction?: { emoji?: string; message_id?: string };
-  context?: { id?: string };
-}
-interface WaStatus {
-  id: string;
-  status: string;
-  recipient_id: string;
-  errors?: { code?: number; title?: string; message?: string; error_data?: { details?: string } }[];
-}
-interface WaValue {
-  messaging_product?: string;
-  metadata?: { phone_number_id?: string; display_phone_number?: string };
-  contacts?: { wa_id: string; profile?: { name?: string } }[];
-  messages?: WaMessage[];
-  statuses?: WaStatus[];
-}
-interface WaWebhook {
-  object?: string;
-  entry?: { changes?: { field?: string; value?: WaValue }[] }[];
-}
+// Webhook payloads are read through these schemas, not cast: whatever shape Meta sends, a message
+// or status comes out well formed or not at all (see `shared/payload.ts`).
+const WaMedia = z.looseObject({
+  id: z.string().min(1),
+  mime_type: opt(z.string()),
+  caption: opt(z.string()),
+  filename: opt(z.string()),
+});
+type WaMedia = z.output<typeof WaMedia>;
+const WaMessage = z.looseObject({
+  from: z.string().min(1),
+  id: z.string().min(1),
+  timestamp: unixSeconds,
+  type: opt(z.string()),
+  text: opt(z.looseObject({ body: opt(z.string()) })),
+  image: opt(WaMedia),
+  video: opt(WaMedia),
+  audio: opt(WaMedia.extend({ voice: opt(z.boolean()) })),
+  document: opt(WaMedia),
+  sticker: opt(WaMedia),
+  location: opt(
+    z.looseObject({
+      latitude: z.number(),
+      longitude: z.number(),
+      name: opt(z.string()),
+      address: opt(z.string()),
+    }),
+  ),
+  contacts: opt(
+    listOf(
+      z.looseObject({
+        name: opt(z.looseObject({ formatted_name: opt(z.string()) })),
+        phones: opt(listOf(z.looseObject({ phone: opt(z.string()) }))),
+      }),
+    ),
+  ),
+  button: opt(z.looseObject({ text: opt(z.string()) })),
+  interactive: opt(
+    z.looseObject({
+      button_reply: opt(z.looseObject({ title: opt(z.string()) })),
+      list_reply: opt(z.looseObject({ title: opt(z.string()) })),
+    }),
+  ),
+  reaction: opt(z.looseObject({ emoji: opt(z.string()), message_id: opt(z.string()) })),
+  context: opt(z.looseObject({ id: opt(z.string()) })),
+});
+type WaMessage = z.output<typeof WaMessage>;
+const WaStatus = z.looseObject({
+  id: z.string().min(1),
+  status: z.string(),
+  recipient_id: z.string().min(1),
+  errors: opt(
+    listOf(
+      z.looseObject({
+        code: opt(z.number()),
+        title: opt(z.string()),
+        message: opt(z.string()),
+        error_data: opt(z.looseObject({ details: opt(z.string()) })),
+      }),
+    ),
+  ),
+});
+const WaValue = z.looseObject({
+  messaging_product: opt(z.string()),
+  metadata: opt(z.looseObject({ phone_number_id: opt(z.string()), display_phone_number: opt(z.string()) })),
+  contacts: opt(
+    listOf(z.looseObject({ wa_id: z.string(), profile: opt(z.looseObject({ name: opt(z.string()) })) })),
+  ),
+  messages: opt(listOf(WaMessage)),
+  statuses: opt(listOf(WaStatus)),
+});
+const WaWebhook = z
+  .looseObject({
+    object: opt(z.string()),
+    entry: listOf(
+      z.looseObject({
+        changes: listOf(z.looseObject({ field: opt(z.string()), value: opt(WaValue) })),
+      }),
+    ),
+  })
+  .catch({ entry: [] });
 
 function waAttachments(message: WaMessage): InboundAttachment[] {
   const out: InboundAttachment[] = [];
@@ -218,12 +259,13 @@ function waText(message: WaMessage): string {
 
 /** Delivery reports of the number's own messages (sent, delivered, read, failed with the reason). */
 export function cloudWebhookToStatuses(
-  payload: WaWebhook,
+  body: unknown,
   ownPhoneNumberId: string | undefined,
 ): DeliveryUpdate[] {
+  const payload = WaWebhook.parse(body);
   const out: DeliveryUpdate[] = [];
-  for (const entry of payload.entry ?? []) {
-    for (const change of entry.changes ?? []) {
+  for (const entry of payload.entry) {
+    for (const change of entry.changes) {
       const value = change.value;
       if (change.field !== 'messages' || !value?.statuses) continue;
       const number = value.metadata?.phone_number_id;
@@ -248,12 +290,13 @@ export function cloudWebhookToStatuses(
 }
 
 export function cloudWebhookToMessages(
-  payload: WaWebhook,
+  body: unknown,
   ownPhoneNumberId: string | undefined,
 ): InboundMessage[] {
+  const payload = WaWebhook.parse(body);
   const out: InboundMessage[] = [];
-  for (const entry of payload.entry ?? []) {
-    for (const change of entry.changes ?? []) {
+  for (const entry of payload.entry) {
+    for (const change of entry.changes) {
       const value = change.value;
       if (change.field !== 'messages' || !value?.messages) continue;
       if (
@@ -269,7 +312,7 @@ export function cloudWebhookToMessages(
           chat: { externalId: message.from, kind: 'direct', title: name ?? `+${message.from}` },
           externalId: message.id,
           direction: 'in',
-          sentAt: new Date(Number(message.timestamp) * 1000),
+          sentAt: new Date(message.timestamp * 1000),
           sender: { externalId: `+${message.from}`, ...(name ? { name } : {}) },
           text: waText(message),
           ...(message.context?.id ? { replyToExternalId: message.context.id } : {}),
@@ -670,9 +713,9 @@ const cloudTransport: DirectTransport<Config, Credentials> = {
       if (!appSecret || !verifySignature(request.body, request.headers['x-hub-signature-256'], appSecret)) {
         return { status: 401 };
       }
-      let payload: WaWebhook;
+      let payload: unknown;
       try {
-        payload = JSON.parse(request.body) as WaWebhook;
+        payload = JSON.parse(request.body);
       } catch {
         return { status: 400 };
       }

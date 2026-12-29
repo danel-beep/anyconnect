@@ -73,9 +73,55 @@ export function dataResult(data: unknown): ExecResult {
 export function normalizeResult(value: unknown): ExecResult {
   if (isRawResult(value)) {
     const { content, structuredContent, isError } = value;
-    return { content, ...(structuredContent ? { structuredContent } : {}), ...(isError ? { isError } : {}) };
+    const structured = structuredContent && (limitDepth(structuredContent) as Record<string, unknown>);
+    return {
+      content,
+      ...(structured ? { structuredContent: structured } : {}),
+      ...(isError ? { isError } : {}),
+    };
   }
-  return dataResult(value);
+  return dataResult(limitDepth(value));
+}
+
+/**
+ * How deeply a result may nest. Real service data stays far below it; hostile JSON (a remote MCP
+ * server, a custom HTTP API) can nest tens of thousands of levels, which overflows the stack of
+ * every recursive step after it (shaping, merging, audit) instead of failing cleanly.
+ */
+export const MAX_RESULT_DEPTH = 64;
+const TOO_DEEP = `[nested deeper than ${MAX_RESULT_DEPTH} levels]`;
+
+/** `value` with everything below `max` levels replaced by a short note; the same value when it fits. */
+export function limitDepth(value: unknown, max = MAX_RESULT_DEPTH): unknown {
+  return depthOf(value, max) > max ? cut(value, max) : value;
+}
+
+/** Nesting depth of a JSON-like value, counted without recursion and only up to `stop` + 1. */
+function depthOf(value: unknown, stop: number): number {
+  let deepest = 0;
+  const stack: Array<[unknown, number]> = [[value, 0]];
+  while (stack.length) {
+    const [node, depth] = stack.pop()!;
+    if (!isContainer(node)) continue;
+    if (depth + 1 > deepest) deepest = depth + 1;
+    if (deepest > stop) return deepest;
+    for (const child of Object.values(node)) stack.push([child, depth + 1]);
+  }
+  return deepest;
+}
+
+/** Arrays and plain objects: what JSON nests. Dates, buffers and class instances are left alone. */
+function isContainer(value: unknown): value is object {
+  if (typeof value !== 'object' || value === null) return false;
+  const proto = Object.getPrototypeOf(value);
+  return Array.isArray(value) || proto === Object.prototype || proto === null;
+}
+
+function cut(value: unknown, levels: number): unknown {
+  if (!isContainer(value)) return value;
+  if (levels === 0) return TOO_DEEP;
+  if (Array.isArray(value)) return value.map((item) => cut(item, levels - 1));
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, cut(v, levels - 1)]));
 }
 
 export function resultText(result: ToolCallResult): string {
@@ -155,7 +201,14 @@ const OPENING = /⟦untrusted ([0-9a-f]{8}) /g;
  */
 export function clipFenced(text: string, max: number): string {
   if (text.length <= max) return text;
-  const kept = `${text.slice(0, Math.max(0, max - 1))}…`;
+  let end = Math.max(0, max - 1);
+  // Not inside a marker (text in blocks is defused, so any `⟦` is the start of a real one): a
+  // half marker is neither a block's start nor its end. Nor between the halves of a surrogate pair.
+  const open = text.lastIndexOf('⟦', end - 1);
+  const close = open >= 0 ? text.indexOf('⟧', open) : -1;
+  if (open >= 0 && (close < 0 || close >= end)) end = open;
+  if (end > 0 && /[\ud800-\udbff]/.test(text[end - 1]!)) end--;
+  const kept = `${text.slice(0, end)}…`;
   const unclosed = [...kept.matchAll(OPENING)]
     .map((m) => m[1]!)
     .filter((id) => !kept.includes(`⟦/untrusted ${id}⟧`));
