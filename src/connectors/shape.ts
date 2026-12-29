@@ -43,7 +43,6 @@ function decodeEntities(text: string): string {
 // the conversion quadratic — seconds on a large mail body.
 const BLOCK_TAGS =
   /<\/?(p|div|br|li|ul|ol|tr|table|h[1-6]|blockquote|section|article|header|footer|pre|hr)\b[^<>]*>/gi;
-const ANY_TAG = /<[^<>]+>/g;
 const LINK_OPEN = /<a\b([^<>]*)>/gi;
 const HREF = /\bhref\s*=\s*["']([^"']+)["']/i;
 const DROPPED_OPEN = /<(script|style|head|svg)\b/gi;
@@ -82,6 +81,26 @@ function replaceElements(
   return out.join('');
 }
 
+/**
+ * Removes every tag (`<` + anything but `<`/`>` + `>`) and every `<` left over, in one pass. A `<`
+ * that is not a tag is half of one (`<scr<b>ipt>` must not become `<script>` once `<b>` goes); a
+ * real `<` in HTML is written `&lt;` and is decoded afterwards. Linear: the next `>` is looked up
+ * again only once the scan has passed it.
+ */
+function stripTags(text: string): string {
+  let out = '';
+  let from = 0;
+  let nextGt = -2;
+  for (let lt = text.indexOf('<'); lt >= 0; lt = text.indexOf('<', from)) {
+    out += text.slice(from, lt);
+    if (nextGt !== -1 && nextGt <= lt) nextGt = text.indexOf('>', lt + 1);
+    const nextLt = text.indexOf('<', lt + 1);
+    const isTag = nextGt > lt + 1 && (nextLt < 0 || nextLt > nextGt);
+    from = isTag ? nextGt + 1 : lt + 1;
+  }
+  return out + text.slice(from);
+}
+
 function indexOfIgnoreCase(text: string, needle: string, from: number): number {
   const re = new RegExp(needle.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'), 'gi');
   re.lastIndex = from;
@@ -107,7 +126,7 @@ export function htmlToText(html: string, options: { maxLength?: number } = {}): 
     () => '</a>',
     (m, inner) => {
       const href = HREF.exec(m[1] ?? '')?.[1];
-      const label = inner.replace(ANY_TAG, '').replace(/</g, '').trim();
+      const label = stripTags(inner).trim();
       if (!href) return `${m[0]}${inner}</a>`;
       if (!label || label === href || href.startsWith('mailto:') || href.startsWith('#')) return label;
       return `${label} (${href})`;
@@ -115,11 +134,8 @@ export function htmlToText(html: string, options: { maxLength?: number } = {}): 
   )
     .replace(/<\/li\s*>/gi, '')
     .replace(/<li\b[^<>]*>/gi, '\n- ')
-    .replace(BLOCK_TAGS, '\n')
-    .replace(ANY_TAG, '')
-    // A `<` left over is half a tag (`<scr<b>ipt>` loses `<b>` and would read as `<script>`); a
-    // real one is written `&lt;` and comes back below.
-    .replace(/</g, '');
+    .replace(BLOCK_TAGS, '\n');
+  text = stripTags(text);
   text = decodeEntities(text)
     .replace(/[ \t\u00a0]+/g, ' ')
     .replace(/ ?\n ?/g, '\n') // spaces are single after the line above
