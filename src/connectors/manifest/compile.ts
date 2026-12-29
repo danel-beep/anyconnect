@@ -42,7 +42,13 @@ export class ManifestError extends Error {
 type Ctx = AccountContext<Record<string, unknown>, Record<string, unknown>>;
 
 function objectSchema(json: JsonSchema | undefined, what: string): AnyObjectSchema {
-  const schema = z.fromJSONSchema({ type: 'object', properties: {}, ...json } as never);
+  let schema: z.ZodType;
+  try {
+    schema = z.fromJSONSchema({ type: 'object', properties: {}, ...json } as never);
+  } catch (error) {
+    // The person who wrote the manifest gets the converter's reason (an external $ref, a bad type).
+    throw new ManifestError(`${what}: ${error instanceof Error ? error.message : 'invalid JSON Schema'}`);
+  }
   if (!(schema instanceof z.ZodObject)) throw new ManifestError(`${what} must be an object schema`);
   // Unknown keys are dropped rather than forwarded to the service.
   return (schema as z.ZodObject).strip();
@@ -114,16 +120,14 @@ function decodeCursor(cursor: string): unknown {
   }
 }
 
-function nextLink(header: string | null): string | undefined {
+export function nextLink(header: string | null): string | undefined {
   if (!header) return undefined;
   for (const part of header.split(',')) {
-    const match = part.match(/<([^>]+)>\s*;(.*)/);
+    // `[^<>]`, not `[^>]`: a header full of `<` would otherwise be rescanned from each one.
+    const match = part.match(/<([^<>]+)>\s*;(.*)/);
+    const rel = match && /\brel\s*=\s*"?([^";]*)/i.exec(match[2]!)?.[1];
     // Sentry always sends a next link and marks the last page with `results="false"`.
-    if (
-      match &&
-      /rel="?([^";]*\s)?next(\s[^";]*)?"?/i.test(match[2]!) &&
-      !/results="?false/i.test(match[2]!)
-    ) {
+    if (match && rel?.toLowerCase().split(/\s+/).includes('next') && !/results="?false/i.test(match[2]!)) {
       return match[1];
     }
   }

@@ -33,42 +33,36 @@ function isAttachment(node: StructureNode): boolean {
   return !node.type.startsWith('text/') && Boolean(filenameOf(node));
 }
 
+/**
+ * The leaves of a structure in document order. Walked with a stack, not recursion: the structure
+ * comes from the message, and its sender decides how deep it nests.
+ */
+function leaves(root: StructureNode | undefined): StructureNode[] {
+  const out: StructureNode[] = [];
+  const stack = root ? [root] : [];
+  while (stack.length) {
+    const node = stack.pop()!;
+    if (node.childNodes?.length) {
+      for (let i = node.childNodes.length - 1; i >= 0; i--) stack.push(node.childNodes[i]!);
+    } else out.push(node);
+  }
+  return out;
+}
+
 /** The best part to read the message from: the first text/plain, otherwise the first text/html. */
 export function findTextPart(root: StructureNode | undefined): StructureNode | undefined {
-  if (!root) return undefined;
-  let html: StructureNode | undefined;
-  const visit = (node: StructureNode): StructureNode | undefined => {
-    if (node.childNodes?.length) {
-      for (const child of node.childNodes) {
-        const found = visit(child);
-        if (found) return found;
-      }
-      return undefined;
-    }
-    if (isAttachment(node)) return undefined;
-    if (node.type === 'text/plain') return node;
-    if (node.type === 'text/html' && !html) html = node;
-    return undefined;
-  };
-  return visit(root) ?? html;
+  const parts = leaves(root).filter((node) => !isAttachment(node));
+  return parts.find((node) => node.type === 'text/plain') ?? parts.find((node) => node.type === 'text/html');
 }
 
 export function listAttachments(root: StructureNode | undefined): AttachmentInfo[] {
-  const out: AttachmentInfo[] = [];
-  const visit = (node: StructureNode) => {
-    if (node.childNodes?.length) {
-      for (const child of node.childNodes) visit(child);
-      return;
-    }
-    if (!isAttachment(node)) return;
-    out.push({
+  return leaves(root)
+    .filter(isAttachment)
+    .map((node) => ({
       filename: filenameOf(node) ?? (node.type === 'message/rfc822' ? 'message.eml' : 'attachment'),
       contentType: node.type,
       ...(node.size ? { size: node.size } : {}),
-    });
-  };
-  if (root) visit(root);
-  return out;
+    }));
 }
 
 function decodeQuotedPrintable(input: string): Buffer {
@@ -112,8 +106,12 @@ export function decodePart(raw: Buffer, encoding: string | undefined, charset: s
   } catch {
     decoder = new TextDecoder('utf-8');
   }
-  // A multi-byte character cut in half at the end becomes U+FFFD; drop it.
-  return decoder.decode(bytes).replace(/�+$/, '');
+  // A multi-byte character cut in half at the end becomes U+FFFD; drop it (a loop: `/\uFFFD+$/`
+  // backtracks over a long run of them in the middle of a broken body).
+  const text = decoder.decode(bytes);
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) === 0xfffd) end--;
+  return text.slice(0, end);
 }
 
 const ENTITIES: Record<string, string> = {

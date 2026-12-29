@@ -266,7 +266,7 @@ export class MailSource implements EventSource {
   private fromHub(from: string | undefined): boolean {
     const addresses = this.deps.hubSenders?.mail;
     if (!from || !addresses?.length) return false;
-    const sender = (/<([^>]+)>/.exec(from)?.[1] ?? from).trim().toLowerCase();
+    const sender = (/<([^<>]+)>/.exec(from)?.[1] ?? from).trim().toLowerCase();
     return addresses.some((address) => address.toLowerCase() === sender);
   }
 

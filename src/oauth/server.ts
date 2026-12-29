@@ -178,7 +178,7 @@ export class OAuthServer {
       return undefined;
     }
     url.hash = '';
-    const normalized = url.href.replace(/\/+$/, '');
+    const normalized = withoutTrailingSlashes(url.href);
     if (normalized === this.resource || normalized === this.issuer) return this.resource;
     const isSubResource = this.deps.subResource;
     if (isSubResource && normalized.startsWith(`${this.resource}/`) && !url.search) {
@@ -594,4 +594,14 @@ export class OAuthServer {
       ...(row.grant.personaId ? { personaId: row.grant.personaId } : {}),
     };
   }
+}
+
+/**
+ * `href` without slashes at the end. A loop, not `/\/+$/`: that regex backtracks from every slash
+ * of a long run that does not reach the end, and `resource` is a parameter anyone can send.
+ */
+function withoutTrailingSlashes(href: string): string {
+  let end = href.length;
+  while (end > 0 && href[end - 1] === '/') end--;
+  return href.slice(0, end);
 }

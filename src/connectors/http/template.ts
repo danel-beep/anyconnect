@@ -1,3 +1,4 @@
+import { defineValue } from '../own-keys.js';
 import { getPath } from './json-path.js';
 
 /**
@@ -41,7 +42,7 @@ export function render(template: unknown, scope: TemplateScope): unknown {
     const out: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(template)) {
       const rendered = render(value, scope);
-      if (rendered !== undefined) out[key] = rendered;
+      if (rendered !== undefined) defineValue(out, key, rendered);
     }
     return out;
   }

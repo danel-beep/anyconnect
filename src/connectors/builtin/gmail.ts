@@ -149,7 +149,7 @@ function mailContent(message: GmailMessage): MailContent {
   visit(message.payload ?? {});
   const text = plain ? partText(plain) : html ? htmlToText(partText(html)) : '';
   const date = get('Date') ? new Date(get('Date')!) : undefined;
-  const references = get('References')?.match(/<[^>]+>/g) ?? undefined;
+  const references = get('References')?.match(/<[^<>]+>/g) ?? undefined;
   return {
     from: addressObject(get('From')),
     to: addressObject(get('To')),

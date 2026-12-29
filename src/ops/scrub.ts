@@ -32,7 +32,9 @@ const RULES: Array<[RegExp, string]> = [
 ];
 
 export function scrubSecrets(text: string, maxLength = 2000): string {
-  let out = text;
+  // Cut before matching (with room for a secret that straddles the cut): error text can quote a
+  // whole response body, and some rules backtrack on long runs.
+  let out = text.length > maxLength + 200 ? text.slice(0, maxLength + 200) : text;
   for (const [pattern, replacement] of RULES) out = out.replace(pattern, replacement);
   return out.length > maxLength ? `${out.slice(0, maxLength)}…` : out;
 }

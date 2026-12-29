@@ -3,16 +3,19 @@
  * `items.0.id`). Deliberately not a query language: anything richer belongs in code.
  */
 
+import { defineValue, ownValue } from '../own-keys.js';
+
+/** The value at a dot path; only own properties are followed (see `own-keys.ts`). */
 export function getPath(value: unknown, path: string | undefined): unknown {
   if (!path) return value;
   let current: unknown = value;
   for (const key of path.split('.')) {
     if (current === null || current === undefined) return undefined;
     if (Array.isArray(current)) {
-      const index = Number(key);
-      current = Number.isInteger(index) ? current[index] : undefined;
+      // Digits only: `Number('')` is 0 and `Number('1e0')` is 1, which would read the wrong item.
+      current = /^(0|[1-9]\d*)$/.test(key) ? current[Number(key)] : undefined;
     } else if (typeof current === 'object') {
-      current = (current as Record<string, unknown>)[key];
+      current = ownValue(current, key);
     } else {
       return undefined;
     }
@@ -24,11 +27,14 @@ function setPath(target: Record<string, unknown>, path: string, value: unknown):
   const keys = path.split('.');
   let node = target;
   for (const key of keys.slice(0, -1)) {
-    const next = node[key];
-    if (typeof next !== 'object' || next === null || Array.isArray(next)) node[key] = {};
-    node = node[key] as Record<string, unknown>;
+    let next = ownValue(node, key);
+    if (typeof next !== 'object' || next === null || Array.isArray(next)) {
+      next = {};
+      defineValue(node, key, next);
+    }
+    node = next as Record<string, unknown>;
   }
-  node[keys[keys.length - 1]!] = value;
+  defineValue(node, keys[keys.length - 1]!, value);
 }
 
 /** Keeps only the listed paths of an object (or of every item of an array), preserving nesting. */

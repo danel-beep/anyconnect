@@ -128,12 +128,15 @@ const tsToIso = (ts: string | undefined) =>
   ts ? new Date(Number(ts.split('.')[0]) * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z') : undefined;
 
 /** Replaces `<@U123>` mentions with names and `<url|label>` links with readable text. */
-function readableText(text: string | undefined, names: Map<string, string>): string {
-  return (text ?? '')
-    .replace(/<@([UW][A-Z0-9]+)(\|[^>]+)?>/g, (_m, id: string) => `@${names.get(id) ?? id}`)
-    .replace(/<#C[A-Z0-9]+\|([^>]+)>/g, '#$1')
-    .replace(/<(https?:[^|>]+)\|([^>]+)>/g, '$2 ($1)')
-    .replace(/<(https?:[^>]+)>/g, '$1');
+export function readableText(text: string | undefined, names: Map<string, string>): string {
+  return (
+    (text ?? '')
+      // `[^<>]`, not `[^>]`: message text full of `<` would otherwise be rescanned from each one.
+      .replace(/<@([UW][A-Z0-9]+)(\|[^<>]+)?>/g, (_m, id: string) => `@${names.get(id) ?? id}`)
+      .replace(/<#C[A-Z0-9]+\|([^<>]+)>/g, '#$1')
+      .replace(/<(https?:[^|<>]+)\|([^<>]+)>/g, '$2 ($1)')
+      .replace(/<(https?:[^<>]+)>/g, '$1')
+  );
 }
 
 const mentionedIds = (text: string | undefined) =>

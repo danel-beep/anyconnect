@@ -36,6 +36,7 @@ export const DIRECT: Touch = {
 export function cleanTag(value: string | null | undefined, max = 64): string | null {
   if (!value) return null;
   const tag = value
+    .slice(0, max * 4)
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, '_')
@@ -215,7 +216,9 @@ export function crawlerOf(userAgent: string | null | undefined): string | undefi
 
 /** Device, browser and OS from a User-Agent (families only; versions are not kept). */
 export function parseBrowser(userAgent: string): Browser {
-  const ua = userAgent;
+  // Real user agents are a few hundred characters; the cut keeps the patterns below from
+  // backtracking over a crafted header.
+  const ua = userAgent.slice(0, 512);
   const tablet = /iPad|Tablet|PlayBook|Silk|Kindle|(Android(?!.*Mobile))/i.test(ua);
   const mobile = !tablet && /Mobi|iPhone|iPod|Android.*Mobile|Windows Phone|Opera Mini/i.test(ua);
   const os = /Windows NT|Windows Phone/i.test(ua)

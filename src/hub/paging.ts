@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { z } from 'zod';
 import type { CapabilityDefinition } from '../connectors/capabilities.js';
 import { canonicalItem, tag, type UnitError, type UnitOutcome } from './merge.js';
 import { resultText } from './result.js';
@@ -67,16 +68,32 @@ export function decodeListCursor(value: string, fingerprint: string): ListCursor
   } catch {
     parsed = undefined;
   }
-  const cursor = parsed as Partial<ListCursor> | undefined;
-  if (cursor?.v !== 1 || typeof cursor.a !== 'object' || cursor.a === null)
+  // The AI passes the cursor back, so it is outside input: a hand-made one must be refused here,
+  // not crash the paging code that trusts its shape.
+  const checked = CursorShape.safeParse(parsed);
+  if (!checked.success)
     return { error: 'Invalid cursor: pass nextCursor from the previous result unchanged.' };
+  const cursor = checked.data;
   if (cursor.q !== fingerprint)
     return {
       error:
         'This cursor belongs to a call with other arguments: repeat that call with the same arguments, or start again without cursor.',
     };
-  return cursor as ListCursor;
+  return cursor;
 }
+
+const CursorShape: z.ZodType<ListCursor> = z.object({
+  v: z.literal(1),
+  q: z.string(),
+  a: z.record(
+    z.string(),
+    z.object({
+      c: z.string().optional(),
+      k: z.string().nullable().optional(),
+      ids: z.array(z.string()).optional(),
+    }),
+  ),
+});
 
 /** How many of a page's items come after the position (canonical items only). */
 export function freshItems(

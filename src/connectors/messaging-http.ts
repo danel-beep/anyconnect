@@ -146,10 +146,15 @@ function refusedByPolicy(error: unknown): boolean {
   return false;
 }
 
-/** The last path segment of a link, decoded, as a file name. */
+/**
+ * The last path segment of a link, decoded, as a file name. An encoded slash (`%2F`) or control
+ * character must not come back as part of the name: it would read as a folder or a line break
+ * wherever the name goes next.
+ */
 export function fileNameFromUrl(url: string): string {
   try {
-    return decodeURIComponent(new URL(url).pathname.split('/').at(-1) ?? '') || 'file';
+    const segment = decodeURIComponent(new URL(url).pathname.split('/').at(-1) ?? '');
+    return segment.replace(/[/\\\p{Cc}]/gu, '_').replace(/^\.{1,2}$/, '') || 'file';
   } catch {
     return 'file';
   }
