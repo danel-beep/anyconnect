@@ -20,6 +20,13 @@ import {
 
 /** Authorization requests one address may open per minute for clients named by a metadata URL. */
 const AUTHORIZE_DOCUMENTS_PER_MINUTE = 60;
+/** Dynamic client registrations one address (an IPv6 /64) may make per hour. */
+const REGISTRATIONS_PER_ADDRESS_PER_HOUR = 30;
+/**
+ * Registrations per hour from everyone together: a ceiling against a flood of throwaway clients from
+ * many addresses, far above what real sign-ups need (an app registers once per connection).
+ */
+const REGISTRATIONS_PER_HOUR = 2000;
 /** Token and revocation requests one address may make per minute (each endpoint counted on its own). */
 const CLIENT_CALLS_PER_MINUTE = 120;
 
@@ -226,15 +233,14 @@ export function oauthRoutes() {
 
   app.post('/oauth/register', async (c) => {
     const s = c.get('services');
-    const limited = await rateLimited(
-      c,
-      `register:${clientRateKey(c, s.config.trustProxy)}`,
-      30,
-      60 * 60_000,
-      {
-        shared: true,
-      },
-    );
+    const limited =
+      (await rateLimited(
+        c,
+        `register:${clientRateKey(c, s.config.trustProxy)}`,
+        REGISTRATIONS_PER_ADDRESS_PER_HOUR,
+        60 * 60_000,
+        { shared: true },
+      )) ?? (await rateLimited(c, 'register:all', REGISTRATIONS_PER_HOUR, 60 * 60_000, { shared: true }));
     if (limited) return limited;
     const body = await c.req.json().catch(() => undefined);
     try {

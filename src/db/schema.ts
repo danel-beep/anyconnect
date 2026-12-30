@@ -370,6 +370,11 @@ export const oauthTokens = pgTable(
     revokedAt: timestamp({ withTimezone: true }),
     /** Refresh tokens only: set when exchanged for a new pair (rotation). */
     rotatedAt: timestamp({ withTimezone: true }),
+    /**
+     * Refresh tokens only: hash of the refresh token this one was issued for. When this one is used,
+     * the parent is retired, so a later use of the parent counts as reuse even inside the grace minute.
+     */
+    parentHash: text(),
   },
   (t) => [index().on(t.grantId), index().on(t.expiresAt)],
 );

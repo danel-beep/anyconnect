@@ -295,6 +295,13 @@
       "when": 1798330670301,
       "tag": "0041_account_schema_version",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798589665839,
+      "tag": "0042_refresh_token_parent",
+      "breakpoints": true
     }
   ]
 }
