@@ -379,4 +379,43 @@ describe('OAuth token endpoint edge cases', () => {
       statuses.add((await post('/oauth/revoke', { client_id: client.client_id, token: `t${i}` })).status);
     expect([...statuses].sort()).toEqual([200, 429]);
   });
+
+  it('caps registrations from everyone together, not only per address', async () => {
+    // Many addresses have already registered 2000 throwaway clients this hour.
+    const key = createHash('sha256').update('register:all').digest('base64url');
+    const pool = hub.services.database.pool;
+    await pool.query(
+      "INSERT INTO rate_counters (key_hash, count, reset_at) VALUES ($1, 2000, now() + interval '1 hour')" +
+        ' ON CONFLICT (key_hash) DO UPDATE SET count = 2000, reset_at = excluded.reset_at',
+      [key],
+    );
+    try {
+      const response = await fetch(`${hub.baseUrl}/oauth/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' }),
+      });
+      expect(response.status).toBe(429);
+      expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(0);
+      expect(((await response.json()) as { error: string }).error).toBe('slow_down');
+    } finally {
+      await pool.query('DELETE FROM rate_counters WHERE key_hash = $1', [key]);
+    }
+  });
+
+  it('kills the grant when a rotated refresh token comes back after its successor was used', async () => {
+    const client = await register();
+    const tokens = await tokensFor(client);
+    const second = await refresh(client, tokens.refresh_token);
+    // Inside the grace minute the old token still works while the app has not used the new one.
+    const retry = await refresh(client, tokens.refresh_token);
+    expect([second.status, retry.status]).toEqual([200, 200]);
+    // The app uses the token it got: the old one is retired, not just rotated.
+    const third = await refresh(client, second.body.refresh_token);
+    expect(third.status).toBe(200);
+    expect((await refresh(client, tokens.refresh_token)).body.error).toBe('invalid_grant');
+    for (const token of [retry.body.refresh_token, third.body.refresh_token])
+      expect((await refresh(client, token)).body.error).toBe('invalid_grant');
+    expect(await mcpStatus(third.body.access_token)).toBe(401);
+  });
 });

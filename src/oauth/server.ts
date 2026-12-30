@@ -432,15 +432,21 @@ export class OAuthServer {
       .where(and(eq(oauthTokens.tokenHash, tokenHash), eq(oauthTokens.type, 'refresh')))
       .limit(1);
     const invalid = new OAuthProtocolError('invalid_grant', 'Invalid refresh token');
-    if (!row || row.grant.revokedAt || row.token.revokedAt) throw invalid;
+    if (!row || row.grant.revokedAt) throw invalid;
     if (row.grant.clientId !== client.id) throw invalid;
     if (row.token.expiresAt.getTime() < Date.now()) throw invalid;
-    if (row.token.rotatedAt && Date.now() - row.token.rotatedAt.getTime() > REFRESH_REUSE_GRACE_MS) {
-      // A refresh token was used again long after rotation: likely stolen. Kill the whole grant.
+    // Reuse of a rotated token (OAuth 2.1 §4.3.1): either long after rotation, or after the token
+    // issued for it was already used (so the client did get its answer). Both mean two parties hold
+    // the chain, one of them likely a thief: kill the whole grant, every token issued from it.
+    const retired = row.token.revokedAt !== null && row.token.rotatedAt !== null;
+    const late =
+      row.token.rotatedAt !== null && Date.now() - row.token.rotatedAt.getTime() > REFRESH_REUSE_GRACE_MS;
+    if (retired || late) {
       await this.revokeGrantById(row.grant.id);
       this.deps.logger.warn({ clientId: client.id, grantId: row.grant.id }, 'refresh token reuse detected');
       throw invalid;
     }
+    if (row.token.revokedAt) throw invalid;
     let scopes = row.grant.scopes;
     if (params.scope) {
       const requested = params.scope.split(/\s+/).filter(Boolean);
@@ -453,14 +459,23 @@ export class OAuthServer {
       throw new OAuthProtocolError('invalid_target', 'resource does not match the grant');
     }
     const issued = await db.transaction(async (tx) => {
+      const now = new Date();
       if (!row.token.rotatedAt) {
+        await tx.update(oauthTokens).set({ rotatedAt: now }).where(eq(oauthTokens.tokenHash, tokenHash));
+      }
+      // The client got the answer that carried this token, so the one it was issued for is done:
+      // presenting that one again from now on is reuse, even within the grace minute.
+      if (row.token.parentHash) {
         await tx
           .update(oauthTokens)
-          .set({ rotatedAt: new Date() })
-          .where(eq(oauthTokens.tokenHash, tokenHash));
+          .set({ revokedAt: now })
+          .where(and(eq(oauthTokens.tokenHash, row.token.parentHash), isNull(oauthTokens.revokedAt)));
       }
-      await tx.update(oauthGrants).set({ lastUsedAt: new Date() }).where(eq(oauthGrants.id, row.grant.id));
-      return { grantId: row.grant.id, response: await this.issueTokens(tx, row.grant.id, scopes) };
+      await tx.update(oauthGrants).set({ lastUsedAt: now }).where(eq(oauthGrants.id, row.grant.id));
+      return {
+        grantId: row.grant.id,
+        response: await this.issueTokens(tx, row.grant.id, scopes, tokenHash),
+      };
     });
     await this.linkVault(row.grant.userId, { kind: 'refresh', token: presented }, issued);
     return issued.response;
@@ -470,6 +485,8 @@ export class OAuthServer {
     tx: Pick<Db, 'insert'>,
     grantId: string,
     scopes: string[],
+    /** The refresh token these replace (rotation); absent for a code exchange. */
+    parentHash?: string,
   ): Promise<TokenResponse> {
     const accessToken = generateToken('ac_at');
     const refreshToken = generateToken('ac_rt');
@@ -486,6 +503,7 @@ export class OAuthServer {
         grantId,
         type: 'refresh',
         expiresAt: new Date(now + this.deps.refreshTokenTtlSeconds * 1000),
+        parentHash: parentHash ?? null,
       },
     ]);
     return {
