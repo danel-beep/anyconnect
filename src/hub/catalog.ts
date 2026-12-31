@@ -31,6 +31,7 @@ import type {
 } from './catalog-types.js';
 import { actionAllowed } from './client-policies.js';
 import { chooseListing } from './discovery.js';
+import { modelSchema } from './model-schema.js';
 
 export { BUILTIN_PREFIX } from './builtin-tools.js';
 export type * from './catalog-types.js';
@@ -113,11 +114,15 @@ export function describeAccount(account: CatalogAccount): string {
   return `"${account.name}" — ${account.label}${details ? ` (${details})` : ''}`;
 }
 
-/** Compact form for tool schemas, where it is repeated per tool: `work (Work mail, me@x)`. */
+/**
+ * Compact form for tool schemas, where it is repeated per tool: `work (Work mail, me@x)`. A label
+ * that only repeats the name (`work` / "Work") is left out.
+ */
 function shortAccount(key: string, account: CatalogAccount): string {
   const identity = account.identity === account.label ? undefined : account.identity;
-  const details = [account.label, identity, ownerText(account.owner)].filter(Boolean).join(', ');
-  return `${key} (${details})`;
+  const label = account.label.toLowerCase() === account.name.toLowerCase() ? undefined : account.label;
+  const details = [label, identity, ownerText(account.owner)].filter(Boolean).join(', ');
+  return details ? `${key} (${details})` : key;
 }
 
 /** The caller's own accounts among `accounts` (team workspaces). */
@@ -374,7 +379,7 @@ function capabilityTool(
   implementations: CapabilityImplementation[],
 ): CatalogTool {
   const keys = implementations.flatMap((i) => i.accounts.map((a) => accountKey(i.connectorId, a.name)));
-  const base = toJsonSchema(capability.input);
+  const base = modelSchema(toJsonSchema(capability.input));
   const mine = offersMine(
     implementations.flatMap((i) => i.accounts),
     false,
@@ -527,7 +532,10 @@ export function buildCatalog(input: {
     for (const action of connector.actions) {
       const eligible = eligibleAccounts(connector, action, accounts, allow, owners);
       if (eligible.length === 0) continue;
-      const baseSchema = withFieldsArgument(action.inputSchema ?? toJsonSchema(action.input), action);
+      const baseSchema = withFieldsArgument(
+        modelSchema(action.inputSchema ?? toJsonSchema(action.input)),
+        action,
+      );
       const title = action.title ?? action.name;
       const risk = actionRisk(action);
       if (mode === 'grouped') {
@@ -590,7 +598,7 @@ export function buildCatalog(input: {
         name: makeToolName([connector.id, action.name], `${connector.id}:${action.name}`),
         title,
         description: action.description,
-        inputSchema: action.inputSchema ?? toJsonSchema(action.input),
+        inputSchema: modelSchema(action.inputSchema ?? toJsonSchema(action.input)),
         annotations: annotationsFor(title, action),
         risk: actionRisk(action),
         keywords: action.keywords ? `${action.keywords} setup settings` : 'setup settings',

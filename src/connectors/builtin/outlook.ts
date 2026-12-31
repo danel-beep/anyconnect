@@ -10,7 +10,7 @@ import {
   requireOAuth,
 } from '../sdk.js';
 import { cleanLine, snippetText } from '../shape.js';
-import { mailRead, mailSearch, mailSend, quoted } from './email/capability.js';
+import { MAIL_PAGE, mailRead, mailSearch, mailSend, quoted } from './email/capability.js';
 import { Addresses, formatAddress, isoDate, ReadOptions, stripQuotedTail } from './email/message.js';
 import { mapLimit } from './shared/concurrency.js';
 import { dayAfterUntil, firstDayFrom, zonedRfc3339 } from './shared/time.js';
@@ -546,7 +546,7 @@ export default defineConnector({
           .default('inbox')
           .describe('inbox, sent, ..., "all" or a folder id'),
         unreadOnly: z.boolean().default(false),
-        limit: z.number().int().min(1).max(50).default(15),
+        limit: z.number().int().min(1).max(50).default(MAIL_PAGE),
         cursor: z.string().max(4000).optional().describe('nextCursor from the previous page'),
       }),
       hints: { readOnly: true, idempotent: true },
@@ -858,7 +858,7 @@ export default defineConnector({
         from: Time.describe('Range start, RFC 3339 or YYYY-MM-DD'),
         to: Time.describe('Range end, RFC 3339 or YYYY-MM-DD'),
         calendarId: CalendarId,
-        limit: z.number().int().min(1).max(100).default(50),
+        limit: z.number().int().min(1).max(100).default(25),
         cursor: z.string().max(4000).optional(),
       }),
       hints: { readOnly: true, idempotent: true },

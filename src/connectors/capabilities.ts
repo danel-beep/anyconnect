@@ -36,11 +36,7 @@ const zonedDateTime = (what: string) =>
  * The page cursor of unified list tools. The hub keeps it (see `hub/paging.ts`); each account's
  * action gets its own `nextCursor` back as `cursor`, so list actions take `cursor` (or map it).
  */
-const pageCursor = z
-  .string()
-  .max(20_000)
-  .optional()
-  .describe('nextCursor from the previous result, to get the next page of the same call');
+const pageCursor = z.string().max(20_000).optional().describe('nextCursor from the previous result');
 const limit = (max: number, fallback: number) => z.number().int().min(1).max(max).default(fallback);
 const id = z.string().describe('Item id on its service; pass it back to other tools of the same account');
 const url = z.string().optional().describe('Link that opens the item in the service');
@@ -219,7 +215,7 @@ export const CAPABILITIES = {
     input: z.object({
       query: z.string().optional().describe('Only chats whose title or participant matches'),
       unread_only: z.boolean().optional(),
-      limit: limit(100, 30),
+      limit: limit(100, 20),
       cursor: pageCursor,
     }),
     output: ChatItem,
@@ -234,7 +230,7 @@ export const CAPABILITIES = {
     input: z.object({
       chat: z.string().min(1).describe('Chat id from messages_list_chats or messages_search'),
       before: z.string().optional().describe('Cursor or message id: read messages older than this'),
-      limit: limit(100, 30),
+      limit: limit(100, 20),
     }),
     output: ChatHistory,
   }),
@@ -320,7 +316,7 @@ export const CAPABILITIES = {
       from: zonedDateTime('Range start'),
       to: zonedDateTime('Range end'),
       query: z.string().optional().describe('Only events matching these words'),
-      limit: limit(100, 50),
+      limit: limit(100, 25),
       cursor: pageCursor,
     }),
     output: EventItem,

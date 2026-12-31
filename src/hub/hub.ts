@@ -881,7 +881,7 @@ export class Hub {
       };
     }
     // A size cut keeps the first items; the cursor then continues right after the last one kept.
-    const shaped = shapeData(merged.data, { maxTokens: this.deps.maxResultTokens });
+    const shaped = shapeData(merged.data, { maxTokens: this.deps.maxResultTokens, resumesAfterKept: true });
     let data = shaped.data;
     if (shaped.truncated) {
       const kept = (data as { items?: unknown[] } | null)?.items;

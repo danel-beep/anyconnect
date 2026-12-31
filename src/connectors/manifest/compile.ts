@@ -458,7 +458,7 @@ function compileAction(
     }
     properties[CURSOR_ARGUMENT] = {
       type: 'string',
-      description: 'Pass nextCursor from the previous result to get the next page. Omit for the first page.',
+      description: 'nextCursor from the previous result',
     };
   }
   const inputSchema: JsonSchema = { ...action.input, type: 'object', properties };

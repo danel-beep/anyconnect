@@ -83,6 +83,17 @@ describe('result size budget (hub)', () => {
     expect(data.items.length + data.truncated.omitted).toBe(200);
     expect(data.nextCursor).toBe('abc');
     expect(estimateTokens(data)).toBeLessThanOrEqual(500);
+    // The service's cursor points past the items left out: the AI repeats its call instead.
+    expect(data.truncated.hint).toContain('repeating the cursor you passed');
+  });
+
+  it('says nothing about the cursor when the caller continues it after the last item kept', () => {
+    const paged = shapeData({ items, nextCursor: 'abc' }, { maxTokens: 500, resumesAfterKept: true });
+    const plain = shapeData({ items }, { maxTokens: 500 });
+    for (const shaped of [paged, plain]) {
+      const { hint } = (shaped.data as { truncated: { hint: string } }).truncated;
+      expect(hint).not.toContain('cursor');
+    }
   });
 
   it('wraps a top-level array when it has to cut it', () => {

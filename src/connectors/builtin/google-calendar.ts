@@ -161,7 +161,7 @@ const manifest = defineManifestConnector(
             timeMin: { type: 'string', description: 'Range start, RFC 3339' },
             timeMax: { type: 'string', description: 'Range end, RFC 3339' },
             q: { type: 'string', description: 'Free-text search in title, description, location, attendees' },
-            maxResults: { type: 'integer', minimum: 1, maximum: 250, default: 50 },
+            maxResults: { type: 'integer', minimum: 1, maximum: 250, default: 25 },
           },
           required: ['timeMin', 'timeMax'],
         },

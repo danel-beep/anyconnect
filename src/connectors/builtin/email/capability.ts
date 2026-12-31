@@ -124,4 +124,10 @@ export const mailSend: CapabilityBinding = {
 };
 
 /** Quotes a search value for Gmail/Outlook syntax when it has spaces. */
+/**
+ * Default page size of a mailbox search: one page of summaries stays well within the hub's result
+ * budget, also when the AI searches two mailboxes at once; it pages with the cursor for more.
+ */
+export const MAIL_PAGE = 10;
+
 export const quoted = (value: string) => (/[\s"]/.test(value) ? `"${value.replace(/"/g, '')}"` : value);
