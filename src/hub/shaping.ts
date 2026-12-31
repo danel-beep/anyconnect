@@ -11,6 +11,11 @@ export interface ShapeOptions {
   maxTokens: number;
   /** Fields the AI selected with the `fields` argument. */
   fields?: readonly string[];
+  /**
+   * The caller replaces the result's cursor with one that continues right after the last item kept
+   * (the hub's unified paging). Otherwise a service's cursor points past the items left out too.
+   */
+  resumesAfterKept?: boolean;
 }
 
 export interface Shaped {
@@ -53,10 +58,26 @@ function mainList(value: unknown): { key: string | null; items: unknown[] } | un
   return best && { key: best.key, items: best.items };
 }
 
-function withItems(value: unknown, key: string | null, items: unknown[], omitted: number): unknown {
+/** Keys under which services hand back the cursor of the next page. */
+const CURSOR_KEYS = ['nextCursor', 'next_cursor', 'cursor'];
+
+function withItems(
+  value: unknown,
+  key: string | null,
+  items: unknown[],
+  omitted: number,
+  resumes: boolean,
+): unknown {
+  // A service's cursor points past every item fetched, the ones left out too: following it would
+  // skip them, so the AI is told to repeat the call it made instead.
+  const paged =
+    !resumes &&
+    typeof value === 'object' &&
+    value !== null &&
+    CURSOR_KEYS.some((k) => k in (value as object));
   const note = {
     omitted,
-    hint: `Showing ${items.length} of ${items.length + omitted} items to stay within the size limit. To see the others, ask for fewer at a time (a smaller limit, filters or fields).`,
+    hint: `Showing ${items.length} of ${items.length + omitted} items to stay within the size limit. To see the others, ask for fewer at a time (a smaller limit, filters or fields)${paged ? ', repeating the cursor you passed: the new one skips the items left out' : ''}.`,
   };
   if (key === null) return { items, truncated: note };
   return { ...(value as Record<string, unknown>), [key]: items, truncated: note };
@@ -73,6 +94,7 @@ export function shapeData(input: unknown, options: ShapeOptions): Shaped {
   if (fits(data, options.maxTokens)) return { data, truncated: false };
 
   const maxChars = charsForTokens(options.maxTokens);
+  const resumes = options.resumesAfterKept ?? false;
   if (typeof data === 'string') return { data: truncateText(data, maxChars), truncated: true };
 
   // 1. Long strings (bodies, descriptions) are the usual culprit.
@@ -86,11 +108,11 @@ export function shapeData(input: unknown, options: ShapeOptions): Shaped {
     let high = list.items.length;
     while (low < high) {
       const mid = Math.ceil((low + high) / 2);
-      const candidate = withItems(data, list.key, list.items.slice(0, mid), list.items.length - mid);
+      const candidate = withItems(data, list.key, list.items.slice(0, mid), list.items.length - mid, resumes);
       if (fits(candidate, options.maxTokens)) low = mid;
       else high = mid - 1;
     }
-    const candidate = withItems(data, list.key, list.items.slice(0, low), list.items.length - low);
+    const candidate = withItems(data, list.key, list.items.slice(0, low), list.items.length - low, resumes);
     if (low > 0 && fits(candidate, options.maxTokens)) return { data: candidate, truncated: true };
   }
 

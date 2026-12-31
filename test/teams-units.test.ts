@@ -231,7 +231,7 @@ describe('the catalog of a team member', () => {
     const property = (echo.inputSchema.properties as Record<string, { enum?: string[]; description: string }>)
       .account!;
     expect(property.enum).toEqual(['bob', 'sales', 'ann', 'all', 'mine']);
-    expect(property.description).toContain('"ann" (ANN, Ann’s, shared with you: read only)');
+    expect(property.description).toContain('"ann" (Ann’s, shared with you: read only)');
     expect(catalog.instructions).toContain('you act for Bob');
     expect(catalog.instructions).toContain('"sales" — SALES (team account)');
     expect(ownerText({ kind: 'self' })).toBe('yours');

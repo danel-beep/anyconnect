@@ -100,10 +100,10 @@ export const landingEn = {
   'landing.f.api.status': 'connected',
   'landing.f.context.title': 'Long chats stay sharp',
   'landing.f.context.text':
-    'Loading every tool up front can eat 60k+ tokens of the AI’s working memory before you type. Manyplug loads a short menu and fetches details only when needed.',
+    'Loading every tool up front can eat 55k+ tokens of the AI’s working memory before you type. Manyplug loads a short menu and fetches details only when needed.',
   'landing.f.context.label': 'Loaded before your first message',
   'landing.f.context.all': 'All tools at once',
-  'landing.f.context.allTokens': '60k+ tokens',
+  'landing.f.context.allTokens': '55k+ tokens',
   'landing.f.context.ourTokens': '≤ 3k',
 
   'landing.services.eyebrow': 'Services',
@@ -259,10 +259,10 @@ export const landingRu: Record<LandingKey, string> = {
   'landing.f.api.status': 'подключён',
   'landing.f.context.title': 'Длинные чаты не теряют нить',
   'landing.f.context.text':
-    'Все инструменты сразу могут занять 60 тыс.+ токенов рабочей памяти ИИ ещё до вашего вопроса. Manyplug загружает короткое меню и подтягивает подробности, только когда они нужны.',
+    'Все инструменты сразу могут занять 55 тыс.+ токенов рабочей памяти ИИ ещё до вашего вопроса. Manyplug загружает короткое меню и подтягивает подробности, только когда они нужны.',
   'landing.f.context.label': 'Загружается до первого сообщения',
   'landing.f.context.all': 'Все сразу',
-  'landing.f.context.allTokens': '60 тыс.+ токенов',
+  'landing.f.context.allTokens': '55 тыс.+ токенов',
   'landing.f.context.ourTokens': '≤ 3 тыс.',
 
   'landing.services.eyebrow': 'Сервисы',

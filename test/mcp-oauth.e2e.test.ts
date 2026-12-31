@@ -55,8 +55,8 @@ describe('MCP over OAuth (end to end with the official MCP client)', () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     // With one service every service tool fits the budget, and the setup tools that still fit
-    // (renaming and disconnecting AI apps, the team overview and the sign-in security status come
-    // last and are found by search).
+    // (disconnecting AI apps, the team overview and the sign-in security status come last and are
+    // found by search).
     expect(names).toEqual([
       'demo_account_info',
       'demo_echo',
@@ -74,6 +74,7 @@ describe('MCP over OAuth (end to end with the official MCP client)', () => {
       'manyplug_plan',
       'manyplug_remove_account',
       'manyplug_remove_service',
+      'manyplug_rename_app',
       'manyplug_rules',
       'manyplug_services',
       'manyplug_set_rule',

@@ -10,7 +10,7 @@ import {
   requireOAuth,
 } from '../sdk.js';
 import { cleanLine, htmlToText, snippetText } from '../shape.js';
-import { mailRead, mailSearch, mailSend, quoted } from './email/capability.js';
+import { MAIL_PAGE, mailRead, mailSearch, mailSend, quoted } from './email/capability.js';
 import {
   Addresses,
   addressObject,
@@ -97,16 +97,28 @@ function isBulk(message: GmailMessage, labels: string[]): boolean {
   return Boolean(auto && auto !== 'no');
 }
 
-function summary(message: GmailMessage) {
+/** Whether a To header names only the mailbox itself (`me@x` or `Me <me@x>`): nothing to tell the AI. */
+function onlyTo(to: string, own: string | undefined): boolean {
+  if (!own || to.includes(',')) return false;
+  const address = /<([^>]+)>/.exec(to)?.[1] ?? to;
+  return address.trim().toLowerCase() === own.toLowerCase();
+}
+
+/**
+ * One line of a search result. Fields that say nothing are left out, since the AI reads every
+ * line: the thread id when the message starts its own thread (Gmail then gives it the message id),
+ * and the recipient when it is only the mailbox itself (`own`, the account's address).
+ */
+function summary(message: GmailMessage, own?: string) {
   const to = cleanLine(header(message, 'To') ?? '');
   const date = isoDate(message.internalDate ? Number(message.internalDate) : header(message, 'Date'));
   const labels = message.labelIds ?? [];
   return {
     id: message.id,
-    threadId: message.threadId,
+    ...(message.threadId && message.threadId !== message.id ? { threadId: message.threadId } : {}),
     ...(date ? { date } : {}),
     from: cleanLine(header(message, 'From') ?? ''),
-    ...(to ? { to } : {}),
+    ...(to && !onlyTo(to, own) ? { to } : {}),
     subject: cleanLine(header(message, 'Subject') ?? '') || '(no subject)',
     snippet: cleanSnippet(message.snippet),
     ...(labels.includes('UNREAD') ? { unread: true } : {}),
@@ -502,7 +514,7 @@ export default defineConnector({
           .max(1000)
           .default('in:inbox')
           .describe('Gmail search, e.g. "from:bank is:unread"'),
-        limit: z.number().int().min(1).max(50).default(15),
+        limit: z.number().int().min(1).max(50).default(MAIL_PAGE),
         cursor: z.string().max(200).optional().describe('nextCursor from the previous page'),
       }),
       hints: { readOnly: true, idempotent: true },
@@ -533,7 +545,7 @@ export default defineConnector({
             format: 'metadata',
             metadataHeaders: SUMMARY_HEADERS,
           });
-          return summary(message);
+          return summary(message, ctx.account.identity);
         });
         return {
           ...(data.resultSizeEstimate !== undefined ? { estimatedTotal: data.resultSizeEstimate } : {}),

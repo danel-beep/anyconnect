@@ -14,6 +14,7 @@ import {
   type FieldLocale,
   rawResult,
 } from './sdk.js';
+import { truncateText } from './shape.js';
 
 const limit = (max: number, fallback: number) =>
   z.number().int().min(1).max(max).default(fallback).describe(`How many items to return (max ${max})`);
@@ -25,6 +26,15 @@ const isoDate = z
     'expected an ISO date, e.g. 2026-11-04 or 2026-11-04T10:00:00Z',
   );
 
+/** Most characters of a message's text in lists (search, what's new); read_chat shows it whole. */
+export const LIST_TEXT_CHARS = 400;
+
+/** Note a list result carries when it cut some texts (once per result, not per message). */
+export const CUT_NOTE = 'Texts ending in "… [+N chars]" are cut; read_chat shows them whole.';
+
+/** ISO time to the second: milliseconds cost the AI tokens and mean nothing in a chat. */
+const toSecond = (iso: string) => iso.replace(/\.\d+Z$/, 'Z');
+
 export function chatItem(chat: ChatView) {
   return {
     id: chat.id,
@@ -32,15 +42,21 @@ export function chatItem(chat: ChatView) {
     kind: chat.kind,
     ...(chat.username ? { username: chat.username } : {}),
     unread: chat.unread,
-    ...(chat.lastMessageAt ? { last_message_at: chat.lastMessageAt } : {}),
+    ...(chat.lastMessageAt ? { last_message_at: toSecond(chat.lastMessageAt) } : {}),
   };
 }
 
-export function messageItem(message: MessageView) {
+export interface MessageItemOptions {
+  /** The message is shown under its chat (read_chat): no chat id and title on every message. */
+  inChat?: boolean;
+  /** Cut the text to about this many characters, saying how much was left out (lists). */
+  maxText?: number;
+}
+
+export function messageItem(message: MessageView, options: MessageItemOptions = {}) {
   return {
     id: message.id,
-    chat_id: message.chatId,
-    chat: message.chatTitle,
+    ...(options.inChat ? {} : { chat_id: message.chatId, chat: message.chatTitle }),
     direction: message.direction,
     ...(message.sender?.name
       ? { from: message.sender.name }
@@ -48,9 +64,9 @@ export function messageItem(message: MessageView) {
         ? { from: 'me' }
         : {}),
     ...(message.sender?.id ? { from_id: message.sender.id } : {}),
-    date: message.sentAt,
-    ...(message.editedAt ? { edited_at: message.editedAt } : {}),
-    text: message.text,
+    date: toSecond(message.sentAt),
+    ...(message.editedAt ? { edited_at: toSecond(message.editedAt) } : {}),
+    text: options.maxText === undefined ? message.text : truncateText(message.text, options.maxText),
     ...(message.replyTo ? { reply_to: message.replyTo } : {}),
     ...(message.attachments.length
       ? {
@@ -73,6 +89,9 @@ export function messageItem(message: MessageView) {
  * Canonical item shapes of the shared `messages.*` capabilities (see `capabilities.ts`): the
  * unified cross-service tools only keep fields their schema knows, so map what differs.
  */
+const cutNote = (messages: MessageView[]) =>
+  messages.some((m) => m.text.length > LIST_TEXT_CHARS) ? { note: CUT_NOTE } : {};
+
 type ChatOut = ReturnType<typeof chatItem>;
 type MessageOut = ReturnType<typeof messageItem>;
 
@@ -170,7 +189,7 @@ export function messengerActions<TConfig, TCredentials>(
       input: z.object({
         query: z.string().max(200).optional().describe('Filter by chat title or @username (word prefixes)'),
         unread_only: z.boolean().default(false).describe('Only chats with unread messages'),
-        limit: limit(100, 30),
+        limit: limit(100, 20),
         cursor: z.string().max(200).optional().describe('next_cursor from the previous call'),
       }),
       hints: { readOnly: true, idempotent: true, openWorld: true },
@@ -248,8 +267,9 @@ export function messengerActions<TConfig, TCredentials>(
           ...(input.cursor ? { cursor: input.cursor } : {}),
         });
         return {
-          messages: page.items.map(messageItem),
+          messages: page.items.map((m) => messageItem(m, { maxText: LIST_TEXT_CHARS })),
           ...(page.nextCursor ? { next_cursor: page.nextCursor } : {}),
+          ...cutNote(page.items),
         };
       },
     }),
@@ -265,7 +285,7 @@ export function messengerActions<TConfig, TCredentials>(
           .max(200)
           .optional()
           .describe('next_cursor from the previous call (older messages)'),
-        limit: limit(200, 30),
+        limit: limit(200, 20),
       }),
       hints: { readOnly: true, idempotent: true, openWorld: true },
       capability: {
@@ -293,7 +313,7 @@ export function messengerActions<TConfig, TCredentials>(
         });
         return {
           chat: chatItem(result.chat),
-          messages: result.messages.map(messageItem),
+          messages: result.messages.map((m) => messageItem(m, { inChat: true })),
           ...(result.nextCursor ? { next_cursor: result.nextCursor } : {}),
           ...(result.note ? { note: result.note } : {}),
         };
@@ -313,7 +333,7 @@ export function messengerActions<TConfig, TCredentials>(
           .default(24)
           .describe('Look-back window when no cursor is given'),
         include_own: z.boolean().default(false).describe('Also include messages sent by this account'),
-        limit: limit(200, 50),
+        limit: limit(200, 30),
       }),
       hints: { readOnly: true, openWorld: true },
       run: async (input, ctx) => {
@@ -324,9 +344,10 @@ export function messengerActions<TConfig, TCredentials>(
           limit: input.limit,
         });
         return {
-          messages: result.messages.map(messageItem),
+          messages: result.messages.map((m) => messageItem(m, { maxText: LIST_TEXT_CHARS })),
           cursor: result.cursor,
           has_more: result.hasMore,
+          ...cutNote(result.messages),
         };
       },
     }),
@@ -361,7 +382,7 @@ export function messengerActions<TConfig, TCredentials>(
         if (result.messages.length > 0) {
           return {
             status: 'new_messages',
-            messages: result.messages.map(messageItem),
+            messages: result.messages.map((m) => messageItem(m)),
             cursor: result.cursor,
             has_more: result.hasMore,
           };

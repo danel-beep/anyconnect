@@ -3,7 +3,7 @@ import type { ImapFlow } from 'imapflow';
 import type Mail from 'nodemailer/lib/mailer/index.js';
 import { z } from 'zod';
 import { type AccountContext, ConnectorError, defineConnector } from '../../sdk.js';
-import { mailRead, mailSearch, mailSend } from '../email/capability.js';
+import { MAIL_PAGE, mailRead, mailSearch, mailSend } from '../email/capability.js';
 import {
   Addresses,
   buildForward,
@@ -859,7 +859,7 @@ export default defineConnector({
         before: z.iso.date().optional().describe('Received before (YYYY-MM-DD)'),
         unread: z.boolean().optional().describe('true: only unread; false: only read'),
         flagged: z.boolean().optional().describe('true: only starred/flagged'),
-        limit: z.number().int().min(1).max(50).default(15),
+        limit: z.number().int().min(1).max(50).default(MAIL_PAGE),
         cursor: z.string().max(20).optional().describe('nextCursor from the previous page'),
       }),
       hints: { readOnly: true, idempotent: true },
