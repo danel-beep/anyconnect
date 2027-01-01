@@ -11,11 +11,11 @@ import type {
   TrafficReport,
 } from '../analytics/reports.js';
 import { NONE } from '../analytics/reports.js';
-import { formatUsd } from '../lib/locale.js';
+import { formatUsd, spansYears } from '../lib/locale.js';
 import { AppShell, PageHead, type ShellInfo } from './app.js';
 import type { Key } from './i18n.js';
 import type { PageCtx } from './page-context.js';
-import { fmtDay, fmtNumber, Icon, pctClass } from './ui.js';
+import { DayAxis, fmtDay, fmtNumber, Icon, pctClass } from './ui.js';
 
 export const ANALYTICS_TABS = ['traffic', 'funnel', 'product', 'plans', 'retention'] as const;
 export type AnalyticsTab = (typeof ANALYTICS_TABS)[number];
@@ -147,7 +147,10 @@ export const AdminAnalyticsPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: Anal
     <AppShell ctx={ctx} shell={shell} section="admin-analytics" title={t('admin.nav.analytics')}>
       <PageHead
         title={t('an.title')}
-        sub={t('an.sub', { from: fmtDay(lang, view.range.from), to: fmtDay(lang, view.range.to) })}
+        sub={t('an.sub', {
+          from: fmtDay(lang, view.range.from, spansYears([view.range.from, view.range.to])),
+          to: fmtDay(lang, view.range.to, spansYears([view.range.from, view.range.to])),
+        })}
       />
       <nav class="nav-tabs" aria-label={t('an.title')}>
         {ANALYTICS_TABS.map((tab) => (
@@ -218,6 +221,7 @@ const DayChart: FC<{ ctx: PageCtx; title: string; days: { day: string; n: number
 }) => {
   const max = Math.max(1, ...days.map((d) => d.n));
   const total = days.reduce((a, d) => a + d.n, 0);
+  const withYear = spansYears(days.map((d) => d.day));
   return (
     <div class="card">
       <div class="card-head">
@@ -227,15 +231,15 @@ const DayChart: FC<{ ctx: PageCtx; title: string; days: { day: string; n: number
       <div class="chart" role="img" aria-label={title}>
         {total === 0 ? <span class="chart-empty">{ctx.t('an.noData')}</span> : null}
         {days.map((d) => (
-          <div class={`col${d.n === 0 ? ' zero' : ''}`} title={`${fmtDay(ctx.lang, d.day)}: ${d.n}`}>
+          <div
+            class={`col${d.n === 0 ? ' zero' : ''}`}
+            title={`${fmtDay(ctx.lang, d.day, withYear)}: ${d.n}`}
+          >
             <span class={pctClass('h', d.n, max)} />
           </div>
         ))}
       </div>
-      <div class="chart-axis">
-        <span>{days[0] ? fmtDay(ctx.lang, days[0].day) : null}</span>
-        <span>{days.length ? fmtDay(ctx.lang, days.at(-1)!.day) : null}</span>
-      </div>
+      <DayAxis lang={ctx.lang} days={days.map((d) => d.day)} />
     </div>
   );
 };
@@ -784,6 +788,7 @@ const heat = (n: number, of: number) =>
 
 const Retention: FC<{ ctx: PageCtx; report: RetentionReport }> = ({ ctx, report }) => {
   const { t, lang } = ctx;
+  const weeksSpanYears = spansYears(report.cohorts.map((c) => c.week));
   return (
     <div class="card flush">
       <div class="card-head pad">
@@ -804,7 +809,7 @@ const Retention: FC<{ ctx: PageCtx; report: RetentionReport }> = ({ ctx, report 
           <tbody>
             {[...report.cohorts].reverse().map((c) => (
               <tr>
-                <td class="nowrap">{fmtDay(lang, c.week)}</td>
+                <td class="nowrap">{fmtDay(lang, c.week, weeksSpanYears)}</td>
                 <td class="right num">{fmtNumber(lang, c.size)}</td>
                 {Array.from({ length: report.weeks }, (_, k) =>
                   k < c.active.length ? (

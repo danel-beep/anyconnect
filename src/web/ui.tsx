@@ -1,6 +1,6 @@
 import type { Child, FC } from 'hono/jsx';
 import { BRAND } from '../brand.js';
-import { formatAgo, formatDate, formatDay, formatNumber } from '../lib/locale.js';
+import { formatAgo, formatDate, formatDay, formatNumber, spansYears } from '../lib/locale.js';
 import { BRAND_ICONS } from './brand-icons.js';
 import { BRAND_MONOGRAMS } from './brand-monograms.js';
 import type { Key, Translate } from './i18n.js';
@@ -540,8 +540,24 @@ export function tWith(
     .filter((part) => part !== '');
 }
 
-/** A short day for chart axes: "6 окт." / "6 Oct". `day` is YYYY-MM-DD. */
+/** A short day for chart axes: "6 окт." / "6 Oct"; `withYear` adds the year. `day` is YYYY-MM-DD. */
 export const fmtDay = formatDay;
+
+/**
+ * The dates under a day chart: the first and last day of the series, with the year on both once
+ * the series crosses a new year ("3 Dec 2026 … 1 Jan 2027"). `days` is YYYY-MM-DD in order.
+ */
+export const DayAxis: FC<{ lang: string; days: readonly string[] }> = ({ lang, days }) => {
+  const withYear = spansYears(days);
+  const first = days[0];
+  const last = days.at(-1);
+  return (
+    <div class="chart-axis">
+      <span>{first ? formatDay(lang, first, withYear) : null}</span>
+      <span>{last ? formatDay(lang, last, withYear) : null}</span>
+    </div>
+  );
+};
 
 /** "5 minutes ago" style time for activity lists. */
 export const fmtAgo = formatAgo;

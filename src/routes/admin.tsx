@@ -13,6 +13,7 @@ import { type ConnectorDefinition, connectorText, type UiLanguage } from '../con
 import { isRecentAuth, isStrongAuth } from '../core/auth-methods.js';
 import { AppError } from '../lib/errors.js';
 import { IpAllowlist } from '../lib/ip-allowlist.js';
+import { upcomingDeadlines } from '../ops/deadlines.js';
 import {
   AdminAuditPage,
   AdminErrorsPage,
@@ -528,6 +529,12 @@ export function adminRoutes() {
           view={{
             version: s.ops.release,
             env: cfg.env,
+            deadlines: upcomingDeadlines(new Date()).map((d) => ({
+              id: d.id,
+              on: d.on,
+              days: d.days,
+              source: d.source,
+            })),
             health: health.checks.map((h) => ({
               name: h.name,
               status: h.status,

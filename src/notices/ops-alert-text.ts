@@ -5,6 +5,7 @@ type OpsAlert = Extract<OwnerNotice, { kind: 'ops_alert' }>;
 
 /** Bad news first: any open problem makes the whole alert a problem report. */
 export function opsAlertTitle(notice: OpsAlert): Key {
+  if (notice.items.every((item) => item.type === 'deadline')) return 'notice.ops.title.deadline';
   return notice.items.every((item) => item.type === 'recovered')
     ? 'notice.ops.title.ok'
     : 'notice.ops.title.problem';
@@ -36,6 +37,15 @@ function line(t: Translate, item: OpsAlertItem): string[] {
       return [
         `• ${t('notice.ops.errors', { n: item.count })}`,
         ...item.examples.map((e) => `  ${e.source}: ${e.message}`),
+      ];
+    case 'deadline':
+      return [
+        `• ${t(item.days === 0 ? 'notice.ops.deadlineToday' : 'notice.ops.deadline', {
+          n: item.days,
+          on: item.on,
+          what: t(`deadline.${item.id}` as Key),
+        })}`,
+        `  ${t(`deadline.${item.id}.action` as Key)}`,
       ];
   }
 }

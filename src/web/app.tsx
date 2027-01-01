@@ -15,10 +15,10 @@ import {
   CodeBlock,
   CopyField,
   CopyText,
+  DayAxis,
   FILTER_FROM,
   fmtAgo,
   fmtDate,
-  fmtDay,
   fmtNumber,
   GoogleG,
   Hidden,
@@ -2023,10 +2023,7 @@ export const ActivityPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: ActivityVi
                     </div>
                   ))}
                 </div>
-                <div class="chart-axis">
-                  <span>{view.daily[0] ? fmtDay(ctx.lang, view.daily[0].day) : null}</span>
-                  <span>{view.daily.length ? fmtDay(ctx.lang, view.daily.at(-1)!.day) : null}</span>
-                </div>
+                <DayAxis lang={ctx.lang} days={view.daily.map((d) => d.day)} />
               </div>
               <div class="card">
                 <h2>{t('app.activity.byService')}</h2>
