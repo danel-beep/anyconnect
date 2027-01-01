@@ -617,6 +617,18 @@ export const appEn = {
   'admin.system.db': 'Database',
   'admin.system.config': 'Settings',
   'admin.system.hint': 'Secrets are never shown here.',
+  'admin.deadlines.title': 'Service deadlines',
+  'admin.deadlines.sub':
+    'Dates announced by services that need work here. Admins get a reminder 90, 30, 14, 7 and 1 day before, and on the day itself.',
+  'admin.deadlines.days': 'in {n} {n|day|days}',
+  'admin.deadlines.today': 'today',
+  'admin.deadlines.source': 'Announcement',
+  'deadline.zendesk_api_tokens': 'Zendesk turns off API tokens',
+  'deadline.zendesk_api_tokens.action':
+    'Zendesk accounts connected with an API token stop working. The hub already asks their owners to reconnect with an OAuth client; check that none are left.',
+  'deadline.hubspot_v3': 'HubSpot stops supporting v1–v3 API paths and legacy private apps',
+  'deadline.hubspot_v3.action':
+    'Move the HubSpot connector to date-based API versions (/crm/objects/2026-03/…) and ask owners of accounts connected with a private app token to switch to a service key.',
   'admin.nav.errors': 'Errors',
   'admin.errors.sub':
     'Unexpected failures of the hub, grouped. Messages are cleaned of tokens and addresses; a group is forgotten {days} days after it was last seen.',
@@ -1401,6 +1413,18 @@ export const appRu: Record<AppKey, string> = {
   'admin.system.db': 'База данных',
   'admin.system.config': 'Настройки',
   'admin.system.hint': 'Секреты здесь никогда не показываются.',
+  'admin.deadlines.title': 'Сроки сервисов',
+  'admin.deadlines.sub':
+    'Даты, объявленные сервисами, к которым здесь нужна работа. Администраторам приходит напоминание за 90, 30, 14, 7 и 1 день и в сам день.',
+  'admin.deadlines.days': 'через {n} {n|день|дня|дней}',
+  'admin.deadlines.today': 'сегодня',
+  'admin.deadlines.source': 'Объявление',
+  'deadline.zendesk_api_tokens': 'Zendesk отключает токены API',
+  'deadline.zendesk_api_tokens.action':
+    'Аккаунты Zendesk, подключённые по токену API, перестанут работать. Хаб уже просит их владельцев переподключиться через OAuth-клиент; проверьте, что таких не осталось.',
+  'deadline.hubspot_v3': 'HubSpot прекращает поддержку путей API v1–v3 и старых частных приложений',
+  'deadline.hubspot_v3.action':
+    'Перевести коннектор HubSpot на версии API по датам (/crm/objects/2026-03/…) и попросить владельцев аккаунтов с токеном частного приложения перейти на сервисный ключ.',
   'admin.nav.errors': 'Ошибки',
   'admin.errors.sub':
     'Неожиданные сбои хаба, сгруппированные. Из текстов убраны токены и адреса; группа забывается через {days} дн. после последнего появления.',

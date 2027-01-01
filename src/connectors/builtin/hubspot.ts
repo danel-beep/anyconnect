@@ -2,7 +2,12 @@ import { defineManifestConnector } from '../manifest/compile.js';
 import type { CapabilityBinding, CapabilityOutput } from '../sdk.js';
 import { type ConnectorUi, withUi } from '../sdk.js';
 
-/** HubSpot CRM API v3 with a private app access token. */
+/**
+ * HubSpot CRM API v3 with an access token: a service key (HubSpot → Development → Keys), or an
+ * older private app token. Both are `pat-…` bearer tokens. HubSpot stopped creating legacy private
+ * apps on 26 Oct 2026; v1–v3 endpoints and legacy private apps become unsupported in Sep 2027, when
+ * the paths move to date-based versions (`/crm/objects/2026-03/…`).
+ */
 
 const CONTACT_PROPS = ['email', 'firstname', 'lastname', 'phone', 'company', 'jobtitle', 'lifecyclestage'];
 const COMPANY_PROPS = ['name', 'domain', 'industry', 'city', 'country', 'numberofemployees'];
@@ -79,7 +84,8 @@ const manifest = defineManifestConnector(
         token: {
           type: 'string',
           pattern: '^pat-',
-          description: 'Private app access token (pat-…): HubSpot → Settings → Integrations → Private apps',
+          description:
+            'Service key or private app access token (pat-…): HubSpot → Development → Keys → Service keys',
         },
       },
       required: ['token'],
@@ -210,39 +216,43 @@ const ui: ConnectorUi = {
       description: 'CRM HubSpot: поиск, создание и изменение контактов, компаний и сделок.',
       setup: {
         form: {
-          summary: 'Вы создаёте в HubSpot частное приложение с доступом к CRM и вставляете сюда его токен.',
+          summary: 'Вы создаёте в HubSpot сервисный ключ с доступом к CRM и вставляете его сюда.',
           minutes: 4,
-          needs: ['Аккаунт HubSpot с правами супер-администратора'],
+          needs: [
+            'Аккаунт HubSpot, где вы супер-администратор или у вас есть доступ к инструментам разработчика',
+          ],
           steps: [
             {
-              text: 'В HubSpot откройте **Настройки → Интеграции → Частные приложения** (Private apps) и нажмите **Создать частное приложение**.',
+              text: 'В HubSpot откройте **Development** (Разработка), в меню слева выберите **Keys → Service keys** и нажмите **Create service key**.',
               link: { label: 'Открыть HubSpot', url: 'https://app.hubspot.com/' },
             },
-            { text: 'На вкладке **Основная информация** (Basic info) назовите приложение Manyplug.' },
+            { text: 'В поле **Name** введите Manyplug.' },
             {
-              text: 'На вкладке **Области** (Scopes) в разделе CRM отметьте **Read** и **Write** для crm.objects.contacts, crm.objects.companies и crm.objects.deals.',
+              text: 'Нажмите **Add new scope** и отметьте crm.objects.contacts.read, crm.objects.contacts.write, crm.objects.companies.read, crm.objects.companies.write, crm.objects.deals.read и crm.objects.deals.write. Затем нажмите **Update**.',
             },
+            { text: 'Нажмите **Create** вверху справа и подтвердите создание в окне.' },
             {
-              text: 'Нажмите **Создать приложение**, затем на вкладке **Токен доступа** нажмите **Показать токен** и **Копировать**. Вставьте токен (начинается с pat-) в форму.',
+              text: 'Откройте ключ Manyplug в списке **Service keys**, нажмите **Show**, затем **Copy**. Вставьте ключ (начинается с pat-) в форму.',
               fills: ['token'],
             },
           ],
           tips: [
-            'Чтобы ИИ только читал, отметьте одни права **Read**.',
-            'Токен можно сменить или удалить в настройках того же приложения.',
+            'Чтобы ИИ только читал, отметьте одни области с окончанием **.read**.',
+            'Подключение с токеном старого частного приложения (private app) продолжит работать: HubSpot поддерживает такие токены до сентября 2027 года.',
+            'HubSpot советует менять ключ раз в полгода: нажмите **Rotate** на странице ключа и вставьте новый через **Переподключить**.',
           ],
           problems: [
             {
-              problem: 'В настройках нет пункта **Частные приложения**',
-              fix: 'В новых аккаунтах он находится в **Разработка → Устаревшие приложения** (Legacy apps): нажмите **Создать → Частное** и продолжите с шага 2.',
+              problem: 'В HubSpot нет раздела **Development** или пункта **Service keys**',
+              fix: 'Их видят только супер-администраторы и пользователи с правом **Developer tools access**. Попросите супер-администратора создать ключ или выдать вам это право.',
             },
             {
-              problem: 'Кнопки создания приложения нет или она неактивна',
-              fix: 'Создавать приложения может только супер-администратор. Попросите его создать приложение или выдать вам эти права.',
+              problem: 'HubSpot не даёт создать ещё один ключ',
+              fix: 'В одном аккаунте может быть не больше 100 приложений, сервисных ключей и MCP-коннекторов вместе. Удалите ненужный ключ кнопкой **Delete** внизу его страницы.',
             },
             {
               problem: 'ИИ пишет об ошибке 403 или «MISSING_SCOPES»',
-              fix: 'У приложения нет нужной области. Добавьте её на вкладке **Области**, сохраните изменения и вставьте токен через **Переподключить**.',
+              fix: 'У ключа нет нужной области. Откройте ключ, нажмите **Edit**, добавьте область и сохраните. Ключ остаётся прежним, переподключать не нужно.',
             },
           ],
         },
@@ -255,8 +265,8 @@ const ui: ConnectorUi = {
       ],
       fields: {
         token: {
-          label: 'Токен частного приложения',
-          hint: 'Настройки → Интеграции → Частные приложения → Токен доступа.',
+          label: 'Сервисный ключ',
+          hint: 'Development → Keys → Service keys → Show. Подойдёт и токен частного приложения.',
         },
       },
       actions: {
@@ -282,39 +292,41 @@ const ui: ConnectorUi = {
     en: {
       setup: {
         form: {
-          summary: 'You create a private app with CRM access in HubSpot and paste its token here.',
+          summary: 'You create a service key with CRM access in HubSpot and paste it here.',
           minutes: 4,
-          needs: ['A HubSpot account where you are a super admin'],
+          needs: ['A HubSpot account where you are a super admin or have developer tools access'],
           steps: [
             {
-              text: 'In HubSpot, open **Settings → Integrations → Private apps** and click **Create a private app**.',
+              text: 'In HubSpot, open **Development**, choose **Keys → Service keys** in the left sidebar and click **Create service key**.',
               link: { label: 'Open HubSpot', url: 'https://app.hubspot.com/' },
             },
-            { text: 'On the **Basic info** tab, name the app Manyplug.' },
+            { text: 'In the **Name** field, type Manyplug.' },
             {
-              text: 'On the **Scopes** tab, under CRM, tick **Read** and **Write** for crm.objects.contacts, crm.objects.companies and crm.objects.deals.',
+              text: 'Click **Add new scope** and tick crm.objects.contacts.read, crm.objects.contacts.write, crm.objects.companies.read, crm.objects.companies.write, crm.objects.deals.read and crm.objects.deals.write. Then click **Update**.',
             },
+            { text: 'Click **Create** at the top right and confirm in the dialog.' },
             {
-              text: 'Click **Create app**, then on the **Access token** tab click **Show token** and **Copy**. Paste the token (it starts with pat-) into the form.',
+              text: 'Open the Manyplug key in the **Service keys** list, click **Show**, then **Copy**. Paste the key (it starts with pat-) into the form.',
               fills: ['token'],
             },
           ],
           tips: [
-            'For read-only access, tick only the **Read** scopes.',
-            'You can rotate or delete the token in the same app’s settings.',
+            'For read-only access, tick only the scopes that end in **.read**.',
+            'A connection made with an older private app token keeps working: HubSpot supports those tokens until September 2027.',
+            'HubSpot suggests rotating the key every six months: click **Rotate** on the key’s page and paste the new one with **Reconnect**.',
           ],
           problems: [
             {
-              problem: 'There is no **Private apps** item in Settings',
-              fix: 'Newer accounts have it under **Development → Legacy apps**: click **Create → Private** and continue from step 2.',
+              problem: 'There is no **Development** section or **Service keys** item',
+              fix: 'Only super admins and users with **Developer tools access** see them. Ask a super admin to create the key, or to give you that permission.',
             },
             {
-              problem: 'The button to create an app is missing or greyed out',
-              fix: 'Only a super admin can create apps. Ask one to create the app, or to give you super admin rights.',
+              problem: 'HubSpot will not create another key',
+              fix: 'An account holds at most 100 apps, service keys and MCP connectors in total. Remove a key you no longer need with **Delete** at the bottom of its page.',
             },
             {
               problem: 'The AI reports error 403 or “MISSING_SCOPES”',
-              fix: 'The app lacks a scope. Add it on the **Scopes** tab, save the changes and paste the token with **Reconnect**.',
+              fix: 'The key lacks a scope. Open the key, click **Edit**, add the scope and save. The key stays the same, so there is nothing to reconnect.',
             },
           ],
         },
@@ -326,7 +338,10 @@ const ui: ConnectorUi = {
         'Which deals are due to close this month?',
       ],
       fields: {
-        token: { label: 'Private app token', hint: 'Settings → Integrations → Private apps → Access token.' },
+        token: {
+          label: 'Service key',
+          hint: 'Development → Keys → Service keys → Show. A private app token works too.',
+        },
       },
       actions: {
         search_contacts: {

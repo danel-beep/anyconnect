@@ -125,11 +125,23 @@ export const formatMoment = (lang: string, date: Date) =>
     timeZone: 'UTC',
   }).format(date)} UTC`;
 
-/** A short day for chart axes: "6 Oct" / "6 окт.". `day` is YYYY-MM-DD. */
-export const formatDay = (lang: string, day: string) =>
-  new Intl.DateTimeFormat(INTL_LOCALE[pickLocale(lang)], { day: 'numeric', month: 'short', timeZone: 'UTC' })
+/**
+ * A short day for chart axes: "6 Oct" / "6 окт."; with `withYear`, "6 Oct 2026" / "6 окт. 2026 г.".
+ * `day` is YYYY-MM-DD. Labels of one series pass `spansYears(days)`, so "31 Dec … 1 Jan" never
+ * reads as one year.
+ */
+export const formatDay = (lang: string, day: string, withYear = false) =>
+  new Intl.DateTimeFormat(INTL_LOCALE[pickLocale(lang)], {
+    day: 'numeric',
+    month: 'short',
+    ...(withYear ? { year: 'numeric' as const } : {}),
+    timeZone: 'UTC',
+  })
     .format(new Date(`${day}T00:00:00Z`))
     .replace(/ /g, NBSP);
+
+/** Whether days (YYYY-MM-DD, any order) fall in more than one calendar year. */
+export const spansYears = (days: readonly string[]) => new Set(days.map((d) => d.slice(0, 4))).size > 1;
 
 /** "5 minutes ago" style time for activity lists; past a month, the date. */
 export function formatAgo(lang: string, date: Date, now = Date.now()): string {

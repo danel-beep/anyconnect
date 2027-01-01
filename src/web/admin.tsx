@@ -7,9 +7,9 @@ import type { Key, Locale, Translate } from './i18n.js';
 import type { PageCtx } from './page-context.js';
 import {
   CopyField,
+  DayAxis,
   fmtAgo,
   fmtDate,
-  fmtDay,
   fmtNumber,
   Hidden,
   Icon,
@@ -145,10 +145,7 @@ export const AdminOverviewPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: Admin
               </div>
             ))}
           </div>
-          <div class="chart-axis">
-            <span>{view.days[0] ? fmtDay(ctx.lang, view.days[0].day) : null}</span>
-            <span>{view.days.length ? fmtDay(ctx.lang, view.days.at(-1)!.day) : null}</span>
-          </div>
+          <DayAxis lang={ctx.lang} days={view.days.map((d) => d.day)} />
         </div>
         <div class="card">
           <div class="card-head">
@@ -162,10 +159,7 @@ export const AdminOverviewPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: Admin
               </div>
             ))}
           </div>
-          <div class="chart-axis">
-            <span>{view.days[0] ? fmtDay(ctx.lang, view.days[0].day) : null}</span>
-            <span>{view.days.length ? fmtDay(ctx.lang, view.days.at(-1)!.day) : null}</span>
-          </div>
+          <DayAxis lang={ctx.lang} days={view.days.map((d) => d.day)} />
         </div>
       </div>
       <div class="grid-2">
@@ -1053,6 +1047,8 @@ export interface AdminSystemView {
   /** The address to register in every provider's OAuth app. */
   redirectUri: string;
   apps: OAuthAppView[];
+  /** Service deadlines within `SHOW_WITHIN_DAYS`, soonest first (`src/ops/deadlines.ts`). */
+  deadlines: Array<{ id: string; on: string; days: number; source: string }>;
 }
 
 const LEVEL_DOT = { ok: 'ok', warn: 'warn', off: 'off' } as const;
@@ -1107,6 +1103,38 @@ export const AdminSystemPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: AdminSy
           ))}
         </ul>
       </div>
+      {view.deadlines.length ? (
+        <div class="card flush" id="deadlines">
+          <div class="card-head pad">
+            <div>
+              <h2>{t('admin.deadlines.title')}</h2>
+              <p class="small muted">{t('admin.deadlines.sub')}</p>
+            </div>
+          </div>
+          <ul class="plain pad-x">
+            {view.deadlines.map((d) => (
+              <li>
+                <span class="check-label">
+                  <span class={`dot ${d.days <= 30 ? 'warn' : 'off'}`} />
+                  <span>
+                    <strong>{t(`deadline.${d.id}` as Key)}</strong>
+                    <span class="small muted d-block">
+                      {t(`deadline.${d.id}.action` as Key)}{' '}
+                      <a href={d.source} rel="noopener noreferrer" target="_blank">
+                        {t('admin.deadlines.source')}
+                      </a>
+                    </span>
+                  </span>
+                </span>
+                <span class="small muted nowrap">
+                  {d.on} ·{' '}
+                  {d.days === 0 ? t('admin.deadlines.today') : t('admin.deadlines.days', { n: d.days })}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <div class="card flush" id="jobs">
         <div class="card-head pad">
           <div>

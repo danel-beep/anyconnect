@@ -134,6 +134,15 @@ export function builtinJobs(deps: {
       },
     },
     {
+      name: 'ops.deadlines',
+      description: 'Remind the admins of service deadlines (src/ops/deadlines.ts)',
+      cron: '0 8 * * *',
+      expectEveryMs: 50 * 3_600_000,
+      run: async () => {
+        await deps.opsAlerts.remindDeadlines();
+      },
+    },
+    {
       name: 'accounts.refresh_tokens',
       description: 'Refresh OAuth tokens that expire within 15 minutes',
       cron: '*/5 * * * *',

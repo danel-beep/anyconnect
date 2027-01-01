@@ -90,7 +90,8 @@ export type OwnerNotice =
  * One finding of an ops alert. `component` is a status page component (`web`, `mcp`, `messaging`...).
  * `problem`: it has been degraded or down for `minutes`; `recovered`: it works again after `minutes`;
  * `not_running`: nobody sampled the status for `minutes` from `from` (the hub or its jobs were not
- * running; learnt only once it runs again); `errors`: new or reopened groups in the error tracker.
+ * running; learnt only once it runs again); `errors`: new or reopened groups in the error tracker;
+ * `deadline`: a date the hub depends on is `days` away (`src/ops/deadlines.ts`).
  */
 export type OpsAlertItem =
   | {
@@ -102,7 +103,8 @@ export type OpsAlertItem =
     }
   | { type: 'recovered'; component: string; minutes: number }
   | { type: 'not_running'; from: Date; minutes: number }
-  | { type: 'errors'; count: number; examples: Array<{ source: string; message: string }> };
+  | { type: 'errors'; count: number; examples: Array<{ source: string; message: string }> }
+  | { type: 'deadline'; id: string; on: string; days: number };
 
 /**
  * `sign_in`: a sign-in from a browser the user has not used before. `app_connected` /

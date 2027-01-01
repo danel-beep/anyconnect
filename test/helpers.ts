@@ -68,8 +68,14 @@ export function pgToolsMatchServer(databaseUrl = TEST_DATABASE_URL): boolean {
 export async function resetDatabase(databaseUrl = TEST_DATABASE_URL): Promise<void> {
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 1 });
   try {
+    // Every job-queue schema too (jobs.test.ts makes its own): left behind, they end up in the backup
+    // drill's dump, whose daily queue_stats partitions pg_restore --clean cannot drop.
+    const { rows } = await pool.query<{ name: string }>(
+      "select nspname as name from pg_namespace where nspname like 'pgboss%'",
+    );
+    const queues = rows.map((r) => `DROP SCHEMA IF EXISTS ${pg.escapeIdentifier(r.name)} CASCADE;`).join(' ');
     await pool.query(
-      'DROP SCHEMA IF EXISTS public CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE; DROP SCHEMA IF EXISTS pgboss CASCADE; CREATE SCHEMA public;',
+      `DROP SCHEMA IF EXISTS public CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE; ${queues} CREATE SCHEMA public;`,
     );
     await runMigrations(pool);
   } finally {

@@ -4,6 +4,7 @@ import type { Db } from '../db/client.js';
 import { errorGroups, statusIncidents, users } from '../db/schema.js';
 import type { Logger } from '../logger.js';
 import type { HealthCheck } from './checks.js';
+import { DEADLINES, type Deadline, deadlinesToRemind } from './deadlines.js';
 import { scrubSecrets } from './scrub.js';
 
 const MINUTE = 60_000;
@@ -205,6 +206,32 @@ export class OpsAlerts {
           ),
         );
     if (delivered) logger.info({ items: items.length }, 'ops alert sent');
+    return { items: items.length, delivered };
+  }
+
+  /**
+   * Reminds the admins of the dates in `src/ops/deadlines.ts` that are one of the reminder days away.
+   * Run once a day (job `ops.deadlines`): the day is the occasion, so nothing is recorded.
+   */
+  async remindDeadlines(
+    list: readonly Deadline[] = DEADLINES,
+  ): Promise<{ items: number; delivered: boolean }> {
+    const now = new Date(this.deps.now?.() ?? Date.now());
+    const items: OpsAlertItem[] = deadlinesToRemind(now, list).map((d) => ({
+      type: 'deadline',
+      id: d.id,
+      on: d.on,
+      days: d.days,
+    }));
+    if (items.length === 0) return { items: 0, delivered: false };
+    const recipients = await this.recipients();
+    const results = await Promise.all(
+      recipients.map((id) =>
+        this.deps.notifier.notify(id, { kind: 'ops_alert', items, url: `${this.deps.systemUrl}#deadlines` }),
+      ),
+    );
+    const delivered = results.includes('sent');
+    if (!delivered) this.deps.logger.warn({ items: items.length }, 'deadline reminder not delivered');
     return { items: items.length, delivered };
   }
 
