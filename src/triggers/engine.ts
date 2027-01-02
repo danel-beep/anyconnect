@@ -98,6 +98,8 @@ export interface TriggerEngineDeps {
   enqueue?: (eventId: string, workspaceId: string) => Promise<boolean>;
   /** Where the user manages triggers, for notices. */
   pageUrl: string;
+  /** Whether an admin turned the service off for now (`KillSwitches.paused`): background reads wait. */
+  paused?: (connectorId: string) => Promise<boolean>;
   logger: Logger;
   onError?: (error: unknown, context: Record<string, string | number | boolean | undefined>) => void;
 }
@@ -232,6 +234,8 @@ export class TriggerEngine {
     for (const account of rows) {
       if (!account.enabled || !(await reader.reads(account))) continue;
       if (options.background && this.deps.accounts.sealed(account)) continue;
+      // An admin turned the service off (docs/OPERATIONS.md, «Аварии»): nothing is asked of it.
+      if (options.background && (await this.deps.paused?.(account.connectorId))) continue;
       if (options.background && polled) {
         if (account.status === 'needs_reauth') continue;
         if ((this.backoff.get(`${source}:${account.id}`)?.until ?? 0) > now) continue;

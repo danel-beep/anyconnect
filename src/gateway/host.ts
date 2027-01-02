@@ -1,4 +1,5 @@
 import { and, eq, inArray } from 'drizzle-orm';
+import { BRAND } from '../brand.js';
 import {
   DeliveryError,
   type InboundChat,
@@ -23,6 +24,7 @@ import type {
   StartLoginInput,
 } from '../messaging/gateway-client.js';
 import type { Messaging } from '../messaging/index.js';
+import type { KillSwitches } from '../ops/switches.js';
 import type { DriverSession, LiveSession, LoginFlow, SessionDriver } from './drivers/types.js';
 import { SessionError } from './drivers/types.js';
 import type { LeaseManager } from './leases.js';
@@ -134,6 +136,11 @@ export class SessionHost implements DeliveryExecutor {
       logger: Logger;
       /** A session came online: deliver its queued messages now. */
       onOnline?: (accountId: string) => void;
+      /**
+       * Emergency switches (`src/ops/switches.ts`): sessions of a service an admin turned off end at
+       * the next scan and are not started again, and logins wait, until it is turned back on.
+       */
+      switches?: Pick<KillSwitches, 'paused' | 'pausedServices'>;
       random?: () => number;
     },
     options: Partial<HostOptions> = {},
@@ -202,9 +209,11 @@ export class SessionHost implements DeliveryExecutor {
       .innerJoin(messengerAccounts, eq(messengerAccounts.accountId, accounts.id))
       .where(and(inArray(accounts.connectorId, connectorIds), eq(accounts.enabled, true)));
     const now = new Date();
+    const off = await this.deps.switches?.pausedServices();
     return rows
       .filter((row) => {
         if (this.running.has(row.id)) return false;
+        if (off && (off.all || off.services.includes(row.connectorId))) return false;
         if (row.state === 'needs_login') return false;
         // Accounts stopped by an older gateway after too many failures are retried like an open
         // circuit; the rest of the stopped ones wait for the user.
@@ -221,6 +230,7 @@ export class SessionHost implements DeliveryExecutor {
   async scan(): Promise<void> {
     if (this.stopping) return;
     try {
+      await this.stopPaused();
       const free = this.options.maxSessions - this.running.size;
       if (free <= 0) return;
       for (const accountId of (await this.candidates()).slice(0, free)) {
@@ -229,6 +239,30 @@ export class SessionHost implements DeliveryExecutor {
       }
     } catch (error) {
       this.deps.logger.warn({ err: error }, 'session scan failed');
+    }
+  }
+
+  /**
+   * Ends the sessions of services an admin turned off (a ban loop, a flood of errors). The account
+   * keeps its state and lease history: once the service is turned back on, the next scan starts it.
+   */
+  private async stopPaused(): Promise<void> {
+    if (!this.deps.switches || this.running.size === 0) return;
+    const off = await this.deps.switches.pausedServices();
+    if (!off.all && off.services.length === 0) return;
+    const rows = await this.deps.db
+      .select({ id: accounts.id, connectorId: accounts.connectorId })
+      .from(accounts)
+      .where(inArray(accounts.id, [...this.running.keys()]));
+    const stop = rows.filter((row) => off.all || off.services.includes(row.connectorId));
+    for (const row of stop) {
+      const running = this.running.get(row.id);
+      if (!running) continue;
+      this.deps.logger.warn(
+        { account: row.id, connector: row.connectorId },
+        'messenger session stopped: service switched off',
+      );
+      await this.shutdown(running);
     }
   }
 
@@ -498,6 +532,18 @@ export class SessionHost implements DeliveryExecutor {
   // -------------------------------------------------------------------------
 
   async startLogin(accountId: string, input: StartLoginInput): Promise<LoginView> {
+    if (this.deps.switches) {
+      const [row] = await this.deps.db
+        .select({ connectorId: accounts.connectorId })
+        .from(accounts)
+        .where(eq(accounts.id, accountId))
+        .limit(1);
+      if (row && (await this.deps.switches.paused(row.connectorId)))
+        throw new HostError(
+          'upstream',
+          `This messenger is paused on ${BRAND.name} for a while; try again later.`,
+        );
+    }
     const existing = this.running.get(accountId);
     if (existing) await this.shutdown(existing);
     const claimedAt = Date.now();

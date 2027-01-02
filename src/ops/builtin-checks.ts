@@ -34,6 +34,30 @@ export function databaseCheck(pool: pg.Pool, slowMs = 1000): HealthCheck {
   };
 }
 
+/** What the database takes on disk, in bytes (the database only: WAL and other databases not counted). */
+export const DATABASE_SIZE_SQL = 'select pg_database_size(current_database())::bigint as bytes';
+
+/**
+ * How full the database's disk is, against the plan's storage (`DATABASE_DISK_LIMIT_MB`): degraded
+ * from 85% (time to clean up or grow the disk, docs/OPERATIONS.md «Аварии»), down from 95%. Not
+ * critical: a full-looking disk is no reason to take instances out of rotation. WAL and temporary
+ * files come on top of this number, hence the margin.
+ */
+export function databaseDiskCheck(pool: pg.Pool, limitBytes: number): HealthCheck {
+  return {
+    name: 'database_disk',
+    critical: false,
+    components: ['database'],
+    async run() {
+      const { rows } = await pool.query<{ bytes: string }>(DATABASE_SIZE_SQL);
+      const bytes = Number(rows[0]?.bytes ?? 0);
+      const share = bytes / limitBytes;
+      const detail = `${Math.round(share * 100)}% full (${Math.round(bytes / 1048576)} of ${Math.round(limitBytes / 1048576)} MB)`;
+      return { status: share >= 0.95 ? 'down' : share >= 0.85 ? 'degraded' : 'ok', detail };
+    },
+  };
+}
+
 /** Migrations this build ships with (from drizzle/meta/_journal.json). */
 export function expectedMigrations(folder = MIGRATIONS_FOLDER): { count: number; lastWhen: number } {
   const journal = JSON.parse(readFileSync(join(folder, 'meta', '_journal.json'), 'utf8')) as {
@@ -195,6 +219,8 @@ export function connectionsCheck(deps: {
   db: Db;
   /** Built-in services by id (user-defined services are private and not reported). */
   services: () => ReadonlyMap<string, string>;
+  /** Services an admin turned off (`src/ops/switches.ts`): users cannot use them, so they count too. */
+  switchedOff?: () => Promise<{ all: boolean; services: string[] }>;
   windowMs?: number;
   minCalls?: number;
   ratio?: number;
@@ -228,7 +254,15 @@ export function connectionsCheck(deps: {
         )
         .map((r) => names.get(r.connectorId!)!)
         .sort();
-      return failing.length ? { status: 'degraded', detail: failing.join(', ') } : { status: 'ok' };
+      const off = await deps.switchedOff?.();
+      const paused = off?.all
+        ? ['all services (paused)']
+        : (off?.services ?? [])
+            .filter((id) => names.has(id))
+            .map((id) => `${names.get(id)!} (paused)`)
+            .sort();
+      const problems = [...paused, ...failing.filter((name) => !paused.includes(`${name} (paused)`))];
+      return problems.length ? { status: 'degraded', detail: problems.join(', ') } : { status: 'ok' };
     },
   };
 }

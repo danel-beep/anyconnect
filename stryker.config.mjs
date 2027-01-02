@@ -21,9 +21,18 @@ export const GROUPS = {
   executor: {
     mutate: [
       'src/hub/executor.ts',
-      'src/hub/stages/{risk,exposure,automation,confirm-floor,limits,quota}.ts',
+      'src/hub/stages/{risk,exposure,automation,confirm-floor,limits,quota,switch}.ts',
+      'src/ops/switches.ts',
     ],
-    tests: ['executor', 'hub-stage-edges', 'hub-executor.e2e', 'exposure.e2e', 'triggers-units', 'untrusted'],
+    tests: [
+      'executor',
+      'hub-stage-edges',
+      'hub-executor.e2e',
+      'exposure.e2e',
+      'triggers-units',
+      'untrusted',
+      'kill-switches.e2e',
+    ],
   },
   catalog: {
     mutate: ['src/hub/catalog.ts'],
@@ -50,7 +59,7 @@ export const GROUPS = {
   },
   tokens: {
     mutate: [
-      'src/core/{principal,vault-scope,api-tokens,oauth-tokens,teams}.ts',
+      'src/core/{principal,vault-scope,api-tokens,oauth-tokens,teams,leaked-tokens}.ts',
       'src/oauth/{server,redirect,clients}.ts',
     ],
     tests: [
@@ -65,6 +74,7 @@ export const GROUPS = {
       'teams.e2e',
       'team-journey.e2e',
       'e2e/token-refresh.e2e',
+      'kill-switches.e2e',
     ],
   },
 };

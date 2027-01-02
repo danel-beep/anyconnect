@@ -12,6 +12,7 @@ import { createNetworkPolicy, type NetworkPolicy } from '../lib/network.js';
 import type { Logger } from '../logger.js';
 import { Dispatcher } from '../messaging/dispatcher.js';
 import { createMessaging, type Messaging } from '../messaging/index.js';
+import { KillSwitches } from '../ops/switches.js';
 import type { GatewayConfig } from './config.js';
 import type { SessionDriver } from './drivers/types.js';
 import { type HostOptions, SessionHost } from './host.js';
@@ -84,6 +85,7 @@ export function createGatewayRuntime(
         logger: logger.child({ component: 'db-listener' }),
       });
   const listener = options.listener ?? ownListener;
+  const switches = new KillSwitches({ db, ...(listener ? { listener } : {}) });
   const leases = new LeaseManager(db, instanceId, {
     ownerUrl: config.advertiseUrl,
     ttlMs: options.leaseTtlMs ?? 30_000,
@@ -100,6 +102,7 @@ export function createGatewayRuntime(
       drivers: options.drivers,
       logger,
       onOnline: () => dispatcher?.kick(),
+      switches,
     },
     { maxSessions: config.maxSessions, ...options.host },
   );

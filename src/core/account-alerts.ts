@@ -1,4 +1,4 @@
-import { and, eq, exists, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, eq, exists, inArray, isNotNull, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { ConnectorResolver } from '../connectors/registry.js';
 import type { Db } from '../db/client.js';
 import { accountOauth, accounts, messengerAccounts, workspaceMembers } from '../db/schema.js';
@@ -25,6 +25,12 @@ export class AccountAlerts {
       /** The page where the owner reconnects the account. */
       reconnectUrl: (workspaceId: string, service: string, accountId: string) => Promise<string>;
       logger: Logger;
+      /**
+       * Services an admin turned off (`KillSwitches.pausedServices`): their owners are not asked to
+       * sign in again while the service is off (a provider that blocked the hub's app, a mass
+       * revocation being sorted out); they hear of it once it is back on.
+       */
+      paused?: () => Promise<{ all: boolean; services: string[] }>;
     },
   ) {}
 
@@ -35,6 +41,8 @@ export class AccountAlerts {
       .update(accounts)
       .set({ reauthNotifiedAt: null, updatedAt: sql`${accounts.updatedAt}` })
       .where(and(isNotNull(accounts.reauthNotifiedAt), ne(accounts.status, 'needs_reauth')));
+    const paused = await this.deps.paused?.();
+    if (paused?.all) return { notified: 0, waiting: 0 };
 
     const rows = await db
       .select({
@@ -51,6 +59,7 @@ export class AccountAlerts {
           eq(accounts.status, 'needs_reauth'),
           eq(accounts.enabled, true),
           isNull(accounts.reauthNotifiedAt),
+          paused?.services.length ? notInArray(accounts.connectorId, paused.services) : undefined,
           // Only accounts that were connected once: one whose sign-in was never finished is not
           // broken, the dashboard already asks to finish it. Messengers with a session (personal
           // Telegram) keep no credentials: theirs counts once the session was online.

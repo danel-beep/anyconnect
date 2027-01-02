@@ -17,6 +17,9 @@ const UNAVAILABLE_CODES = new Set([
   // read_only_sql_transaction: a write on a server that accepts none for now (maintenance, a
   // standby during failover, a full disk). The hub never opens read-only transactions itself.
   '25006',
+  // disk_full: writes fail until space is freed or the disk grows (docs/OPERATIONS.md «Аварии»);
+  // a temporary outage for callers, not a bug of the request.
+  '53100',
   '53300', // too_many_connections
   '53400', // configuration_limit_exceeded
 ]);

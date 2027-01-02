@@ -49,6 +49,11 @@ const EnvSchema = z.object({
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).default(10),
   /** A database query without an answer for this long fails and its connection is dropped (0: off). */
   DATABASE_QUERY_TIMEOUT_SECONDS: z.coerce.number().int().min(0).default(60),
+  /**
+   * The database's disk size in MB (the plan's storage). With it the `database_disk` check warns at
+   * 85% full and reports trouble at 95%, before writes start failing (0 or unset: no check).
+   */
+  DATABASE_DISK_LIMIT_MB: z.coerce.number().int().min(0).default(0),
   /** 32-byte key (base64 or hex) used to encrypt service credentials at rest. */
   ENCRYPTION_KEY: optionalString,
   /** Previous keys, comma separated. Still used for decryption so keys can be rotated. */
@@ -211,7 +216,7 @@ export interface AppConfig {
   secureCookies: boolean;
   /** How to find the client IP behind proxies (`hops: 0` = use the socket address). */
   trustProxy: TrustProxy;
-  database: { url: string; poolMax: number; queryTimeoutMs: number };
+  database: { url: string; poolMax: number; queryTimeoutMs: number; diskLimitBytes: number };
   encryption: { key: string | undefined; previousKeys: string[] };
   admin: { email: string; password: string } | undefined;
   logLevel: Env['LOG_LEVEL'];
@@ -546,6 +551,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
       url: env.DATABASE_URL,
       poolMax: env.DATABASE_POOL_MAX,
       queryTimeoutMs: env.DATABASE_QUERY_TIMEOUT_SECONDS * 1000,
+      diskLimitBytes: env.DATABASE_DISK_LIMIT_MB * 1024 * 1024,
     },
     encryption: {
       key: env.ENCRYPTION_KEY,

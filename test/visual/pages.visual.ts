@@ -233,6 +233,22 @@ async function seed(): Promise<void> {
     endedAt: new Date(Date.now() - 3 * 3_600_000 + 12 * 60_000),
   });
 
+  // Emergency switches in force (admin → System), after the status sample so /status keeps its look.
+  await hub.services.switches.set({
+    connectorId: 'gmail',
+    action: 'send',
+    mode: 'off',
+    reason: 'Gmail answers 500 to every send since the 14:00 deploy',
+    setBy: 'owner@example.com',
+    expiresAt: new Date(Date.now() + 2 * 3_600_000),
+  });
+  await hub.services.switches.set({
+    connectorId: 'telegram',
+    mode: 'read_only',
+    reason: 'Sessions in a ban loop',
+    setBy: 'cli',
+  });
+
   // A brand-new user: every empty state.
   const fresh = new TestBrowser(hub.baseUrl);
   const signedIn = await google.signIn(fresh, {

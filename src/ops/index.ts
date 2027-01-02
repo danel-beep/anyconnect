@@ -6,6 +6,7 @@ import type { Logger } from '../logger.js';
 import {
   connectionsCheck,
   databaseCheck,
+  databaseDiskCheck,
   eventLoopCheck,
   jobsCheck,
   migrationsCheck,
@@ -17,6 +18,7 @@ import { ErrorReporter } from './errors.js';
 import { Lifecycle } from './lifecycle.js';
 import { SentrySink } from './sentry.js';
 import { StatusService } from './status.js';
+import type { KillSwitches } from './switches.js';
 
 /** Operations: error tracking, health checks, job run history. Wired once in `createServices`. */
 export interface Ops {
@@ -88,6 +90,8 @@ export function createOps(deps: {
         ...(deps.probeFetch ? { fetch: deps.probeFetch } : {}),
       }),
     );
+  if (config.database.diskLimitBytes > 0)
+    health.register(databaseDiskCheck(database.pool, config.database.diskLimitBytes));
   const status = new StatusService({ db: database.db, health });
   return {
     release,
@@ -109,8 +113,15 @@ export function watchConnections(
   ops: Ops,
   db: Database['db'],
   names: () => ReadonlyMap<string, string>,
+  switches?: KillSwitches,
 ): void {
-  ops.health.register(connectionsCheck({ db, services: names }));
+  ops.health.register(
+    connectionsCheck({
+      db,
+      services: names,
+      ...(switches ? { switchedOff: () => switches.pausedServices() } : {}),
+    }),
+  );
 }
 
 /** Registers the job check once the queue knows its jobs. */

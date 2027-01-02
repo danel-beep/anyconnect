@@ -85,6 +85,7 @@ import type { UserSecurity } from './security-tools.js';
 import type { SetupContext } from './setup-tools.js';
 import { shapeData } from './shaping.js';
 import { defaultStages, recordToolCall } from './stages/index.js';
+import type { SwitchBoard } from './stages/switch.js';
 import type { WorkspaceTriggers } from './trigger-tools.js';
 import type { UsageMeter } from './usage.js';
 
@@ -120,6 +121,8 @@ export interface HubDeps {
   meter?: UsageMeter;
   /** Plan limits (stage `quota`); without it nothing is limited. */
   quota?: QuotaGate;
+  /** Emergency switches (stage `switch`, `src/ops/switches.ts`); without it nothing is switched off. */
+  switches?: SwitchBoard;
   /** Replaces built-in stages or fills the policy / confirm / untrusted slots. */
   stages?: StageMap;
   /**
@@ -192,6 +195,7 @@ export class Hub {
           },
           ...(deps.meter ? { meter: deps.meter } : {}),
           ...(deps.quota ? { quota: deps.quota } : {}),
+          ...(deps.switches ? { switches: deps.switches } : {}),
         }),
         ...deps.stages,
       },

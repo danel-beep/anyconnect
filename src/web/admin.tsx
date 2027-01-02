@@ -870,6 +870,8 @@ const AUDIT_ACTIONS: Record<string, Key> = {
   'user.delete': 'admin.action.user.delete',
   'error.resolve': 'admin.action.error.resolve',
   'error.reopen': 'admin.action.error.reopen',
+  'switch.set': 'admin.action.switch.set',
+  'switch.clear': 'admin.action.switch.clear',
 };
 
 /** One readable line for an admin log entry ("Free → Personal until Dec 31, 2026"). */
@@ -901,6 +903,15 @@ function auditDetails(t: Translate, lang: Locale, action: string, d: Record<stri
       break;
     case 'plan.request.decline':
       parts.push(plan(d.plan));
+      break;
+    case 'switch.set':
+      parts.push(
+        `${str(d.key) === '*' ? t('admin.switches.all') : str(d.key)}: ${t(d.mode === 'read_only' ? 'admin.switches.mode.read_only' : 'admin.switches.mode.off')}`,
+      );
+      if (d.until) parts.push(t('admin.audit.until', { date: date(d.until) }));
+      break;
+    case 'switch.clear':
+      parts.push(str(d.key) === '*' ? t('admin.switches.all') : str(d.key));
       break;
     case 'user.sign_out':
       parts.push(
@@ -1049,7 +1060,144 @@ export interface AdminSystemView {
   apps: OAuthAppView[];
   /** Service deadlines within `SHOW_WITHIN_DAYS`, soonest first (`src/ops/deadlines.ts`). */
   deadlines: Array<{ id: string; on: string; days: number; source: string }>;
+  /** Emergency switches in force (`src/ops/switches.ts`), most general first. */
+  switches: SwitchView[];
+  /** Built-in services an admin can switch off, by name. */
+  services: Array<{ id: string; name: string }>;
+  flash?: Flashing['flash'];
 }
+
+/** One emergency switch: a service, one of its actions, or every service turned off or read-only. */
+export interface SwitchView {
+  key: string;
+  /** Service name; null = every service. */
+  service: string | null;
+  action: string | null;
+  mode: 'off' | 'read_only';
+  reason: string;
+  setBy: string;
+  createdAt: Date;
+  expiresAt: Date | null;
+}
+
+/** Emergency switches: what is turned off for everyone now, and the form to turn something off. */
+const SwitchesCard: FC<{ ctx: PageCtx; view: AdminSystemView }> = ({ ctx, view }) => {
+  const { t, lang } = ctx;
+  const csrf = { csrf: ctx.csrf };
+  return (
+    <div class="card flush" id="switches">
+      <div class="card-head pad">
+        <div>
+          <h2>{t('admin.switches.title')}</h2>
+          <p class="small muted">{t('admin.switches.sub')}</p>
+        </div>
+      </div>
+      {view.switches.length === 0 ? (
+        <p class="muted pad-x">{t('admin.switches.none')}</p>
+      ) : (
+        <ul class="plain pad-x" data-switches>
+          {view.switches.map((s) => (
+            <li>
+              <span class="check-label">
+                <span class={`dot ${s.mode === 'off' ? 'bad' : 'warn'}`} />
+                <span>
+                  <strong>
+                    {s.service ?? t('admin.switches.all')}
+                    {s.action ? ` · ${s.action}` : ''}
+                  </strong>
+                  <span class="small muted d-block">
+                    {t(`admin.switches.mode.${s.mode}`)} · {s.reason}
+                  </span>
+                  <span class="small muted d-block">
+                    {t('admin.switches.by', { who: s.setBy })}{' '}
+                    <LocalTime lang={lang} date={s.createdAt} withTime /> ·{' '}
+                    {s.expiresAt ? (
+                      <>
+                        {t('admin.switches.until')} <LocalTime lang={lang} date={s.expiresAt} withTime />
+                      </>
+                    ) : (
+                      t('admin.switches.untilCleared')
+                    )}
+                  </span>
+                </span>
+              </span>
+              <form
+                method="post"
+                action="/admin/switches/clear"
+                data-confirm={t('admin.switches.clearConfirm')}
+              >
+                <Hidden values={{ ...csrf, key: s.key }} />
+                <button type="submit" class="sm">
+                  {t('admin.switches.clear')}
+                </button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form
+        method="post"
+        action="/admin/switches"
+        class="pad-x"
+        data-confirm={t('admin.switches.setConfirm')}
+      >
+        <Hidden values={csrf} />
+        <div class="field-row">
+          <div>
+            <label for="switch-service">{t('admin.switches.service')}</label>
+            <select id="switch-service" name="service">
+              <option value="">{t('admin.switches.all')}</option>
+              {view.services.map((svc) => (
+                <option value={svc.id}>{svc.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label for="switch-action">{t('admin.switches.action')}</label>
+            <input
+              id="switch-action"
+              type="text"
+              name="action"
+              maxlength={64}
+              placeholder="send_message"
+              aria-describedby="switch-action-hint"
+            />
+            <p class="hint" id="switch-action-hint">
+              {t('admin.switches.actionHint')}
+            </p>
+          </div>
+        </div>
+        <div class="field-row">
+          <div>
+            <label for="switch-mode">{t('admin.switches.modeLabel')}</label>
+            <select id="switch-mode" name="mode">
+              <option value="off">{t('admin.switches.mode.off')}</option>
+              <option value="read_only">{t('admin.switches.mode.read_only')}</option>
+            </select>
+          </div>
+          <div>
+            <label for="switch-hours">{t('admin.switches.hours')}</label>
+            <input id="switch-hours" type="number" name="hours" min={1} max={720} step={1} placeholder="—" />
+          </div>
+        </div>
+        <label for="switch-reason">{t('admin.switches.reason')}</label>
+        <input
+          id="switch-reason"
+          type="text"
+          name="reason"
+          required
+          maxlength={500}
+          placeholder={t('admin.switches.reasonPh')}
+        />
+        <div class="actions start">
+          <button type="submit" class="danger">
+            {t('admin.switches.set')}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+};
 
 const LEVEL_DOT = { ok: 'ok', warn: 'warn', off: 'off' } as const;
 const HEALTH_DOT = { ok: 'ok', degraded: 'warn', down: 'bad' } as const;
@@ -1063,6 +1211,7 @@ export const AdminSystemPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: AdminSy
   return (
     <AppShell ctx={ctx} shell={shell} section="admin-system" title={t('admin.nav.system')}>
       <PageHead title={t('admin.nav.system')} sub={t('admin.system.sub')} />
+      <Flash flash={view.flash} />
       <div class="stats">
         <div class="stat">
           <span class="label">{t('admin.system.version')}</span>
@@ -1080,6 +1229,7 @@ export const AdminSystemPage: FC<{ ctx: PageCtx; shell: ShellInfo; view: AdminSy
           <div class="sub">{t('admin.system.errorsRecent', { n: view.errors.recent })}</div>
         </a>
       </div>
+      <SwitchesCard ctx={ctx} view={view} />
       <div class="card flush" id="health">
         <div class="card-head pad">
           <div>

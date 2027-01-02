@@ -2008,6 +2008,29 @@ export const statusIncidents = pgTable(
   (t) => [index().on(t.startedAt), index().on(t.component, t.endedAt)],
 );
 
+/**
+ * Emergency switches (`src/ops/switches.ts`): a service, one action of it, or every service turned
+ * off or made read-only for everyone by an admin, until turned back on or until `expiresAt`.
+ * A handful of rows at most; every instance keeps them in memory (NOTIFY on change).
+ */
+export const killSwitches = pgTable('kill_switches', {
+  /** What it covers: `*` (every service), `<connector>` or `<connector>:<action>`. */
+  key: text().primaryKey(),
+  /** Null = every service. */
+  connectorId: text(),
+  /** Null = every action of the service. */
+  action: text(),
+  /** `off`: nothing runs; `read_only`: only actions that only read run. */
+  mode: text().$type<'off' | 'read_only'>().notNull(),
+  /** Why, for the admins (never shown to users or the AI). */
+  reason: text().notNull(),
+  /** Who set it: an admin's email, or `cli`. */
+  setBy: text().notNull(),
+  createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  /** Turns itself back on at this time; null = until an admin turns it back on. */
+  expiresAt: timestamp({ withTimezone: true }),
+});
+
 // ---------------------------------------------------------------------------
 // Product analytics (first party, cookieless; see `docs/ANALYTICS.md`)
 // ---------------------------------------------------------------------------
