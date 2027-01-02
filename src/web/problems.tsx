@@ -95,6 +95,8 @@ export function callReason(t: Translate, outcome: string | null, message: string
       return t('problem.call.timeout');
     case 'circuit_open':
       return t('problem.call.circuit');
+    case 'switched_off':
+      return t('problem.call.switchedOff');
     case 'auth':
       return t('problem.signin');
     case 'permission':

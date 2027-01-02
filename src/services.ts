@@ -85,6 +85,7 @@ import { OpsAlerts } from './ops/alerts.js';
 import { BackupService, type DumpTools } from './ops/backups.js';
 import { createOps, type Ops, watchConnections, watchJobs } from './ops/index.js';
 import { KeyRotation } from './ops/key-rotation.js';
+import { KillSwitches } from './ops/switches.js';
 import { AiAppService } from './security/apps.js';
 import { UserSecurityTools, WorkspaceAppTools, WorkspaceProfileTools } from './security/assistant.js';
 import { AiClientService } from './security/clients.js';
@@ -191,6 +192,8 @@ export interface Services {
    * them in `src/index.ts`. Not started in tests, where the loops fall back to polling.
    */
   listener: PgListener;
+  /** Emergency switches: services or actions an admin turned off for everyone (`src/ops/switches.ts`). */
+  switches: KillSwitches;
   apiTokens: ApiTokenService;
   hub: Hub;
   clients: ClientRegistry;
@@ -358,6 +361,7 @@ export function createServices(
     fetch: network.fetch,
     logger,
     refreshSlots: poolShare(0.3),
+    capture: (error, context) => ops.errors.capture(error, { source: 'oauth-refresh', context }),
   });
   const usage = new PgUsageMeter(db);
   const payers = new Payers(db);
@@ -458,7 +462,15 @@ export function createServices(
     permissions: teams,
     logger,
   });
-  const health = new AccountHealthService({ db, connectors, accounts, tokens, logger });
+  const health = new AccountHealthService({
+    db,
+    connectors,
+    accounts,
+    tokens,
+    logger,
+    // Built below with the notification listener; read only when a job runs.
+    paused: (connectorId) => switches.paused(connectorId),
+  });
   const backups = config.backups
     ? new BackupService({
         databaseUrl: config.database.url,
@@ -501,10 +513,19 @@ export function createServices(
   });
   watchJobs(ops, jobs);
   for (const check of messaging.checks) ops.health.register(check);
+  const switches = new KillSwitches({
+    db,
+    listener,
+    known: (connectorId, action) => {
+      const connector = connectors.builtin.all().find((c) => c.id === connectorId);
+      return Boolean(connector && (!action || connector.actions.some((a) => a.name === action)));
+    },
+  });
   watchConnections(
     ops,
     db,
     () => new Map(connectors.builtin.all().map((c) => [c.id, connectorText(c, 'en').name] as const)),
+    switches,
   );
   const analytics = new Analytics({
     db,
@@ -691,6 +712,7 @@ export function createServices(
     notifier: ownerNotifier,
     reconnectUrl: (workspaceId, _service, accountId) => admin.reconnectUrl(workspaceId, accountId),
     logger,
+    paused: () => switches.pausedServices(),
   });
   const activity = new ActivityService(db);
   const auditEvents = new AuditEventService(db);
@@ -719,6 +741,7 @@ export function createServices(
     scanSlots: poolShare(0.25),
     lease: (name, ttlMs) => leases.hold(name, ttlMs),
     hubSenders: hubSendersOf(config),
+    paused: (connectorId) => switches.paused(connectorId),
   });
   const dataExport = new DataExportService({
     db,
@@ -789,6 +812,7 @@ export function createServices(
     db,
     meter: usage,
     quota: entitlements,
+    switches,
     connectors,
     accounts,
     logger,
@@ -957,6 +981,7 @@ export function createServices(
     backups,
     jobs,
     listener,
+    switches,
     apiTokens,
     hub,
     clients,

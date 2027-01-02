@@ -345,6 +345,29 @@ describe('messenger gateway: one session per account, login, reconnects, deliver
     expect(log.connects).toBe(connects);
   });
 
+  it('ends the sessions of a messenger an admin switched off, holds logins, and starts again when it is back on', async () => {
+    const account = await addLoggedInAccount();
+    // A ban loop or a flood of errors: the admin switches the messenger off for everyone.
+    await hub.services.switches.set({ connectorId: 'fakechat', mode: 'off', reason: 'drill', setBy: 'test' });
+    await until(() => !gatewayA.runtime.host.isOnline(account.id), 'session ended');
+    const connects = log.connects;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(log.connects).toBe(connects);
+    await expect(hub.services.messaging.gateway!.startLogin(account.id, { method: 'qr' })).rejects.toThrow(
+      /paused/,
+    );
+    // Read-only keeps sessions (reading is fine); turned back on, the next scan connects again.
+    await hub.services.switches.set({
+      connectorId: 'fakechat',
+      mode: 'read_only',
+      reason: 'drill',
+      setBy: 'test',
+    });
+    await until(() => gatewayA.runtime.host.isOnline(account.id), 'online again');
+    await hub.services.switches.clear('fakechat');
+    expect((await row(account.id)).state).toBe('online');
+  });
+
   it('keeps a message that arrives while the database restarts and stores it once it is back', async () => {
     const account = await addLoggedInAccount();
     const session = gatewayA.driver.sessions.get(account.id)!;

@@ -325,6 +325,25 @@ describe('mail intake for triggers', () => {
     expect(await hub.services.triggers.store.cursor(trigger.id, feedAccount.id)).toMatch(/\|102$/);
   });
 
+  it('does not read a mailbox whose service an admin switched off, and catches up once it is back', async () => {
+    const trigger = await hub.services.triggers.service.create(session, {
+      name: 'Work mail',
+      when: 'mail',
+      do: 'check',
+      account: 'feedmail',
+    });
+    await engine().scanAll('mail', { background: true });
+    await hub.services.switches.set({ connectorId: 'feedmail', mode: 'off', reason: 'drill', setBy: 'test' });
+    deliver('while-off');
+    calls.length = 0;
+    await engine().scanAll('mail', { background: true });
+    expect(calls).toEqual([]);
+    expect(await fired(trigger.id)).toEqual([]);
+    await hub.services.switches.clear('feedmail');
+    await engine().scanAll('mail', { background: true });
+    expect(await fired(trigger.id)).toEqual(['while-off']);
+  });
+
   it('marks a mailbox whose sign-in was revoked, stops polling it, and catches up once it is back', async () => {
     const trigger = await hub.services.triggers.service.create(session, {
       name: 'Work mail',

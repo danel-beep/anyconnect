@@ -20,6 +20,7 @@ import { meterStage } from './meter.js';
 import { quotaStage } from './quota.js';
 import { riskStage } from './risk.js';
 import { shapeStage } from './shape.js';
+import { type SwitchBoard, switchStage } from './switch.js';
 
 export { recordToolCall } from './audit.js';
 
@@ -44,9 +45,12 @@ export function defaultStages(deps: {
   openWorld?: (workspaceId: string, connectorId: string, action: string) => Promise<boolean>;
   /** Stores an identity the `identity` stage found (see `AccountService.setIdentity`). */
   setIdentity?: (accountId: string, identity: string, defaultLabel: string) => Promise<void>;
+  /** Emergency switches (stage `switch`); off without it. */
+  switches?: SwitchBoard;
 }): StageMap {
   return {
     audit: auditStage(deps),
+    ...(deps.switches ? { switch: switchStage(deps.switches) } : {}),
     ...(deps.meter
       ? {
           meter: meterStage({

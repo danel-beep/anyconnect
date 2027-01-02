@@ -243,7 +243,12 @@ npm run cli -- tools:list                      # что именно видит 
 npm run cli -- exposure:set --mode per_account # отдельный инструмент на каждый аккаунт
 npm run cli -- tokens:create --name "laptop" --api  # личный токен: MCP, с --api ещё и REST API
 npm run cli -- users:2fa:reset --email you@example.com  # потерян телефон: сбросить второй фактор
+npm run cli -- switches:set --service gmail --mode off --reason "…"  # авария: выключить сервис для всех
+npm run cli -- tokens:revoke --stdin           # утёкший токен: чей он, и отозвать
 ```
+
+Аварии (утёк токен, взломан аккаунт, бан-луп шлюза, база заполнена, шторм ошибок) — пошагово в
+[docs/OPERATIONS.md](docs/OPERATIONS.md), раздел «Аварии»; полный список команд — `npm run cli -- help`.
 
 REST API (`Authorization: Bearer ac_pat_...`). Нужен токен со scope `api`: по умолчанию токены
 (в кабинете, CLI и `POST /api/v1/tokens`) работают только с MCP, а API управления включается

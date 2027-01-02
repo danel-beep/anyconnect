@@ -3,12 +3,15 @@ import { findPlan, METRICS, PLANS } from '../billing/plans.js';
 import { loadConfig } from '../config.js';
 import { toAccountView } from '../core/accounts.js';
 import { createUser, findUserByEmail, getDefaultWorkspace } from '../core/identity.js';
+import { listCredentials, revokeCredential, revokeCredentialById } from '../core/leaked-tokens.js';
 import { runMigrations } from '../db/migrate.js';
 import { generateKey } from '../lib/crypto.js';
 import { createLogger } from '../logger.js';
 import { migrationState } from '../ops/builtin-checks.js';
+import { databaseUsage } from '../ops/db-size.js';
 import { formatKeyStatus } from '../ops/key-rotation.js';
 import { formatRestoreReport } from '../ops/restore-check.js';
+import { type KillSwitch, switchKey } from '../ops/switches.js';
 import { createServices, type Services } from '../services.js';
 import { verifyBackup } from './backup-verify.js';
 
@@ -24,6 +27,8 @@ Usage: npm run cli -- <command> [options]
                                          safe to repeat or interrupt, goes on where it stopped)
   db:migrate                             Apply database migrations
   db:status                              Migrations applied vs. shipped with this build
+  db:size                                Database size (against DATABASE_DISK_LIMIT_MB) and its largest
+                                         tables, with what trims each (database full: docs/OPERATIONS.md)
   health                                 Run the health checks (exit code 1 when one is down)
   jobs:list                              Background jobs and their latest runs
   jobs:run --name JOB                    Run a background job now, in this process
@@ -43,6 +48,8 @@ Usage: npm run cli -- <command> [options]
   users:list [--q TEXT]                  List users with plan and usage
   users:role --email E --role admin|user Make a user an administrator (or remove the role)
   users:suspend --email E [--reason R]   Suspend a user (signs them out everywhere)
+  users:revoke-access --email E          Sign a user out everywhere and disconnect all their AI apps and
+                                         personal tokens, without suspending (a hijacked account)
   users:reactivate --email E             Let a suspended user sign in again
   plans:list                             List plans and their limits
   plans:set --email E --plan ID [--days N]
@@ -52,12 +59,24 @@ Usage: npm run cli -- <command> [options]
                                          Add an extra limit on top of the plan
   connectors:list                        List available services
   accounts:list [--email E]              List connected accounts
+  accounts:status                        Accounts per service and status across all users (counts):
+                                         many needs_reauth at once = the service revoked access
   accounts:add --connector C --label L [--name N] [--description D]
                [--config JSON] [--credentials JSON] [--email E]
   accounts:remove --id ID [--email E]
   tokens:create --name NAME [--days N] [--api] [--email E]
                                          Create a personal access token (shown once); MCP only,
                                          --api also allows the management REST API
+  tokens:list --email E                  A user's AI apps and personal tokens that still work
+  tokens:revoke --email E --id ID        Disconnect one AI app or revoke one token (ids from tokens:list)
+  tokens:revoke --stdin                  A leaked token (pasted on standard input, never as an argument):
+                                         say whose it is and revoke it (AI app, personal token, browser)
+  switches:list                          Emergency switches in force
+  switches:set [--service ID [--action NAME]] --mode off|read_only --reason R [--hours N]
+                                         Turn a service, one action, or (without --service) every service
+                                         off or read-only for everyone (docs/OPERATIONS.md, «Аварии»)
+  switches:clear [--service ID [--action NAME]]
+                                         Turn it back on (without --service: the one on every service)
   tools:list [--email E]                 Show the MCP tools the AI sees
   exposure:set --mode grouped|per_account [--email E]
   listing:set --mode auto|direct|discovery [--email E]
@@ -88,6 +107,28 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
   return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+}
+
+const KIND_NAMES = { ai_app: 'AI app', personal_token: 'Personal token', browser_session: 'Browser session' };
+
+function credentialDeps(services: Services) {
+  return {
+    db: services.db,
+    revokeToken: (workspaceId: string, id: string) => services.apiTokens.revoke(workspaceId, id),
+    revokeGrant: (grantId: string) => services.oauth.revokeGrantById(grantId),
+  };
+}
+
+function formatSwitch(s: KillSwitch): string {
+  const until = s.expiresAt ? `until ${s.expiresAt.toISOString()}` : 'until turned back on';
+  return `${s.key.padEnd(24)} ${s.mode.padEnd(9)} ${until}  by ${s.setBy}: ${s.reason}`;
+}
+
+async function readStdin(): Promise<string> {
+  if (process.stdin.isTTY) console.error('Paste the token, then press Ctrl-D:');
+  let text = '';
+  for await (const chunk of process.stdin) text += chunk;
+  return text;
 }
 
 async function main() {
@@ -126,6 +167,10 @@ async function main() {
       key: { type: 'string' },
       'target-url': { type: 'string' },
       yes: { type: 'boolean' },
+      service: { type: 'string' },
+      action: { type: 'string' },
+      hours: { type: 'string' },
+      stdin: { type: 'boolean' },
     },
   });
 
@@ -141,6 +186,24 @@ async function main() {
         const m = await migrationState(services.database.pool);
         console.log(`Migrations: ${m.applied} applied, ${m.expected} in this build (${m.state}).`);
         if (m.state === 'pending') process.exitCode = 1;
+        break;
+      }
+      case 'db:size': {
+        const usage = await databaseUsage(services.database.pool);
+        const limit = services.config.database.diskLimitBytes;
+        console.log(
+          `Database: ${formatBytes(usage.bytes)}${limit ? ` of ${formatBytes(limit)} (${Math.round((usage.bytes / limit) * 100)}%)` : ' (set DATABASE_DISK_LIMIT_MB to compare with the disk)'}\n`,
+        );
+        for (const table of usage.tables) {
+          console.log(
+            [
+              formatBytes(table.bytes).padStart(10),
+              `~${table.rows} rows`.padEnd(16),
+              table.name.padEnd(34),
+              table.prunedBy ?? '',
+            ].join('  '),
+          );
+        }
         break;
       }
       case 'health': {
@@ -317,6 +380,88 @@ async function main() {
         console.log(`${user.email} is now ${suspend ? 'suspended' : 'active'}.`);
         break;
       }
+      case 'users:revoke-access': {
+        if (!values.email) throw new Error('--email is required');
+        const user = await findUserByEmail(services.db, values.email);
+        if (!user) throw new Error('User not found');
+        const result = await services.users.revokeAccess(user.id);
+        console.log(
+          `${user.email}: signed out of ${result.sessions} browser session(s), disconnected ${result.apps} AI app(s), ` +
+            `revoked ${result.tokens} personal token(s). Next: a new password (users:password) and, if the ` +
+            'second factor may be known too, users:2fa:reset.',
+        );
+        break;
+      }
+      case 'tokens:list': {
+        if (!values.email) throw new Error('--email is required');
+        const user = await findUserByEmail(services.db, values.email);
+        if (!user) throw new Error('User not found');
+        const list = await listCredentials(services.db, user.id);
+        if (list.length === 0) console.log('No AI apps or personal tokens.');
+        for (const c of list) {
+          const used = c.lastUsedAt ? `last used ${c.lastUsedAt.toISOString()}` : 'never used';
+          console.log(`${c.id}  ${c.kind === 'ai_app' ? 'AI app' : 'token '}  "${c.name}"  ${used}`);
+        }
+        break;
+      }
+      case 'tokens:revoke': {
+        const deps = credentialDeps(services);
+        if (values.stdin) {
+          const token = (await readStdin()).trim();
+          if (!token) throw new Error('Paste the token on standard input');
+          const found = await revokeCredential(deps, token);
+          if (!found) {
+            console.log('Unknown token: not issued by this hub, or already deleted.');
+            process.exitCode = 1;
+            break;
+          }
+          const used = found.lastUsedAt ? `, last used ${found.lastUsedAt.toISOString()}` : '';
+          console.log(
+            `${KIND_NAMES[found.kind]} "${found.name}" of ${found.email} (${found.id})${used}: ` +
+              (found.already
+                ? 'was already revoked.'
+                : 'revoked. Check their activity log for what it did, and tell them.'),
+          );
+          break;
+        }
+        if (!values.email || !values.id) throw new Error('--email and --id (from tokens:list), or --stdin');
+        const user = await findUserByEmail(services.db, values.email);
+        if (!user) throw new Error('User not found');
+        if (!(await revokeCredentialById(deps, user.id, values.id)))
+          throw new Error(`${values.email} has no working AI app or token ${values.id}`);
+        console.log('Revoked.');
+        break;
+      }
+      case 'switches:list': {
+        const list = await services.switches.list();
+        if (list.length === 0) console.log('No switches: every service works.');
+        for (const s of list) console.log(formatSwitch(s));
+        break;
+      }
+      case 'switches:set': {
+        if (values.mode !== 'off' && values.mode !== 'read_only') throw new Error('--mode off|read_only');
+        if (!values.reason) throw new Error('--reason is required (kept for the admins)');
+        const hours = values.hours ? Number(values.hours) : undefined;
+        if (hours !== undefined && !(hours > 0)) throw new Error('--hours must be a positive number');
+        const set = await services.switches.set({
+          connectorId: values.service,
+          action: values.action,
+          mode: values.mode,
+          reason: values.reason,
+          setBy: 'cli',
+          expiresAt: hours ? new Date(Date.now() + hours * 3_600_000) : null,
+        });
+        console.log(`Set: ${formatSwitch(set)}`);
+        break;
+      }
+      case 'switches:clear': {
+        if (values.action && !values.service) throw new Error('--action needs --service');
+        const cleared = await services.switches.clear(switchKey(values.service, values.action));
+        console.log(
+          cleared ? `Turned back on: ${switchKey(values.service, values.action)}` : 'No such switch.',
+        );
+        break;
+      }
       case 'plans:list': {
         for (const plan of PLANS) {
           const limits = Object.entries(plan.limits)
@@ -374,6 +519,17 @@ async function main() {
             `${row.id}  ${row.connectorId}/${row.name}  "${row.label}"  ${row.enabled ? row.status : 'disabled'}${row.identity ? `  ${row.identity}` : ''}`,
           );
         }
+        break;
+      }
+      case 'accounts:status': {
+        const rows = await services.adminPanel.accountStatusByService();
+        const byService = new Map<string, string[]>();
+        for (const r of rows) {
+          const label = r.enabled ? r.status : `${r.status} (disabled)`;
+          byService.set(r.connectorId, [...(byService.get(r.connectorId) ?? []), `${label} ${r.accounts}`]);
+        }
+        if (byService.size === 0) console.log('No accounts.');
+        for (const [service, parts] of byService) console.log(`${service.padEnd(18)} ${parts.join(', ')}`);
         break;
       }
       case 'accounts:add': {

@@ -16,7 +16,7 @@ import type { ExecResult } from './result.js';
  * fan-out, a unified capability tool or a `call_tools` batch — runs as one *unit* (one action on one
  * account) through the same ordered chain of stages:
  *
- *   audit → meter → quota → policy → risk → exposure → automation → confirm → approvals → limits → circuit →
+ *   audit → switch → meter → quota → policy → risk → exposure → automation → confirm → approvals → limits → circuit →
  *   backoff → identity → idempotency → untrusted → shape → invoke
  *
  * Each stage is a middleware `(call, next) => result`: it may inspect the call, short-circuit with
@@ -26,6 +26,8 @@ import type { ExecResult } from './result.js';
 export const STAGE_ORDER = [
   /** Records every unit in `tool_calls`, including denials (outermost, so it sees everything). */
   'audit',
+  /** Emergency switches: a service or action an admin turned off (or read-only) for everyone. */
+  'switch',
   /** Counts executed calls per workspace, AI account and action (plans and limits build on it). */
   'meter',
   /** Plan limits (actions per month); refused units never reach the service (billing layer). */

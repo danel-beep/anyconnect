@@ -312,6 +312,25 @@ export class AdminService {
   // --- Changing ----------------------------------------------------------------
 
   /** Records a hub-level admin action that is not about a user (e.g. `error.resolve`). */
+  /**
+   * Connected accounts per service and status across the whole hub, counts only (docs/OPERATIONS.md
+   * «Аварии»: a service revoking access shows as many `needs_reauth` at once, not one user's trouble).
+   */
+  async accountStatusByService(): Promise<
+    Array<{ connectorId: string; status: string; enabled: boolean; accounts: number }>
+  > {
+    return this.deps.db
+      .select({
+        connectorId: accounts.connectorId,
+        status: accounts.status,
+        enabled: accounts.enabled,
+        accounts: count(),
+      })
+      .from(accounts)
+      .groupBy(accounts.connectorId, accounts.status, accounts.enabled)
+      .orderBy(accounts.connectorId, accounts.status);
+  }
+
   async record(actor: AdminActor, action: string, details: Record<string, unknown> = {}): Promise<void> {
     await this.log(actor, action, {}, details);
   }

@@ -78,6 +78,8 @@ export function createTriggers(deps: {
   lease?: (name: string, ttlMs: number) => Promise<boolean>;
   /** Who the hub writes as (its bot, its email): what arrives from them never fires a trigger. */
   hubSenders?: HubSenders;
+  /** Services an admin turned off: their mailboxes and calendars are not read in the background. */
+  paused?: (connectorId: string) => Promise<boolean>;
 }): Triggers {
   const store = new TriggerStore(
     deps.db,
@@ -128,6 +130,7 @@ export function createTriggers(deps: {
     },
     pageUrl,
     logger,
+    ...(deps.paused ? { paused: deps.paused } : {}),
     ...(deps.onError ? { onError: deps.onError } : {}),
   });
   const service = new TriggerService({

@@ -91,6 +91,30 @@ describe('alerts about accounts that need a new sign-in', () => {
     expect(telegram.messages[1]!.text).toContain('Token revoked');
   });
 
+  it('asks nobody to sign in again to a service an admin switched off, until it is back on', async () => {
+    const { alerts, switches } = hub.services;
+    await breakAccount('Token revoked');
+    await switches.set({
+      connectorId: 'demo',
+      mode: 'off',
+      reason: 'provider blocked our app',
+      setBy: 'test',
+    });
+    expect(await alerts.notifyReauth()).toEqual({ notified: 0, waiting: 0 });
+    await switches.clear('demo');
+    await switches.set({ mode: 'off', reason: 'everything', setBy: 'test' });
+    expect(await alerts.notifyReauth()).toEqual({ notified: 0, waiting: 0 });
+    await switches.clear('*');
+    expect(await alerts.notifyReauth()).toEqual({ notified: 1, waiting: 0 });
+    // The admin sees the wave across all users at once (counts only).
+    expect(await hub.services.adminPanel.accountStatusByService()).toContainEqual({
+      connectorId: 'demo',
+      status: 'needs_reauth',
+      enabled: true,
+      accounts: 1,
+    });
+  });
+
   it('retries when Telegram is down, skips disabled and never-connected accounts', async () => {
     const { alerts, db } = hub.services;
     await breakAccount();

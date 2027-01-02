@@ -353,6 +353,46 @@ describe('connecting accounts through OAuth (the hub as OAuth client)', () => {
     expect((await callMe()).isError).toBeUndefined();
   });
 
+  it("tells the admins, not the user, when the provider refuses the hub's own OAuth app", async () => {
+    provider.accessExpiresIn = 30;
+    await connect('?label=Work');
+    // The provider revoked or rotated the hub's client secret: every account of it fails alike.
+    provider.clients = new Map([['hub-client', 'rotated-secret']]);
+    provider.accessToken = 'rotated-elsewhere'; // so the call has to refresh
+    try {
+      const failed = await callMe();
+      expect(failed.isError).toBe(true);
+      // Reconnecting would not help, so the user is not sent to do it.
+      const [account] = await hub.services.accounts.list(principal.workspaceId);
+      expect(account!.status).toBe('active');
+      await hub.services.ops.errorStore.flush();
+      const groups = await hub.services.ops.errorStore.list();
+      expect(groups.find((g) => g.source === 'oauth-refresh')).toMatchObject({
+        message: expect.stringContaining("FakeProvider refused the hub's OAuth app (invalid_client)"),
+        context: { provider: 'fakeprov', code: 'invalid_client' },
+      });
+    } finally {
+      provider.clients = new Map([['hub-client', 'hub-secret']]);
+    }
+  });
+
+  it('leaves a service an admin switched off alone in the background', async () => {
+    provider.accessExpiresIn = 600; // inside the refresh job's window
+    await connect('?label=Work');
+    await hub.services.database.pool.query(
+      'update accounts set data_key_encrypted = null, checked_at = null',
+    );
+    provider.refreshCalls = 0;
+    await hub.services.switches.set({ connectorId: 'fake', mode: 'off', reason: 'drill', setBy: 'test' });
+    expect(await hub.services.health.refreshExpiringTokens()).toEqual({ refreshed: 0, failed: 0 });
+    expect(await hub.services.health.checkStaleAccounts()).toEqual({ checked: 0, failing: 0 });
+    expect(provider.refreshCalls).toBe(0);
+    await hub.services.switches.clear('fake');
+    // Back on, the job takes it up again (the key nulled above makes the refresh itself fail here).
+    const after = await hub.services.health.refreshExpiringTokens();
+    expect(after.refreshed + after.failed).toBe(1);
+  });
+
   it('connects from a browser the vault does not open yet, and refuses to reconnect there with a 423', async () => {
     // Regression (ref 0a783f20ea): the vault was created on a laptop; on a phone not yet approved
     // the callback sealed the new account, then failed to store its tokens with a 500.

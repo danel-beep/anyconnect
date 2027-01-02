@@ -25,6 +25,8 @@ export const problemsEn = {
   'problem.call.timeout': 'The service did not answer in time.',
   'problem.call.circuit':
     'The service kept failing, so the hub paused calls to this account for a short while.',
+  'problem.call.switchedOff':
+    'This service is paused on our side for a while, for everyone. Nothing was sent; try again later.',
   'problem.call.invalid_input': 'The service did not accept what the AI sent: {message}.',
   'problem.call.invalid_inputBare': 'The service did not accept what the AI sent.',
   'problem.call.not_found': 'Not found on the service: {message}.',
@@ -66,6 +68,8 @@ export const problemsRu: Record<keyof typeof problemsEn, string> = {
   'problem.call.timeout': 'Сервис не ответил вовремя.',
   'problem.call.circuit':
     'Сервис раз за разом не отвечал, и хаб ненадолго приостановил вызовы к этому аккаунту.',
+  'problem.call.switchedOff':
+    'Этот сервис ненадолго приостановлен с нашей стороны для всех. Ничего не отправлено, попробуйте позже.',
   'problem.call.invalid_input': 'Сервис не принял то, что прислал ИИ: {message}.',
   'problem.call.invalid_inputBare': 'Сервис не принял то, что прислал ИИ.',
   'problem.call.not_found': 'Не найдено в сервисе: {message}.',

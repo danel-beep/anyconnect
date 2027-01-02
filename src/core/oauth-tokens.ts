@@ -52,6 +52,9 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 /** An account not called for this long is idle: its token is kept alive weekly, not hourly. */
 export const IDLE_AFTER_MS = 7 * 86_400_000;
 
+/** Token endpoint errors that blame the client (the app), not the user's grant (RFC 6749 §5.2). */
+const HUB_APP_REFUSED = new Set(['invalid_client', 'unauthorized_client']);
+
 export class TokenManager {
   private readonly inflight = new Map<string, Promise<TokenSet>>();
   /** Accounts whose last refresh failed for a passing reason, and until when they wait. */
@@ -67,6 +70,11 @@ export class TokenManager {
       logger: Logger;
       /** How many refreshes may run at once: each holds a database connection (see `refresh`). */
       refreshSlots?: Semaphore;
+      /**
+       * The hub's own OAuth app (env vars) was refused by the provider: our problem, not the user's,
+       * and it breaks every account of the provider at once. Goes to the error tracker (admin alert).
+       */
+      capture?: (error: Error, context: Record<string, string>) => void;
     },
   ) {}
 
@@ -322,6 +330,16 @@ export class TokenManager {
           };
           return undefined;
         }
+        // The provider refused the hub's own client id or secret (revoked, rotated, app suspended):
+        // every account of the provider fails the same way and reconnecting will not help. The
+        // admins hear of it once per provider (error group); users see a temporary failure.
+        if (protocol && HUB_APP_REFUSED.has(protocol.code) && app.ref.startsWith('env:'))
+          this.deps.capture?.(
+            new Error(
+              `${provider.name} refused the hub's OAuth app (${protocol.code}) when refreshing a token`,
+            ),
+            { provider: provider.id, code: protocol.code },
+          );
         // A passing failure: wait before the next attempt, as long as the provider asked if it did.
         const kind = protocol?.status === 429 ? 'rate_limited' : 'upstream';
         const text = `Could not refresh the ${provider.name} token: ${message}`;

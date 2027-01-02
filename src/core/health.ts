@@ -28,6 +28,8 @@ export class AccountHealthService {
       accounts: AccountService;
       tokens: TokenManager;
       logger: Logger;
+      /** Whether an admin turned the service off for now (`KillSwitches.paused`): it is left alone. */
+      paused?: (connectorId: string) => Promise<boolean>;
     },
   ) {}
 
@@ -46,6 +48,7 @@ export class AccountHealthService {
     // calls need right now still find a free slot (`TokenManager.refresh`).
     await mapLimit(due, 2, async (item) => {
       if (signal?.aborted) return;
+      if (await this.deps.paused?.(item.connectorId)) return;
       const connector = await this.deps.connectors.get(item.workspaceId, item.connectorId);
       if (!connector?.oauth) return;
       try {
@@ -79,7 +82,7 @@ export class AccountHealthService {
     const checkable = and(eq(accounts.enabled, true), notSealedAccount());
     const batch = limit ?? healthBatch(await this.deps.db.$count(accounts, checkable));
     const rows = await this.deps.db
-      .select({ id: accounts.id, workspaceId: accounts.workspaceId })
+      .select({ id: accounts.id, workspaceId: accounts.workspaceId, connectorId: accounts.connectorId })
       .from(accounts)
       .where(and(checkable, or(isNull(accounts.checkedAt), lt(accounts.checkedAt, cutoff))))
       .orderBy(sql`${accounts.checkedAt} asc nulls first`)
@@ -88,6 +91,8 @@ export class AccountHealthService {
     // in the next one.
     const results = await mapLimit(rows, HEALTH_CONCURRENCY, async (row) => {
       if (signal?.aborted) return undefined;
+      // A service an admin turned off is not asked; its accounts keep their old check time.
+      if (await this.deps.paused?.(row.connectorId)) return undefined;
       return this.deps.accounts
         .test(row.workspaceId, row.id, this.deps.logger)
         .catch((error: Error) => ({ ok: false, message: error.message }));

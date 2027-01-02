@@ -514,12 +514,16 @@ export function adminRoutes() {
         .query('select 1')
         .then(() => true)
         .catch(() => false);
-      const [shell, health, runs, errors] = await Promise.all([
+      const [shell, health, runs, errors, switches] = await Promise.all([
         shellInfo(c, auth.workspace.id),
         s.ops.health.run({ cacheMs: 2000 }),
         s.ops.jobRuns.list().catch(() => []),
         s.ops.errorStore.summary(new Date(Date.now() - DAY)).catch(() => ({ open: 0, recent: 0 })),
+        s.switches.list(),
       ]);
+      const serviceNames = new Map(
+        s.connectors.builtin.all().map((d) => [d.id, connectorText(d, c.get('locale')).name] as const),
+      );
       const byName = new Map(runs.map((r) => [r.name, r]));
       const checks = await systemChecks(c, auth.actor.ip);
       return c.html(
@@ -564,6 +568,20 @@ export function adminRoutes() {
             checks,
             redirectUri: `${cfg.publicUrl}/connect/callback`,
             apps: oauthApps(s.connectors.builtin.all(), cfg.oauthApps, c.get('locale')),
+            switches: switches.map((sw) => ({
+              key: sw.key,
+              service: sw.connectorId ? (serviceNames.get(sw.connectorId) ?? sw.connectorId) : null,
+              action: sw.action,
+              mode: sw.mode,
+              reason: sw.reason,
+              setBy: sw.setBy,
+              createdAt: sw.createdAt,
+              expiresAt: sw.expiresAt,
+            })),
+            services: [...serviceNames]
+              .map(([id, name]) => ({ id, name }))
+              .sort((a, b) => a.name.localeCompare(b.name)),
+            flash: takeFlash(c),
           }}
         />,
       );
@@ -615,6 +633,61 @@ export function adminRoutes() {
       ),
     );
   }
+  // Emergency switches (docs/OPERATIONS.md, «Аварии»).
+  app.post(
+    '/admin/switches',
+    adminPost(
+      () => '/admin/system#switches',
+      async (c, actor, form) => {
+        const input = z
+          .object({
+            service: z.string().trim().max(64),
+            action: z.string().trim().max(64),
+            mode: z.enum(['off', 'read_only']),
+            reason: z.string().trim().min(1).max(500),
+            hours: z.union([z.literal(''), z.coerce.number().int().min(1).max(720)]),
+          })
+          .parse({
+            service: form.service ?? '',
+            action: form.action ?? '',
+            mode: form.mode,
+            reason: form.reason ?? '',
+            hours: form.hours ?? '',
+          });
+        const s = c.get('services');
+        const set = await s.switches.set({
+          connectorId: input.service || null,
+          action: input.action || null,
+          mode: input.mode,
+          reason: input.reason,
+          setBy: actor.email,
+          expiresAt: input.hours ? new Date(Date.now() + input.hours * 3_600_000) : null,
+        });
+        await s.adminPanel.record(actor, 'switch.set', {
+          key: set.key,
+          mode: set.mode,
+          ...(set.expiresAt ? { until: set.expiresAt.toISOString() } : {}),
+        });
+        setFlash(c, 'ok', 'admin.flash.switchSet');
+        return undefined;
+      },
+    ),
+  );
+  app.post(
+    '/admin/switches/clear',
+    adminPost(
+      () => '/admin/system#switches',
+      async (c, actor, form) => {
+        const key = z.string().min(1).max(140).parse(form.key);
+        const s = c.get('services');
+        if (!(await s.switches.clear(key))) throw new AppError(404, 'not_found', 'Not found');
+        await s.adminPanel.record(actor, 'switch.clear', { key });
+        setFlash(c, 'ok', 'admin.flash.switchCleared');
+        return undefined;
+      },
+    ),
+  );
+
   app.post(
     '/admin/users/:id/plan',
     change(async (c, actor, userId, form) => {
